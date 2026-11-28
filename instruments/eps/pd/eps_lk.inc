@@ -487,7 +487,7 @@ void lk_refresh(t_eps* x, bool force) {
         x->ledSent[i] = col[i];
         outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
         outlet_float(x->info, 36 + i);
-        outlet_float(x->info, col[i]);
+        outlet_float(x->info, col[i] ? col[i] : 16);   // 16 = black: the pad stays dark (0 = stock)
     }
     if (S.armed(clock_gettimesince(0)) || x->legendUntil > clock_gettimesince(0)) clock_delay(x->lkclock, 100);
 }
@@ -609,7 +609,16 @@ void lk_pad(t_eps* x, int note, bool down) {
         out_display(x, "Keys", "kept");
         return;
     }
-    lk_do(x, x->lk->pad(note, down, clock_gettimesince(0), lk_status(x)));
+    int col[16];
+    x->lk->padColours(lk_status(x), clock_gettimesince(0), col);
+    const int i = note - 36;
+    const bool dark = i >= 0 && i < 16 && col[i] == 0;
+    const eps::Surface::Actions acts = x->lk->pad(note, down, clock_gettimesince(0), lk_status(x));
+    if (acts.empty() && dark) {                      // a pad without a function: nothing to see
+        if (down && lk_drawing(x)) lk_screen(x, 14, "", "", "");
+        return;
+    }
+    lk_do(x, acts);
 }
 
 void lk_message(t_eps* x, int argc, t_atom* argv) {
