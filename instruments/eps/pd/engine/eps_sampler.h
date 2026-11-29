@@ -97,6 +97,8 @@ public:
     void setVibrato(float depth01, float rateHz) { vibDepth_ = depth01; vibRate_ = rateHz; }
     void setSustain(bool on);
     void setVolume(float gain) { volume_ = gain; }
+    // The track's output: -1 the wavesamples' buses, else bus 0-3 for all (from the next note).
+    void setBusOverride(int bus) { busOverride_ = bus < 0 ? -1 : (bus & 3); }
     void setVoices(int n);
     void setSampleRate(float sr) { if (sr > 0.f) { s_.sampleRate = sr; buildFilterTables(); } }
     float sampleRate() const { return s_.sampleRate; }
@@ -201,6 +203,7 @@ private:
     uint32_t rng_ = 0x2545f491u;
     Offsets off_;
     float bend_ = 0.f, vibDepth_ = 0.f, vibRate_ = 5.5f, vibPhase_ = 0.f, volume_ = 1.f;
+    int busOverride_ = -1;
     int bendRange_ = 2;
     bool sustain_ = false;
     void releaseSlot(int v);

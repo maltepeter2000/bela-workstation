@@ -72,7 +72,13 @@ plays on its channel; at the start k on k; the selected one also on the base cha
 its own sampler (chip); all go into the one effect (FX=INST: the selected one's). The selected
 location lives in t_eps (sampler, entry, controls, editor), the others in `Part`; selecting
 swaps them, so loading, editing, sampling and saving work on the selected one unchanged.
-Launchkey PLAY: SEL + a key C..G = location 1-8. Editor: PATCH band, row instrument.
+Launchkey PLAY: 37 TRK> / 45 <TRK step the track. EDIT INST again: E1T TRACK (track, MIDI
+channel, volume, pan, output, effect on; encoder 8 DELETE TRACK / SAVE BANK, CMD twice).
+`trk pan|out|fx v [k]`: output 0 as the wavesamples' buses, 1-4 FX1 FX2 DRY AUX for all
+(`Sampler::setBusOverride`), 5.. a DAC pair (signal outlets 4-11 of eps~, after the message
+outlet; eps.i~ wires them to [dac~ 3 4] ... [dac~ 9 10]); the choices are as many pairs as Pd
+has outputs (`sys_get_outchannels`). Pan per track (bank pan byte, $80 = centre). Editor:
+PATCH band, row instrument.
 Not yet: a common voice pool (each location has its own voices), program change on the other
 channels.
 

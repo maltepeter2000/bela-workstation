@@ -29,4 +29,4 @@ if __name__ == "__main__":
                   banks=[],
                   dir_msgs=[("libhome", "eps")],
                   midi=("raw", 2, "sysex"),
-                  sig_in=3, adc_in=True)
+                  sig_in=3, adc_in=True, aux_dac=4)

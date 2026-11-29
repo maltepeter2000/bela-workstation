@@ -2,7 +2,8 @@
 // The Launchkey surface of eps~: pages P1-P2 (PLAY) and E0-E22 (EDIT), cells of
 // (short name, long name, target kind, target); kind c control, e edit parameter,
 // r rec setting, x cmd argument, k a command to choose, a a message to send, f an
-// effect parameter, y the effect's type, file and command, s the wavesample, '-' not
+// effect parameter, y the effect's type, file and command, s the wavesample, t the
+// track (location), '-' not
 // there yet, 0 empty.
 #pragma once
 namespace eps {
@@ -12,6 +13,7 @@ static const Page kPages[] = {
     {"P1", "PERFORM", -1, {{"CUT", "CUTOFF", 'c', "cut"}, {"CUT2", "CUTOFF 2", 'c', "cut2"}, {"FATT", "F ATTACK", 'c', "fatt"}, {"FDEC", "F DECAY", 'c', "fdec"}, {"FREL", "F RELEASE", 'c', "frel"}, {"AATT", "A ATTACK", 'c', "att"}, {"ADEC", "A DECAY", 'c', "dec"}, {"AREL", "A RELEASE", 'c', "rel"}}},
     {"P2", "PLAY", -1, {{"VOL", "VOLUME", 'c', "volume"}, {"TRNS", "TRANSPOSE", 'c', "transpose"}, {"WAVE", "WAVE POS", 'c', "wave"}, {"FENV", "FILTER ENV", 'c', "fenv"}, {"FX", "FX MIX", 'c', "fxmix"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E1", "INST", 0, {{"TRNS", "TRANSPOSE", 'e', "i_trans"}, {"KLO", "KEY LOW", 'e', "i_keylo"}, {"KHI", "KEY HIGH", 'e', "i_keyhi"}, {"PRES", "PRESSURE", 'e', "i_press"}, {"PMOD", "PATCH MODE", 'e', "i_psel"}, {"PROG", "MIDI PROG", 'e', "i_prog"}, {"MOUT", "MIDI OUT", 'e', "i_mout"}, {"XCTL", "XCTRL CC", 'c', "xcc"}}},
+    {"E1T", "TRACK", 0, {{"TRK", "TRACK", 't', "sel"}, {"CH", "MIDI CHAN", 't', "ch"}, {"VOL", "VOLUME", 'c', "volume"}, {"PAN", "PAN", 't', "pan"}, {"OUT", "OUTPUT", 't', "out"}, {"FX", "EFFECT", 't', "fx"}, {"", "", 0, ""}, {"CMD", "TRACK CMD", 't', "cmd"}}},
     {"E2", "LAYER", 1, {{"VLO", "VEL LOW", 'e', "l_vello"}, {"VHI", "VEL HIGH", 'e', "l_velhi"}, {"GLMD", "GLIDE MODE", 'e', "l_glmode"}, {"GLTM", "GLIDE TIME", 'e', "l_gltime"}, {"DLY", "DELAY", 'e', "l_delay"}, {"DVEL", "DELAY VEL", 'e', "l_dlyvel"}, {"RSTK", "RESTRIKE", 'e', "l_restrk"}, {"LEG", "LEGATO", 'e', "l_legato"}}},
     {"E3", "PATCHES", 1, {{"IN00", "IN 00", 'e', "l_in00"}, {"IN0*", "IN 0*", 'e', "l_in0x"}, {"IN*0", "IN *0", 'e', "l_inx0"}, {"IN**", "IN **", 'e', "l_inxx"}, {"KYUP", "KEY UP", 'e', "l_keyup"}, {"STLK", "STEREO LNK", 'e', "l_stlink"}, {"PTBL", "PITCH TBL", 'e', "l_ptable"}, {"", "", 0, ""}}},
     {"E4", "WAVE", 2, {{"STRT", "SMP START", 'e', "w_sst"}, {"STF", "START FINE", 'e', "w_sstf"}, {"END", "SMP END", 'e', "w_send"}, {"ENF", "END FINE", 'e', "w_sendf"}, {"LSTR", "LOOP START", 'e', "w_lst"}, {"LSF", "LSTRT FINE", 'e', "w_lstf"}, {"LEND", "LOOP END", 'e', "w_lend"}, {"LEF", "LEND FINE", 'e', "w_lendf"}}},
@@ -35,26 +37,26 @@ static const Page kPages[] = {
     {"E22", "FX CMD", 12, {{"CMD", "FX COMMAND", 'y', "cmd"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E0", "HOME", 13, {{"WS", "WAVESAMPLE", 's', "ws"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
 };
-constexpr int kPageCount = 25;
+constexpr int kPageCount = 26;
 struct Area { const char *name; int first, count; };
 static const Area kAreas[] = {
-    {"INST", 2, 1},
-    {"LAYER", 3, 2},
-    {"WAVE", 5, 3},
-    {"PITCH", 8, 2},
-    {"FILTER", 10, 2},
-    {"AMP", 12, 2},
-    {"LFO", 14, 2},
-    {"ENV", 16, 3},
-    {"SAMPLE", 19, 1},
-    {"COMMAND", 20, 1},
-    {"EFFECT", 21, 1},
-    {"FX TYPE", 22, 1},
-    {"FX CMD", 23, 1},
-    {"HOME", 24, 1},
+    {"INST", 2, 2},
+    {"LAYER", 4, 2},
+    {"WAVE", 6, 3},
+    {"PITCH", 9, 2},
+    {"FILTER", 11, 2},
+    {"AMP", 13, 2},
+    {"LFO", 15, 2},
+    {"ENV", 17, 3},
+    {"SAMPLE", 20, 1},
+    {"COMMAND", 21, 1},
+    {"EFFECT", 22, 1},
+    {"FX TYPE", 23, 1},
+    {"FX CMD", 24, 1},
+    {"HOME", 25, 1},
 };
 constexpr int kAreaCount = 14;
 constexpr int kAreaSample = 8, kAreaCommand = 9, kAreaEffect = 10, kAreaFxType = 11, kAreaFxCmd = 12, kAreaHome = 13;
-static const char *const kPadsPlay[16] = {">", "", "INIT", "PAT>", "", "SMPL", "OPEN", "", "<", "", "SAVE", "PAT<", "SEL", "", "EXIT", "MODE"};
+static const char *const kPadsPlay[16] = {">", "TRK>", "INIT", "PAT>", "", "SMPL", "OPEN", "", "<", "<TRK", "SAVE", "PAT<", "SEL", "", "EXIT", "MODE"};
 static const char *const kPadsEdit[16] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV1", "ENV2", "ENV3", "L>", "FX", "FX ED", "CMD", "SMPL", "MODE"};
 } // namespace eps

@@ -370,7 +370,7 @@ void Sampler::startVoice(const WaveSample &ws, int note, int velocity, bool held
 
     static const uint16_t kBusChannel[4] = {0, 2, 3, 1};
     uint16_t ctrl = uint16_t(((ws.filterMode & 3) << 10) | (bank1 ? otis::kBank : 0) |
-                             kBusChannel[ws.outputBus & 3] << 8);
+                             kBusChannel[(busOverride_ >= 0 ? busOverride_ : ws.outputBus) & 3] << 8);
     uint32_t st, en, acc;
     switch (mode) {
         case 1:  st = a29(sStart); en = a29(sEnd); acc = en; ctrl |= otis::kDir; break;

@@ -656,7 +656,26 @@ struct Part {
     std::vector<uint8_t> fxInst;         // its instrument effect, as edited
     bool fxInstSet = false;
     eps::BankTrack bank;                 // its track of the bank: output, pan, effect control
+    // TRACK: where it plays (kept with the location, not swapped on select)
+    int out = 0;                         // 0 the wavesamples' buses, 1-4 FX1 FX2 DRY AUX, 5+j DAC pair j
+    int pan = 0;                         // -64 (left) .. 63 (right)
+    bool fx = true;                      // off: dry (AUX), past the effect
 };
+constexpr int kAuxPairs = 4;             // outlets 4-11: DAC 3-4 .. 9-10 (in Pd's numbering)
+const char* const kOutNames[5] = {"WS BUS", "FX1", "FX2", "DRY", "AUX"};
+// TRACK OUT: the buses, then the AUX pairs Pd has (its DAC numbering: 3-4, 5-6 ...)
+int trk_out_count() {
+    const int pairs = std::clamp((sys_get_outchannels() - 2) / 2, 0, kAuxPairs);
+    return 5 + pairs;
+}
+std::string trk_out_name(int o) {
+    if (o < 5) return kOutNames[std::max(0, o)];
+    return "DAC " + std::to_string(2 * (o - 5) + 3) + "-" + std::to_string(2 * (o - 5) + 4);
+}
+std::string trk_pan_name(int p) {
+    if (p == 0) return "CENTER";
+    return (p < 0 ? "L" : "R") + std::to_string(std::abs(p));
+}
 
 // A bank being loaded: one location after the other through the loader.
 struct BankJob {
@@ -742,6 +761,7 @@ struct t_eps {
     Part* parts;                         // the instrument locations 1-8
     int sel;                             // the selected one (0-7)
     std::vector<float>* tmp;             // the other locations' audio, one block (10 channels)
+    t_sample* aux[2 * kAuxPairs];        // the AUX outlets (DAC 3-4 ...), this block
     std::vector<BankJob>* bankq;         // a bank loading: the locations still to load
     int bankFirst;                       // then select this one (-1: no bank loading)
     eps::Bank* bank;                     // the bank loaded last (its header is kept on saving)
@@ -1806,6 +1826,9 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     std::string missing;
     for (int t = 0; t < kParts; ++t) {
         x->parts[t].bank = b.track[t];
+        x->parts[t].pan = std::clamp((b.track[t].pan - 0x80) / 2, -64, 63);
+        x->parts[t].out = 0;
+        x->parts[t].fx = true;
         if (!b.track[t].valid) continue;
         int src = t;
         if (b.track[t].copy && b.track[t].copyOf >= 0 && b.track[t].copyOf < kParts) src = b.track[t].copyOf;
@@ -1907,6 +1930,7 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
             pos = sp == std::string::npos ? e.path.size() : sp + 1;
         }
         k.volume = std::clamp(int(std::lround(v[kC_volume] * 127.0 / 100.0)), 0, 127);
+        k.pan = std::clamp(0x80 + 2 * x->parts[t].pan, 0, 0xFF);
         b.track[t] = k;
     }
     fx_park(x);
@@ -2389,6 +2413,7 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
 
 // ---- the Launchkey surface -----------------------------------------------------------
 
+std::string part_name(t_eps* x, int k);
 #include "eps_lk.inc"
 
 // ---- SysEx with a real EPS ---------------------------------------------------------
@@ -3089,6 +3114,24 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             x->parts[x->sel].channel = std::clamp(n, 0, 16);
             out_part(x, x->sel);
         }
+    } else if (is("trk")) {
+        // trk pan -64..63 | out 0..n | fx 0/1: the TRACK of the selected location (or trk <what>
+        // <v> <k>: of location k). out: 0 WS BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...
+        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx <value> [location]"); return; }
+        const std::string w = atom_getsymbol(argv)->s_name;
+        const int v = static_cast<int>(atom_getfloat(argv + 1));
+        const int k = argc >= 3 ? std::clamp(static_cast<int>(atom_getfloat(argv + 2)) - 1, 0, kParts - 1) : x->sel;
+        Part& P = x->parts[k];
+        if (w == "pan") P.pan = std::clamp(v, -64, 63);
+        else if (w == "out") P.out = std::clamp(v, 0, trk_out_count() - 1);
+        else if (w == "fx") P.fx = v != 0;
+        else { pd_error(x, "eps~: trk pan|out|fx"); return; }
+        t_atom a[3];
+        SETFLOAT(&a[0], k + 1);
+        SETSYMBOL(&a[1], gensym(w.c_str()));
+        SETFLOAT(&a[2], w == "pan" ? P.pan : (w == "out" ? P.out : P.fx));
+        outlet_anything(x->info, gensym("trk"), 3, a);
+        return;
     } else if (is("instdelete")) {   // instdelete [k]: DELETE INSTRUMENT (default the selected)
         const int k = argc >= 1 ? n - 1 : x->sel;
         if (k >= 0 && k < kParts) delete_part(x, k, false);
@@ -3436,22 +3479,7 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
 
 // The selected location: the base channel (the keys), or its own channel.
 void midi_selected(t_eps* x, int status, int d1, int d2) {
-    const int type = status & 0xF0;
     eps::Sampler* s = x->sampler;
-    if (x->lkOn && type == 0x90 && d2 > 0 && x->lk->selHeld && x->lk->mode == eps::Surface::Play) {
-        x->lk->keyUsed();                            // PLAY: SEL + C .. G = INST 1-8
-        if (d1 % 12 < kParts) select_part(x, d1 % 12);
-        return;
-    }
-    if (x->lkOn && type == 0x90 && d2 > 0 && x->lk->selHeld) {   // SEL + key: select, silently
-        x->lk->keyUsed();
-        if (s && x->editor->followKey(s->instrument(), d1, s->instrument().patches[std::clamp(x->value[kC_patch], 0, 3)])) {
-            out_sel(x);
-            out_edump(x, "lmwepf");
-        }
-        lk_show_home(x);
-        return;
-    }
     switch (status & 0xF0) {
         case 0x90:
             if (d2 > 0 && rec_key(x, d1)) return;
@@ -3586,25 +3614,47 @@ t_int* eps_perform(t_int* w) {
     if (mon) std::copy(in, in + n, R.mon.begin());
     record_block(R, in, n);
     t_eps::Fx& F = *x->fx;
-    // the other locations (each its own chip, all into the one effect)
+    // every location (each its own chip) by its TRACK settings: panned, onto the effect's
+    // channels (bus as the wavesamples say or as chosen, dry when FX is off) or a DAC pair
     std::vector<float>* T = x->tmp;
-    const bool tmpOk = static_cast<int>(T[0].size()) >= n;
-    bool any = x->sampler != nullptr;
-    for (int k = 0; k < kParts; ++k) any = any || (k != x->sel && x->parts[k].sampler);
-    if (any && F.on && F.m.loaded() && static_cast<int>(F.ch[0].size()) >= n && tmpOk) {
-        // the chip's channels: 0, 2, 3 into the ESP (at its rate), 1 (aux) dry
-        float* ch[8];
-        for (int c = 0; c < 8; ++c) ch[c] = F.ch[c].data();
-        if (x->sampler) x->sampler->processChannels(ch, n);
-        else for (int c = 0; c < 8; ++c) std::fill(ch[c], ch[c] + n, 0.f);
-        for (int k = 0; k < kParts; ++k) {
-            if (k == x->sel || !x->parts[k].sampler) continue;
-            float* tc[8];
-            for (int c = 0; c < 8; ++c) tc[c] = T[c].data();
-            x->parts[k].sampler->processChannels(tc, n);
-            for (int c = 0; c < 8; ++c)
-                for (int i = 0; i < n; ++i) ch[c][i] += tc[c][i];
+    const bool tmpOk = static_cast<int>(T[0].size()) >= n && static_cast<int>(F.ch[0].size()) >= n;
+    for (float* a : x->aux) if (a) std::fill(a, a + n, 0.f);
+    if (!tmpOk) {
+        std::fill(l, l + n, 0.f);
+        std::fill(r, r + n, 0.f);
+        return w + 6;
+    }
+    float* ch[8];
+    for (int c = 0; c < 8; ++c) { ch[c] = F.ch[c].data(); std::fill(ch[c], ch[c] + n, 0.f); }
+    bool any = false;
+    for (int k = 0; k < kParts; ++k) {
+        eps::Sampler* s = k == x->sel ? x->sampler : x->parts[k].sampler;
+        if (!s) continue;
+        const Part& P = x->parts[k];
+        s->setBusOverride(!P.fx ? 3 : (P.out >= 1 && P.out <= 4 ? P.out - 1 : -1));
+        float* tc[8];
+        for (int c = 0; c < 8; ++c) tc[c] = T[c].data();
+        s->processChannels(tc, n);
+        any = true;
+        const float gl = P.pan > 0 ? 1.f - P.pan / 64.f : 1.f, gr = P.pan < 0 ? 1.f + P.pan / 64.f : 1.f;
+        if (P.out >= 5) {
+            const int j = P.out - 5;
+            t_sample* al = x->aux[2 * j];
+            t_sample* ar = x->aux[2 * j + 1];
+            if (!al || !ar) continue;
+            for (int i = 0; i < n; ++i) {
+                al[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl;
+                ar[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr;
+            }
+        } else {
+            for (int c = 0; c < 8; ++c) {
+                const float g = c & 1 ? gr : gl;
+                for (int i = 0; i < n; ++i) ch[c][i] += tc[c][i] * g;
+            }
         }
+    }
+    if (any && F.on && F.m.loaded()) {
+        // the chip's channels: 0, 2, 3 into the ESP (at its rate), 1 (aux) dry
         const double step = x->sr / F.m.rate();   // Pd samples per ESP frame
         static const int kIn[6] = {0, 1, 4, 5, 6, 7};
         const float wet = float(x->value[kC_fxmix]) / 127.f;
@@ -3642,15 +3692,9 @@ t_int* eps_perform(t_int* w) {
         }
         if (F.clock > 1e9) { F.clock -= 1e9; F.next -= 1e9; F.t0 -= 1e9; F.t1 -= 1e9; }
     } else {
-        if (x->sampler) x->sampler->process(l, r, n);
-        else {
-            std::fill(l, l + n, 0.0f);
-            std::fill(r, r + n, 0.0f);
-        }
-        for (int k = 0; k < kParts && tmpOk; ++k) {
-            if (k == x->sel || !x->parts[k].sampler) continue;
-            x->parts[k].sampler->process(T[8].data(), T[9].data(), n);
-            for (int i = 0; i < n; ++i) { l[i] += T[8][size_t(i)]; r[i] += T[9][size_t(i)]; }
+        for (int i = 0; i < n; ++i) {
+            l[i] = ch[0][i] + ch[2][i] + ch[4][i] + ch[6][i];
+            r[i] = ch[1][i] + ch[3][i] + ch[5][i] + ch[7][i];
         }
     }
     if (mon)
@@ -3667,6 +3711,8 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].sampler) x->parts[k].sampler->setSampleRate(x->sr);
     // sp[0]: the audio to sample (inlet 4), sp[1], sp[2]: left, right
+    // sp[3 ..]: the AUX outlets
+    for (int c = 0; c < 2 * kAuxPairs; ++c) x->aux[c] = sp[3 + c]->s_vec;
     dsp_add(eps_perform, 5, x, sp[0]->s_vec, sp[1]->s_vec, sp[2]->s_vec, static_cast<t_int>(sp[0]->s_n));
 }
 
@@ -3736,6 +3782,10 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     outlet_new(&x->obj, &s_signal);
     outlet_new(&x->obj, &s_signal);
     x->info = outlet_new(&x->obj, nullptr);
+    for (int c = 0; c < 2 * kAuxPairs; ++c) {      // outlets 4-11: AUX, DAC 3-4 ... 9-10
+        outlet_new(&x->obj, &s_signal);
+        x->aux[c] = nullptr;
+    }
     x->gfx = new lkg_pd_t();
     lkg_pd_init(x->gfx, x->info, gfx_draw, x);
     x->touchedOffset = 0;

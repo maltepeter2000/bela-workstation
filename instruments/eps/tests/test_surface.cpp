@@ -61,11 +61,12 @@ int main() {
     S.pad(48, false, 5960, st);
     CHECK(has(S.pad(36, true, 5970, st), "@cancel") && !S.delAsk);
     // the folders: DIR steps, OPEN, UP
-    CHECK(has(S.pad(44, true, 6100, st), "nav step -1") && S.pad(37, true, 6150, st).empty());
+    CHECK(has(S.pad(44, true, 6100, st), "nav step -1") && S.pad(40, true, 6150, st).empty());
+    CHECK(has(S.pad(37, true, 6160, st), "inststep 1") && has(S.pad(45, true, 6170, st), "inststep -1"));
     CHECK(has(S.pad(42, true, 6200, st), "nav open") && has(S.pad(50, true, 6300, st), "nav up"));
     int col[16];
     S.padColours(st, 9000, col);
-    CHECK(col[15] == 7 && col[0] == 22 && col[1] == 16 && col[3] == 25);   // MODE blue, > <, PAT
+    CHECK(col[15] == 7 && col[0] == 22 && col[1] == 19 && col[4] == 16 && col[3] == 25);   // MODE blue, > <, TRK, PAT
     CHECK(col[6] == 21 && col[14] == 16 && col[5] == 18);     // a patch shown, at the top; SMPL
     st.navDir = true;
     st.navTop = false;
@@ -89,6 +90,10 @@ int main() {
     CHECK(S.page == page("E0"));
     S.pad(36, true, 11300, st);
     CHECK(S.page == page("E1"));
+    S.pad(36, true, 11350, st);
+    CHECK(S.page == page("E1T"));
+    S.trkCmd = 1;                                                        // TRACK: CMD twice
+    CHECK(has(S.pad(49, true, 11360, st), "@trkask") && has(S.pad(49, true, 11370, st), "banksave"));
     S.pad(36, true, 11400, st);
     CHECK(S.page == page("E0"));
     S.pad(40, true, 11500, st);

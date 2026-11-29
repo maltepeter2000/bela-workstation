@@ -39,6 +39,10 @@ PAGES = [
                        ("KHI", "KEY HIGH", "e:i_keyhi"), ("PRES", "PRESSURE", "e:i_press"),
                        ("PMOD", "PATCH MODE", "e:i_psel"), ("PROG", "MIDI PROG", "e:i_prog"),
                        ("MOUT", "MIDI OUT", "e:i_mout"), ("XCTL", "XCTRL CC", "c:xcc")]),
+    ("E1T", "TRACK", 0, [("TRK", "TRACK", "t:sel"), ("CH", "MIDI CHAN", "t:ch"),
+                         ("VOL", "VOLUME", "c:volume"), ("PAN", "PAN", "t:pan"),
+                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"), None,
+                         ("CMD", "TRACK CMD", "t:cmd")]),
     ("E2", "LAYER", 1, [("VLO", "VEL LOW", "e:l_vello"), ("VHI", "VEL HIGH", "e:l_velhi"),
                         ("GLMD", "GLIDE MODE", "e:l_glmode"), ("GLTM", "GLIDE TIME", "e:l_gltime"),
                         ("DLY", "DELAY", "e:l_delay"), ("DVEL", "DELAY VEL", "e:l_dlyvel"),
@@ -125,8 +129,8 @@ AREAS = ["INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "SAMPL
 
 # The pads (notes 36-51 on the pad channel): name for the legend (<= 5)
 # 51 (bottom right) is MODE in both layers: PLAY <-> EDIT, blue in PLAY, purple in EDIT
-PADS_PLAY = {36: ">", 38: "INIT", 39: "PAT>", 41: "SMPL", 42: "OPEN",
-             44: "<", 46: "SAVE", 47: "PAT<", 48: "SEL", 50: "EXIT", 51: "MODE"}
+PADS_PLAY = {36: ">", 37: "TRK>", 38: "INIT", 39: "PAT>", 41: "SMPL", 42: "OPEN",
+             44: "<", 45: "<TRK", 46: "SAVE", 47: "PAT<", 48: "SEL", 50: "EXIT", 51: "MODE"}
 PADS_EDIT = {36 + k: AREAS[k] for k in range(7)}
 PADS_EDIT.update({43: "ENV1", 44: "ENV2", 45: "ENV3", 46: "L>", 47: "FX", 48: "FX ED",
                   49: "CMD", 50: "SMPL", 51: "MODE"})
@@ -148,7 +152,7 @@ for pid, title, area, cells in PAGES:
         assert tg == "-" or (k == "c" and n in T.CONTROLS) or (k == "e" and n in E.P) or \
             (k == "r" and n in REC) or (k == "x" and n in CMD) or (k in "ka" and n) or \
             (k == "f" and n.isdigit()) or (k == "y" and n in ("sel", "file", "cmd")) or \
-            (k == "s" and n == "ws"), c
+            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd")), c
 for a in range(len(AREAS)):
     assert any(p[2] == a for p in PAGES), AREAS[a]
 for _p in list(PADS_PLAY.values()) + list(PADS_EDIT.values()):
@@ -164,7 +168,8 @@ def write_header(path):
          "// The Launchkey surface of eps~: pages P1-P2 (PLAY) and E0-E22 (EDIT), cells of",
          "// (short name, long name, target kind, target); kind c control, e edit parameter,",
          "// r rec setting, x cmd argument, k a command to choose, a a message to send, f an",
-         "// effect parameter, y the effect's type, file and command, s the wavesample, '-' not",
+         "// effect parameter, y the effect's type, file and command, s the wavesample, t the",
+         "// track (location), '-' not",
          "// there yet, 0 empty.",
          "#pragma once",
          "namespace eps {",

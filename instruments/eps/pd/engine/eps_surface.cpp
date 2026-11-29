@@ -157,6 +157,8 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
                 saveTo = true;
                 saveBank = selHeld;              // SEL + SAVE: the bank
                 return {"@saveto"};
+            case 1: return {"inststep 1"};           // TRK>: the next track (location)
+            case 9: return {"inststep -1"};          // <TRK
             case 3: return {"cycle patch"};
             case 11: return {"cycle patch -1"};
             case 5: return smpl(st);
@@ -200,6 +202,12 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
         case 13:                                               // CMD
             if (st.cmd >= 2) return {"cmd keep"};          // a result to keep: CMD keeps it
             if (st.cmd == 1) return {};
+            if (ar == 0 && page == kAreas[0].first + 1) {   // TRACK: its command, twice
+                static const char *const kDo[kTrkCmds] = {"instdelete", "banksave"};
+                if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {kDo[std::clamp(trkCmd, 0, kTrkCmds - 1)]}; }
+                cmdArm_ = now;
+                return {"@trkask"};
+            }
             if (ar == kAreaFxCmd) {                        // the effect command shown, twice
                 static const char *const kDo[kFxCmds] = {"fxload", "fxcopy bank", "fxcopy inst", "fxsave", "fxdelete"};
                 if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {kDo[std::clamp(fxCmd, 0, kFxCmds - 1)]}; }
@@ -225,6 +233,7 @@ void Surface::padColours(const Status &st, double now, int out[16]) const {
     if (mode == Play) {
         out[0] = out[8] = kDim + kCyan;               // > < through the folder
         out[3] = out[11] = kDim + kPink;              // PAT> PAT<
+        out[1] = out[9] = kDim + kOrange;             // TRK> <TRK
         out[2] = now - initArm_ < kTwiceMs ? kWhite + kFlash : avail;
         out[10] = saveTo ? kWhite + kFlash : avail;
         if (delAsk) out[12] = kRed + kFlash;          // SEL: yes, delete
@@ -247,7 +256,7 @@ void Surface::padColours(const Status &st, double now, int out[16]) const {
     if (st.cmd == 1) out[13] = kWhite + kPulse;
     else if (st.cmd >= 2) out[13] = kGreen;          // pressed: keep
     else if (now - cmdArm_ < kTwiceMs) out[13] = kWhite + kFlash;
-    else out[13] = a == kAreaCommand || a == kAreaFxCmd ? kWhite : avail;
+    else out[13] = a == kAreaCommand || a == kAreaFxCmd || (a == 0 && page == kAreas[0].first + 1) ? kWhite : avail;
     out[15] = kPurple;
 }
 

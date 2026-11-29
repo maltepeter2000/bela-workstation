@@ -129,6 +129,7 @@ bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
     if (c.kind == 'e') return x->sampler && eps::Editor::find(c.target) >= 0;
     if (c.kind == 'x' && !std::strcmp(c.target, "opt")) return *lk_opt_key(x) != 0;
     if (c.kind == 's') return x->sampler && !x->editor->layerWaveSamples(x->sampler->instrument()).empty();
+    if (c.kind == 't') return true;
     if (c.kind == 'y') {
         const int m = x->fx->mode;
         if (!std::strcmp(c.target, "sel")) return (m >= 3 && !g_fxRomList.empty()) || (m == 2 && fx_file_count() > 0);
@@ -141,6 +142,8 @@ bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
 // FX CMD: the commands, in the order of Surface::fxCmd
 const char* const kFxCmdNames[eps::Surface::kFxCmds] = {"LOAD EFFECT", "COPY TO BANK", "COPY TO INST",
                                                        "SAVE BANK EFFECT", "DELETE INST EFFECT"};
+
+const char* const kTrkCmdNames[eps::Surface::kTrkCmds] = {"DELETE TRACK", "SAVE BANK"};
 
 int lk_n127(int k, int n) { return n <= 1 ? 0 : std::clamp(k * 127 / (n - 1), 0, 127); }
 int lk_k127(int v, int n) { return n <= 0 ? 0 : std::clamp(v * n / 128, 0, n - 1); }
@@ -156,6 +159,16 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
         case 'r': return lk_to127(lk_rec_range(c.target), lk_rec_value(x, c.target));
         case 'x': return lk_to127(lk_cmd_range(x, c.target), lk_cmd_value(x, c.target));
         case 'f': return fx_to127(x->fx->m.params()[size_t(lk_fx_param(x, c))]);
+        case 't': {
+            const Part& P = x->parts[x->sel];
+            const std::string n = c.target;
+            if (n == "sel") return lk_n127(x->sel, kParts);
+            if (n == "ch") return lk_n127(P.channel, 17);
+            if (n == "pan") return std::clamp(P.pan + 64, 0, 127);
+            if (n == "out") return lk_n127(P.out, trk_out_count());
+            if (n == "fx") return P.fx ? 127 : 0;
+            return lk_n127(x->lk->trkCmd, eps::Surface::kTrkCmds);
+        }
         case 's': {
             const eps::Instrument& in = x->sampler->instrument();
             return lk_n127(x->editor->wsPosition(in) - 1, int(x->editor->layerWaveSamples(in).size()));
@@ -181,6 +194,17 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == 'k' || c.kind == 'a') return c.target;
     if (!lk_cell_valid(x, c)) return "--";
     if (c.kind == 's') return "WS " + std::to_string(x->editor->wsPosition(x->sampler->instrument()));
+    if (c.kind == 't') {
+        const Part& P = x->parts[x->sel];
+        const std::string n = c.target;
+        names = n != "pan";
+        if (n == "sel") return std::to_string(x->sel + 1) + " " + part_name(x, x->sel);
+        if (n == "ch") return P.channel ? std::to_string(P.channel) : "KEYS ONLY";
+        if (n == "pan") return trk_pan_name(P.pan);
+        if (n == "out") return trk_out_name(P.out);
+        if (n == "fx") return P.fx ? "ON" : "OFF";
+        return kTrkCmdNames[std::clamp(x->lk->trkCmd, 0, eps::Surface::kTrkCmds - 1)];
+    }
     if (c.kind == 'y') {
         names = true;
         if (!std::strcmp(c.target, "cmd")) return kFxCmdNames[std::clamp(x->lk->fxCmd, 0, eps::Surface::kFxCmds - 1)];
@@ -300,7 +324,9 @@ std::string lk_context(t_eps* x) {
         std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
     } else if (x->sampler) {
         const int pos = x->editor->wsPosition(x->sampler->instrument());
-        if (p.area == eps::kAreaHome)
+        if (p.area == 0 && x->lk->page == eps::kAreas[0].first + 1)
+            std::snprintf(b, sizeof b, "%s TRACK %d", p.id, x->sel + 1);
+        else if (p.area == eps::kAreaHome)
             std::snprintf(b, sizeof b, "L%d WS%d", x->editor->layer + 1, pos);
         else if (p.area == eps::kAreaFxType)
             std::snprintf(b, sizeof b, "%s FX=%s", p.id, x->fx->mode == 2 ? "DISK" : fx_mode_text(x->fx->mode).c_str());
@@ -597,6 +623,15 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
             else lk_screen(x, 10, "DELETE?  SEL: YES", a1, b1);
         } else if (a == "@fxcmd") {
             lk_show_page(x);
+        } else if (a == "@trkask") {
+            const char* q = kTrkCmdNames[std::clamp(x->lk->trkCmd, 0, eps::Surface::kTrkCmds - 1)];
+            const std::string t = q + std::string(" ") + std::to_string(x->sel + 1);
+            if (!lk_drawing(x)) out_display_text(x, t, "press CMD again");
+            else {
+                std::string a1, b1;
+                lk_split(t, a1, b1);
+                lk_screen(x, 10, "PRESS CMD AGAIN", a1, b1.empty() ? "RUN?" : b1);
+            }
         } else if (a == "@fxask") {
             const char* q = kFxCmdNames[std::clamp(x->lk->fxCmd, 0, eps::Surface::kFxCmds - 1)];
             if (!lk_drawing(x)) out_display_text(x, q, "press CMD again");
@@ -679,6 +714,31 @@ bool lk_encoder(t_eps* x, int cc, int v) {
         x->fbSent[cell] = lk_cell_get(x, c);
         return true;
     }
+    if (c.kind == 't') {                             // TRACK
+        const std::string n = c.target;
+        Part& P = x->parts[x->sel];
+        if (n == "sel") {
+            const int k = lk_k127(v, kParts);
+            if (k != x->sel) lk_send(x, "inst " + std::to_string(k + 1));
+        } else if (n == "ch") {
+            const int ch = lk_k127(v, 17);
+            if (ch != P.channel) lk_send(x, "instch " + std::to_string(ch));
+        } else if (n == "pan") {
+            lk_send(x, "trk pan " + std::to_string(v - 64));
+        } else if (n == "out") {
+            lk_send(x, "trk out " + std::to_string(lk_k127(v, trk_out_count())));
+        } else if (n == "fx") {
+            lk_send(x, std::string("trk fx ") + (v >= 64 ? "1" : "0"));
+        } else {
+            x->lk->trkCmd = lk_k127(v, eps::Surface::kTrkCmds);
+        }
+        bool names = false;
+        const std::string t = lk_up(lk_cell_text(x, c, names), 10);
+        if (!lk_drawing(x)) out_display_text(x, c.longName, t);
+        else lk_screen(x, 10, lk_context(x), c.longName, t, names ? 0 : -1, names ? int(t.size()) : 0);
+        x->fbSent[cell] = lk_cell_get(x, c);
+        return true;
+    }
     if (c.kind == 'y' && !lk_cell_valid(x, c)) {    // OFF / INST: nothing to choose
         if (lk_drawing(x)) lk_screen(x, 14, "", "", "");
         return true;
@@ -692,14 +752,13 @@ bool lk_encoder(t_eps* x, int cc, int v) {
         } else if (F.mode >= 3) {
             const int k = lk_k127(v, int(g_fxRomList.size())) + 1;
             if (k != F.mode - 2) lk_send(x, "fxmode rom " + std::to_string(k));
+            else lk_fx_type_show(x);             // at the end: the screen stays (no stock popup)
         } else if (!std::strcmp(c.target, "sel")) {
-            const int k = lk_k127(v, int(fx_folders().size()));
-            if (!F.picking || k != fx_folder_of(std::clamp(F.pick, 0, cnt - 1))) lk_send(x, "fxfolder set " + std::to_string(k));
+            lk_send(x, "fxfolder set " + std::to_string(lk_k127(v, int(fx_folders().size()))));
         } else {
             int first = 0, num = 0;
             fx_folder_span(std::clamp(F.pick, 0, cnt - 1), first, num);
-            const int k = lk_k127(v, num);
-            if (!F.picking || k != F.pick - first) lk_send(x, "fxsel set " + std::to_string(k));
+            lk_send(x, "fxsel set " + std::to_string(lk_k127(v, num)));
         }
         x->fbSent[cell] = lk_cell_get(x, c);
         return true;

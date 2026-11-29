@@ -123,6 +123,8 @@ OUTLETS = [
     "3 display title value: two lines for a display: a control",
     "  (Cutoff, -12), the instrument (Preset 3, CLASSIC_PAD),",
     "  Loading, saving (Saved, PAD_BRIGHT).",
+    "4-11 signal: AUX outputs, pairs for tracks with OUTPUT DAC",
+    "  3-4 ... 9-10 (eps.i~ sends them straight to those DACs).",
     "3 folder text n, bsel k n kind name: the folder shown,",
     "  its size and the selected file (kind dir or inst).",
     "3 saved: an instrument was written.",
@@ -290,6 +292,9 @@ MESSAGES = [
     "  1 / -1. instch k ch: the channel of location k (0: only",
     "  selected), instch ch: of the selected. instdelete [k]:",
     "  DELETE INSTRUMENT (default the selected).",
+    "trk pan -64..63, trk out n, trk fx 0/1 [k]: the TRACK of",
+    "  the selected location (or k). out 0 WS BUS, 1-4 FX1 FX2",
+    "  DRY AUX, 5.. DAC 3-4 5-6 ... (outlet trk k what value).",
     "banksave [name]: SAVE BANK into the folder shown of an",
     "  image: the locations (their files on that disk, a copy",
     "  when two hold the same), volumes, the bank effect.",
@@ -492,11 +497,16 @@ LAUNCHKEY = [
     "selected). Also: 38 INIT (twice), 39 PAT> 47 PAT< (patch select, pink), 41 SMPL (red), "
     "46 SAVE (SAVE TO?: go to the folder with > < OPEN EXIT, SAVE again: a copy with a free "
     "name there, another pad: no), 48 SEL (held + OPEN: DELETE? the entry shown, SEL: yes, "
-    "another pad: no, a folder only when empty), 51 MODE. SEL held + a key C to G (any "
-    "octave): select instrument location 1-8. SEL + SAVE: SAVE BANK TO? (the same, then the "
+    "another pad: no, a folder only when empty), 51 MODE. 37 TRK> and 45 <TRK (orange): "
+    "the track (instrument location 1-8) that loads, plays on the keys and is edited. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
     "Launchkey is P1 PERFORM, page 2 is P2 PLAY (the same CC numbers as the controller layer "
     "of the Bela).",
+    "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
+    "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "
+    "DRY AUX: all onto that bus, DAC 3-4 ...: past the effect onto Pd's DACs, as many pairs "
+    "as Pd has), 6 effect on or off (off: dry), 8 DELETE TRACK or SAVE BANK, CMD twice runs "
+    "it. Pan and output stay with the track, pan is saved in the bank.",
     "EDIT pads, top row: the areas INST LAYER WAVE PITCH FILTER AMP LFO and ENV1, bottom "
     "row: 44 ENV2, 45 ENV3, 46 L>, 47 FX, 48 FX EDIT, 49 CMD, 50 SMPL, 51 MODE. An area pad "
     "shows its first page, pressed again the next, after the last HOME: the patch name with "

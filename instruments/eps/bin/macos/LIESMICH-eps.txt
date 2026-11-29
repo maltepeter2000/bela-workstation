@@ -35,8 +35,11 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    und spielt auf seinem MIDI-Kanal (anfangs Platz k auf Kanal k); der gewählte spielt
    außerdem auf dem Kanal der Tasten. Laden, Editieren, Sampeln, Speichern und die Regler
    gelten dem gewählten. Editor: PATCH-Leiste, Zeile "instrument" (< >, Name, Kanal, delete).
-   Launchkey PLAY: SEL halten + Taste C bis G = Platz 1-8. Messages inst k, instch k ch,
-   instdelete.
+   Launchkey PLAY: Pad 2 (oben) TRK> und Pad 10 (unten) <TRK wählen den Track (Platz);
+   OPEN lädt in diesen Track. EDIT: INST nochmal = Seite TRACK: Encoder 1 Track, 2 MIDI-Kanal,
+   3 Lautstärke, 4 Pan, 5 Ausgang (WS BUS, FX1, FX2, DRY, AUX, dann DAC 3-4, 5-6 ... so viele
+   Paare wie Pd Ausgänge hat; auf dem Bela die AUX-Ausgänge), 6 Effekt an/aus, 8 DELETE TRACK /
+   SAVE BANK (CMD 2x). Messages inst k, instch k ch, instdelete, trk pan|out|fx.
    HFE-Images (HxC/FlashFloppy, z. B. für Gotek) werden gelesen wie IMG, nur lesend;
    ihre Ordner erscheinen in der Effektauswahl (z. B. PROFXL.HFE/MUSICAL EFX).
    Ordner in der Library (bis 4 Ebenen, z. B. WAVEBOY/SONIQDEM) erscheinen im Browser wie

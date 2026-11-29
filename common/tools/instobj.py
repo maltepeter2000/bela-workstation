@@ -131,7 +131,7 @@ def bank_rewrite(lines, f):
 def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkdisplay=None,
           midi=("raw", 2), pads_channel_rule=True, more_edits=(), save=True, store_writes=False,
           editor_bank=None, channel_msg="channel", clock=False, dir_msgs=(), sig_in=None, adc_in=False,
-          surface=False, arg3=None):
+          surface=False, arg3=None, aux_dac=0):
     """obj: 'juno.i~', ext: the external with its arguments ('juno~'), short: bus name,
     edit / cc / pads / nav / lkdisplay: paths of the generated abstractions,
     edit_title: the title of the bare editor ('juno~ editor'), more_edits: [(path, name)] more
@@ -327,6 +327,11 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     con(jn, 0, o1, 0); con(jn, 1, o2, 0); con(jn, 2, rf, 0)
     con(rf, 0, mo, 0)                            # MIDI bytes: SysEx, thru
     con(rf, 1, so, 0); con(rf, 1, o3, 0)
+    if aux_dac:                                  # the external's AUX outlets (after the message
+        note(X, jy + 95, "AUX outputs: straight to the DACs 3-4 ...", 40)   # outlet) to Pd's DACs
+        for j in range(aux_dac):
+            d = add(f"#X obj {X + 90 * j} {jy + 125} dac~ {2 * j + 3} {2 * j + 4};")
+            con(jn, 3 + 2 * j, d, 0); con(jn, 4 + 2 * j, d, 1)
 
     # ---- at load (right): channel; per bank its path, read it if it is there
     ly = Y - 40

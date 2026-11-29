@@ -3,12 +3,15 @@
 // encoders into messages for eps~ (the same ones the editor sends) and says which page the
 // encoders act on; eps~ reads and writes the values and draws the display.
 //
-//   PLAY  pads: 36 > 38 INIT (twice) 39 PAT> 41 SMPL 42 OPEN
-//               44 < 46 SAVE (twice) 47 PAT< 48 SEL 50 EXIT 51 MODE
+//   PLAY  pads: 36 > 37 TRK> 38 INIT (twice) 39 PAT> 41 SMPL 42 OPEN
+//               44 < 45 <TRK 46 SAVE (twice) 47 PAT< 48 SEL 50 EXIT 51 MODE
+//         TRK> <TRK: the track (instrument location 1-8) that loads, plays and is edited.
 //         > <: through the folder shown (nothing loads), OPEN: a folder: into it, a patch:
 //         load it; EXIT: one level up (the top: the library, images as folders). The display
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
 //         encoders: CC page 1 = P1 PERFORM, CC page 2 = P2 PLAY (the controller layer's numbers)
+//   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on;
+//         encoder 8 DELETE TRACK / SAVE BANK, CMD twice runs it), then HOME.
 //   EDIT  pads: 36-42 the areas INST LAYER WAVE PITCH FILTER AMP LFO, 43 ENV1
 //               44 ENV2 45 ENV3 46 L> 47 FX 48 FX EDIT 49 CMD 50 SMPL 51 MODE
 //         An area pad: its first page, again: the next, after the last: HOME (the patch name
@@ -19,7 +22,7 @@
 //         then FX CMD (E22: encoder 1 LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
 //         DELETE INST EFFECT; CMD twice runs it), then HOME.
 //         encoders: encoder n = cell n of the page shown, whatever CC page the Launchkey is on
-//   SEL (PLAY) held: SEL + OPEN: DELETE?, SEL + SAVE: the bank, SEL + C..G: INST 1-8.
+//   SEL (PLAY) held: SEL + OPEN: DELETE?, SEL + SAVE: the bank.
 //   MODE (51, bottom right, in both layers): PLAY <-> EDIT; blue in PLAY, purple in EDIT.
 //   SMPL: the SAMPLE page and the level display, then record, then stop (PLAY ROOT KEY).
 //   CMD:  the COMMAND page, then pressed twice: run the command; encoder 1 old <-> new; with
@@ -88,6 +91,8 @@ public:
     bool saveBank = false;   // PLAY: SEL + SAVE: SAVE BANK TO? (the same, the bank)
     bool delAsk = false;     // PLAY: SEL + OPEN pressed, DELETE? (SEL: yes, anything else: no)
     static constexpr int kFxCmds = 5;
+    static constexpr int kTrkCmds = 2;
+    int trkCmd = 0;          // TRACK: 0 DELETE TRACK 1 SAVE BANK
     int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX
 private:
     bool selUsed_ = false;
