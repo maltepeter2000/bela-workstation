@@ -192,10 +192,12 @@ MESSAGES = [
     "fxvar 1 / -1: the next / previous variation (round).",
     "  Editing a ROM effect makes it the bank effect (as the EPS).",
     "fxlist: the effect files (fxsource k name: EFE type 24 in",
-    "  the library or a folder in it, and in the images) and the",
-    "  ROM effects (fxrom n name). fxsel 1 / -1: browse the files",
-    "  (outlet fxpick name k/n), fxsel cancel. fxload [k]: the",
-    "  file into the bank effect (LOAD EFFECT), FX=BANK.",
+    "  the library and its folders, and in the images) and the",
+    "  ROM effects (fxrom n name). The files by folder: fxfolder",
+    "  1 / -1 the next / previous folder, fxsel 1 / -1 the next /",
+    "  previous file in it, fxfolder set k / fxsel set k the k-th",
+    "  (outlet fxpick name k/n folder), fxsel cancel. fxload [k]:",
+    "  the file into the bank effect (LOAD EFFECT), FX=BANK.",
     "fxcopy bank: COPY CURRENT EFFECT TO BANK (what plays).",
     "fxcopy inst: the bank effect into the instrument (saved",
     "  with it). fxsave [name]: SAVE BANK EFFECT as an effect",
@@ -308,8 +310,11 @@ PRESETS = [
     "the folder with eps.i~ itself, so an update of eps never touches it.",
     "The library holds Ensoniq disk images (IMG from a floppy, "
     "HDA or IMG images of the hard disk on the SD card of a ZuluSCSI or BlueSCSI, EDE, EDA, "
-    "GKH) and EFE files. The editor shows it as on the EPS: each image is a folder with its "
-    "directories, the EFE files lie at the top. preset N, presetstep and program changes "
+    "GKH) and EFE files, also in folders (4 deep, e.g. WAVEBOY/SONIQDEM). The editor shows "
+    "it as on the EPS: each folder and each image is a folder with its directories and "
+    "files. A bank as an EFE in a folder (exported from a disk) finds its instruments among "
+    "the EFE files in the same folder, by their order on the disk (the first block in the "
+    "EFE header), when there are as many as the bank names. preset N, presetstep and program changes "
     "go through all instruments, in the order of the file names and the directories. An "
     "instrument is read in the background: notes go on sounding until it is in.",
     "Saving keeps the Ensoniq format: into an image the file goes as the EPS writes it "
@@ -502,8 +507,8 @@ LAUNCHKEY = [
     "named by the effect loaded (the display: effect name and page, the encoders in four "
     "letters, CH WET LEV 2 = CWL2). INST again: the next eight, after the last E1 INST. On E20 "
     "O/N steps FX= OFF INST BANK ROM 1-13 (the display: mode, name, rate). SEL + O/N: LOAD "
-    "EFFECT, an effect file (SEL + O/N again: the next), O/N (flashing) loads it into the bank "
-    "effect, another pad: no. CMD: COPY TO BANK? (SEL + CMD: COPY TO INST?, SAVE BANK "
+    "EFFECT, an effect file by folder (encoder 1 the folder, encoder 2 the file, SEL + O/N "
+    "again the next file), O/N (flashing) loads it into the bank effect, another pad: no. CMD: COPY TO BANK? (SEL + CMD: COPY TO INST?, SAVE BANK "
     "EFFECT?, DELETE INST EFFECT?), CMD again: do it, another pad: no. VAR is the first encoder. "
     "The values as the EPS shows them.",
     "SMPL: the SAMPLE page E18 and the level display, pressed again: record (from the "

@@ -74,6 +74,17 @@ Launchkey PLAY: SEL + a key C..G = location 1-8. Editor: PATCH band, row instrum
 Not yet: a common voice pool (each location has its own voices), program change on the other
 channels.
 
+### Folders in the library
+
+The library is read with its folders (4 deep): images, instrument and bank EFEs, effect files.
+In the browser a folder is shown like an image (`bfile` empty, `bdir` = its path in the
+library); saving at that level writes an EFE into it. The effect files are kept by folder:
+`fxfolder ±1 | set k`, `fxsel ±1 | set k` (Launchkey LOAD EFFECT: encoder 1 the folder,
+encoder 2 the file; editor: load effect, folder < >, file < >). An EFE bank finds its
+instruments among the EFE instruments of its folder: sorted by their first block on the
+original disk (EFE header $38) and matched to the bank's directory indices when the counts
+are equal (Waveboy banks: all of them).
+
 ### Banks (type 23)
 
 `engine/eps_bank.*` after Thoralt Franz's bank format (v0.7), checked on five EPS-16 PLUS

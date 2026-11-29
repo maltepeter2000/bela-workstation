@@ -35,6 +35,12 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    gelten dem gewählten. Editor: PATCH-Leiste, Zeile "instrument" (< >, Name, Kanal, delete).
    Launchkey PLAY: SEL halten + Taste C bis G = Platz 1-8. Messages inst k, instch k ch,
    instdelete.
+   Ordner in der Library (bis 4 Ebenen, z. B. WAVEBOY/SONIQDEM) erscheinen im Browser wie
+   Images; Instrumente, Bänke und Effekte darin werden gefunden. Effekt laden nach Ordnern:
+   am Launchkey auf E20 SEL + O/N (LOAD EFFECT), dann Encoder 1 = Ordner, Encoder 2 = Datei,
+   O/N lädt; im Editor "load effect" Ordner < > und Datei < >. Eine Bank als EFE in einem
+   Ordner findet ihre Instrumente unter den EFE-Dateien desselben Ordners (Reihenfolge wie auf
+   der Original-Disk).
    Bänke (Typ 23): im Browser mit OPEN laden (alle Plätze werden geleert, die Instrumente der
    Bank auf ihre Plätze geladen, Lautstärken, Bank-Effekt = FX=BANK). Bank speichern: Editor
    "save bank" bzw. Launchkey SEL + SAVE (SAVE BANK TO?, navigieren, SAVE) in einen Ordner

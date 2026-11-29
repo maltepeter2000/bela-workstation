@@ -1,3 +1,5 @@
+void eps_command(t_eps* x, t_symbol* s, int argc, t_atom* argv);
+
 // The Launchkey surface of eps~ (engine/eps_surface.h, pages from tools/eps_pages.py): part of
 // eps~.cpp, included after the recorder and the wavesample commands.
 //
@@ -429,7 +431,7 @@ void lk_draw(t_eps* x, lkg_t* g, int kind) {
 // What the folder browser shows: a folder ("> NAME"), an instrument, or EMPTY.
 void lk_show_nav(t_eps* x) {
     const std::vector<BItem> v = folder_items(*x->bfile, *x->bdir);
-    std::string where = x->bfile->empty() ? std::string("LIBRARY") : folder_text(*x->bfile, *x->bdir);
+    std::string where = x->bfile->empty() && x->bdir->empty() ? std::string("LIBRARY") : folder_text(*x->bfile, *x->bdir);
     if (x->lk->saveTo) where = (x->lk->saveBank ? "SAVE BANK TO " : "SAVE TO ") + where;
     where = lk_up(where, 21);
     std::string a, b;
@@ -446,7 +448,7 @@ eps::Surface::Status lk_status(const t_eps* x) {
     {
         const std::vector<BItem> v = folder_items(*x->bfile, *x->bdir);
         st.navDir = x->bsel >= 0 && x->bsel < static_cast<int>(v.size()) && v[size_t(x->bsel)].kind == 'D';
-        st.navTop = x->bfile->empty();
+        st.navTop = x->bfile->empty() && x->bdir->empty();
     }
     st.rec = x->rec->state;
     const t_eps::Wave& W = *x->wave;
@@ -558,6 +560,26 @@ void eps_lk_tick(t_eps* x) {
 
 // An encoder of the Launchkey: true if the surface took it.
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (x->lk->fxAsk) {                              // LOAD EFFECT: encoder 1 the folder, 2 the file
+        int pg = 0, enc = 0;
+        if (eps::Surface::ccPage(cc, pg, enc) && (enc == 0 || enc == 1)) {
+            const int nf = int(fx_folders().size());
+            if (enc == 0 && nf > 0) {
+                t_atom a[2];
+                SETSYMBOL(&a[0], gensym("set"));
+                SETFLOAT(&a[1], std::min(nf - 1, v * nf / 128));
+                eps_command(x, gensym("fxfolder"), 2, a);
+            } else if (enc == 1 && fx_file_count() > 0) {
+                int first = 0, num = 0;
+                fx_folder_span(std::clamp(x->fx->pick, 0, fx_file_count() - 1), first, num);
+                t_atom a[2];
+                SETSYMBOL(&a[0], gensym("set"));
+                SETFLOAT(&a[1], std::min(num - 1, v * std::max(num, 1) / 128));
+                eps_command(x, gensym("fxsel"), 2, a);
+            }
+            return true;
+        }
+    }
     bool changed = false;
     const int cell = x->lk->encoder(cc, changed);
     if (changed) for (int& f : x->fbSent) f = -1;

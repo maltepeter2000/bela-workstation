@@ -228,7 +228,7 @@ def command_band(c, y):
     c.add(f"#X obj {x0 + 520} {y + 72} tgl 15 0 {D}0-cclip {D}0-cclipv clip{SP}prev. 19 8 0 10 {S.WIDGET} {S.INK} {S.INK} 0 1;")
 
 
-FX_H = 134
+FX_H = 158
 
 
 def fx_band(c, y):
@@ -249,19 +249,24 @@ def fx_band(c, y):
     bng(c, x0 + 466, y + 20, "fxpprev", "")
     c.add(f"#X symbolatom {x0 + 486} {y + 20} 4 0 0 0 - {D}0-fxpagev -;")
     bng(c, x0 + 524, y + 20, "fxpnext", "")
+    # load effect: the effect files by folder, then the file in it
     c.add(f"#X text {x0} {y + 44} load effect;")
-    bng(c, x0 + 74, y + 44, "fxsprev", "")
-    c.add(f"#X symbolatom {x0 + 94} {y + 44} 16 0 0 0 - {D}0-fxpickv -;")
-    bng(c, x0 + 210, y + 44, "fxsnext", "")
-    bng(c, x0 + 232, y + 44, "fxsload", "load")
-    bng(c, x0 + 300, y + 44, "fxcbank", "copy to bank")
-    bng(c, x0 + 400, y + 44, "fxcinst", "copy to inst")
-    bng(c, x0 + 500, y + 44, "fxsave", "save bank fx")
+    bng(c, x0 + 74, y + 44, "fxfprev", "")
+    c.add(f"#X symbolatom {x0 + 94} {y + 44} 18 0 0 0 - {D}0-fxfolderv -;")
+    bng(c, x0 + 224, y + 44, "fxfnext", "")
+    bng(c, x0 + 254, y + 44, "fxsprev", "")
+    c.add(f"#X symbolatom {x0 + 274} {y + 44} 14 0 0 0 - {D}0-fxpickv -;")
+    c.add(f"#X symbolatom {x0 + 378} {y + 44} 5 0 0 0 - {D}0-fxpicknv -;")
+    bng(c, x0 + 418, y + 44, "fxsnext", "")
+    bng(c, x0 + 446, y + 44, "fxsload", "load")
+    bng(c, x0, y + 68, "fxcbank", "copy to bank")
+    bng(c, x0 + 110, y + 68, "fxcinst", "copy to inst")
+    bng(c, x0 + 220, y + 68, "fxsave", "save bank fx")
     for k in range(8):
         x = x0 + k * CW
-        c.add(f"#X symbolatom {x} {y + 70} 10 0 0 0 - {D}0-fxn{k} -;")
-        c.add(f"#X obj {x} {y + 90} hsl 70 12 0 127 0 0 {D}0-fxe{k} {D}0-fxv{k} empty -2 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 0 1;")
-        c.add(f"#X symbolatom {x} {y + 106} 10 0 0 0 - {D}0-fxt{k} -;")
+        c.add(f"#X symbolatom {x} {y + 94} 10 0 0 0 - {D}0-fxn{k} -;")
+        c.add(f"#X obj {x} {y + 114} hsl 70 12 0 127 0 0 {D}0-fxe{k} {D}0-fxv{k} empty -2 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 0 1;")
+        c.add(f"#X symbolatom {x} {y + 130} 10 0 0 0 - {D}0-fxt{k} -;")
 
 
 def tint(title, r):
@@ -508,19 +513,21 @@ def logic():
                                       ("fxvprev", "fxvar -1"), ("fxvnext", "fxvar 1"),
                                       ("fxpprev", "fxpage -1"), ("fxpnext", "fxpage 1"),
                                       ("fxsprev", "fxsel -1"), ("fxsnext", "fxsel 1"), ("fxsload", "fxload"),
-                                      ("fxcbank", "fxcopy bank"), ("fxcinst", "fxcopy inst"), ("fxsave", "fxsave")]):
+                                      ("fxcbank", "fxcopy bank"), ("fxcinst", "fxcopy inst"), ("fxsave", "fxsave"),
+                                      ("fxfprev", "fxfolder -1"), ("fxfnext", "fxfolder 1")]):
         send(10 + 110 * k, yf, recv, text)
     for k in range(8):
         send(10 + 120 * k, yf + 100, f"fxe{k}", f"fxcell {k} {D}1")
     yf2 = yf + 200
     rf = c.add(f"#X obj 10 {yf2} route fxpage fxcell fxpick fxmode;"); c.conn(ro, 0, rf, 0)
-    upk = c.add(f"#X obj 1300 {yf2 + 30} unpack s s;"); c.conn(rf, 2, upk, 0)
-    mpk = c.add(f"#X msg 1300 {yf2 + 60} set {D}1;"); c.conn(upk, 0, mpk, 0)
-    spk = c.add(f"#X obj 1300 {yf2 + 90} s {D}0-fxpickv;"); c.conn(mpk, 0, spk, 0)
-    upm = c.add(f"#X obj 1400 {yf2 + 30} unpack s s;"); c.conn(rf, 3, upm, 0)
+    upk = c.add(f"#X obj 1300 {yf2 + 30} unpack s s s;"); c.conn(rf, 2, upk, 0)
+    for j, dest in enumerate(["fxpickv", "fxpicknv", "fxfolderv"]):
+        mpk = c.add(f"#X msg {1300 + 70 * j} {yf2 + 60} set {D}1;"); c.conn(upk, j, mpk, 0)
+        spk = c.add(f"#X obj {1300 + 70 * j} {yf2 + 90} s {D}0-{dest};"); c.conn(mpk, 0, spk, 0)
+    upm = c.add(f"#X obj 1520 {yf2 + 30} unpack s s;"); c.conn(rf, 3, upm, 0)
     for j, dest in enumerate(["fxmodev", "fxnamev"]):
-        m = c.add(f"#X msg {1400 + 80 * j} {yf2 + 60} set {D}1;"); c.conn(upm, j, m, 0)
-        s_ = c.add(f"#X obj {1400 + 80 * j} {yf2 + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
+        m = c.add(f"#X msg {1520 + 80 * j} {yf2 + 60} set {D}1;"); c.conn(upm, j, m, 0)
+        s_ = c.add(f"#X obj {1520 + 80 * j} {yf2 + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
     upf = c.add(f"#X obj 10 {yf2 + 30} unpack s s s f;"); c.conn(rf, 0, upf, 0)
     for k, dest in enumerate(["fxnamev", "fxpagev", "fxvarv", "fxonv"]):
         if dest in ("fxnamev", "fxonv"):        # the name comes with fxmode, OFF is a mode

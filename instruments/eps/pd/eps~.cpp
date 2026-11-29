@@ -244,10 +244,23 @@ struct FxSource {
     std::string name;
     char kind = 'R';                     // R the ROM, F an EFE file, I a file in an image
     std::string file, path;              // F: the full path; I: the image (library) and its path
+    std::string folder;                  // where it is: its folder in the library, or the image
     uint32_t offset = 0, size = 0;       // R
 };
 std::vector<FxSource> g_fxRomList, g_fxFileList;
-std::vector<std::string> g_bankFiles;  // bank EFEs (type 23) at the top of the library
+std::vector<std::string> g_bankFiles;  // bank EFEs (type 23) in the library (paths in it)
+std::vector<std::string> g_dirs;       // the folders in the library ("WAVEBOY/SONIQDEM")
+
+// A path in the library: its folder ("" at the top) and its name.
+std::string rel_dir(const std::string& rel) {
+    const size_t k = rel.rfind('/');
+    return k == std::string::npos ? "" : rel.substr(0, k);
+}
+std::string rel_name(const std::string& rel) {
+    const size_t k = rel.rfind('/');
+    return k == std::string::npos ? rel : rel.substr(k + 1);
+}
+std::string rel_join(const std::string& dir, const std::string& name) { return dir.empty() ? name : dir + "/" + name; }
 
 // An EFE's file type (header byte $32), -1 if it is no EFE
 int efe_type(const std::string& path) {
@@ -322,44 +335,44 @@ int scan_library(const std::string& dir) {
     g_files.clear();
     g_fxFileList.clear();
     g_bankFiles.clear();
+    g_dirs.clear();
     g_lib_dir = dir;
     std::vector<std::string> files;
 #ifndef _WIN32
-    if (DIR* d = opendir(dir.c_str())) {
-        while (dirent* e = readdir(d)) {
-            const std::string n = e->d_name;
-            if (n[0] == '.' || n == kFxOsName) continue;
-            const std::string full = join(dir, n);
+    // the library and its folders (4 deep): disk images and EFE files, effects, banks
+    std::function<void(const std::string&, int)> walk = [&](const std::string& rel, int depth) {
+        DIR* d = opendir((rel.empty() ? dir : join(dir, rel)).c_str());
+        if (!d) return;
+        std::vector<std::string> names;
+        while (dirent* e = readdir(d)) names.push_back(e->d_name);
+        closedir(d);
+        std::sort(names.begin(), names.end());
+        for (const std::string& n : names) {
+            if (n.empty() || n[0] == '.' || n == kFxOsName) continue;
+            const std::string r = rel_join(rel, n), full = join(dir, r);
             const int t = lower(n).size() > 4 && lower(n).compare(n.size() - 4, 4, ".efe") == 0 ? efe_type(full) : -1;
             if (t == 24) {                       // an effect file: to choose, not to play
                 FxSource f;
                 f.name = efe_title(n);
                 f.kind = 'F';
                 f.file = full;
+                f.folder = rel;
                 g_fxFileList.push_back(f);
             } else if (t == 23) {                // a bank: in the browser, OPEN loads it
-                g_bankFiles.push_back(n);
+                g_bankFiles.push_back(r);
             } else if (t == 27) {                // the OS
             } else if (is_image_name(n)) {
-                files.push_back(n);
-            } else {                             // a folder: its effect files
+                files.push_back(r);
+            } else if (depth < 4) {              // a folder
                 if (DIR* sd = opendir(full.c_str())) {
-                    while (dirent* se = readdir(sd)) {
-                        const std::string sn = se->d_name;
-                        if (sn[0] == '.' || lower(sn).size() < 5 || lower(sn).compare(sn.size() - 4, 4, ".efe") != 0) continue;
-                        if (efe_type(join(full, sn)) != 24) continue;
-                        FxSource f;
-                        f.name = efe_title(sn);
-                        f.kind = 'F';
-                        f.file = join(full, sn);
-                        g_fxFileList.push_back(f);
-                    }
                     closedir(sd);
+                    g_dirs.push_back(r);
+                    walk(r, depth + 1);
                 }
             }
         }
-        closedir(d);
-    }
+    };
+    walk("", 0);
 #endif
     std::sort(files.begin(), files.end());
     for (const std::string& f : files) {
@@ -385,6 +398,7 @@ int scan_library(const std::string& dir) {
                 fs.kind = 'I';
                 fs.file = f;
                 fs.path = de.path;
+                fs.folder = f;
                 g_fxFileList.push_back(fs);
             }
         for (size_t k = 0; k < list.size(); ++k) {
@@ -396,6 +410,8 @@ int scan_library(const std::string& dir) {
             g_lib.push_back(le);
         }
     }
+    std::stable_sort(g_fxFileList.begin(), g_fxFileList.end(),
+                     [](const FxSource& p, const FxSource& q) { return p.folder < q.folder; });
     return static_cast<int>(g_lib.size());
 }
 
@@ -438,13 +454,17 @@ struct BItem {
 // its directories and instruments in directory order.
 std::vector<BItem> folder_items(const std::string& file, const std::string& dir) {
     std::vector<BItem> v;
-    if (file.empty()) {
+    if (file.empty()) {                      // a folder of the library (dir: its path, "" the top)
+        for (const std::string& d : g_dirs)
+            if (rel_dir(d) == dir) v.push_back({'D', rel_name(d), "", d, -1});
         for (const LibFile& lf : g_files) {
-            if (lf.image) { v.push_back({'D', lf.file, lf.file, "", -1}); continue; }
+            if (rel_dir(lf.file) != dir) continue;
+            if (lf.image) { v.push_back({'D', rel_name(lf.file), lf.file, "", -1}); continue; }
             const int li = lib_index(lf.file, "", 0);
             if (li >= 0) v.push_back({'I', g_lib[size_t(li)].name, lf.file, "", li});
         }
-        for (const std::string& b : g_bankFiles) v.push_back({'B', spaces_to_underscore(efe_title(b)), b, "", -1});
+        for (const std::string& b : g_bankFiles)
+            if (rel_dir(b) == dir) v.push_back({'B', spaces_to_underscore(efe_title(rel_name(b))), b, "", -1});
         return v;
     }
     const LibFile* lf = lib_file(file);
@@ -460,7 +480,7 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
 
 // "IMAGE.hda/PIANOS/GRAND" for a folder.
 std::string folder_text(const std::string& file, const std::string& dir) {
-    if (file.empty()) return "library";
+    if (file.empty()) return dir.empty() ? "library" : dir;
     std::string t = file;
     const LibFile* lf = lib_file(file);
     std::string p;
@@ -1199,6 +1219,32 @@ std::string fx_file_name(int k) {
     return k >= 0 && k < fx_file_count() ? g_fxFileList[size_t(k)].name : "-";
 }
 
+// The effect files by folder (the list is sorted by folder): the folders, and where one starts.
+std::vector<std::string> fx_folders() {
+    std::vector<std::string> v;
+    for (const FxSource& f : g_fxFileList)
+        if (v.empty() || v.back() != f.folder) v.push_back(f.folder);
+    return v;
+}
+int fx_folder_of(int k) {
+    const std::vector<std::string> v = fx_folders();
+    if (k < 0 || k >= fx_file_count()) return 0;
+    for (size_t i = 0; i < v.size(); ++i) if (v[i] == g_fxFileList[size_t(k)].folder) return int(i);
+    return 0;
+}
+// file k's place in its folder: first file of the folder, count
+void fx_folder_span(int k, int& first, int& count) {
+    first = 0; count = 0;
+    if (k < 0 || k >= fx_file_count()) return;
+    const std::string& f = g_fxFileList[size_t(k)].folder;
+    first = k;
+    while (first > 0 && g_fxFileList[size_t(first - 1)].folder == f) --first;
+    int e = k;
+    while (e + 1 < fx_file_count() && g_fxFileList[size_t(e + 1)].folder == f) ++e;
+    count = e - first + 1;
+}
+std::string fx_folder_text(const std::string& f) { return f.empty() ? "LIBRARY" : f; }
+
 // What plays goes back to its place: the instrument's or the bank effect, as edited.
 void fx_park(t_eps* x) {
     t_eps::Fx& F = *x->fx;
@@ -1468,7 +1514,7 @@ void follow_entry(t_eps* x) {
     const LibFile* lf = lib_file(e.file);
     if (!lf) return;
     *x->bfile = lf->image ? e.file : "";
-    *x->bdir = lf->image ? parent_path(e.path) : "";
+    *x->bdir = lf->image ? parent_path(e.path) : rel_dir(e.file);
     const std::vector<BItem> v = folder_items(*x->bfile, *x->bdir);
     for (size_t i = 0; i < v.size(); ++i)
         if (v[i].kind == 'I' && v[i].file == e.file && v[i].path == e.path) x->bsel = static_cast<int>(i);
@@ -1546,7 +1592,7 @@ bool save_instrument(t_eps* x, std::string name, bool replace, std::string& err)
                 if (e.type == eps::kInstrument && e.name == name) { err = name + " is already in this folder"; return false; }
         }
     } else {
-        ne.file = replace ? src.file : spaces_to_underscore(name) + ".efe";
+        ne.file = replace ? src.file : rel_join(*x->bdir, spaces_to_underscore(name) + ".efe");
         efePath = join(g_lib_dir, ne.file);
         if (!replace)
             if (FILE* f = std::fopen(efePath.c_str(), "rb")) { std::fclose(f); err = ne.file + " is already there"; return false; }
@@ -1635,7 +1681,7 @@ bool write_shown(t_eps* x, const std::string& base, int type, const std::vector<
         if (!efeOk) { err = "open a folder in a disk image first"; return false; }
         std::string path;
         for (int k = 0; k < 100 && path.empty(); ++k) {
-            const std::string c = join(g_lib_dir, spaces_to_underscore(numbered(k)) + ".efe");
+            const std::string c = join(g_lib_dir, rel_join(*x->bdir, spaces_to_underscore(numbered(k)) + ".efe"));
             if (FILE* f = std::fopen(c.c_str(), "rb")) { std::fclose(f); continue; }
             path = c;
             saved = numbered(k);
@@ -1703,7 +1749,7 @@ const eps::DirEntry* bank_file(const LibFile& lf, const eps::BankTrack& t) {
 
 void bank_next(t_eps* x);
 bool select_part(t_eps* x, int k);
-void delete_part(t_eps* x, int k);
+void delete_part(t_eps* x, int k, bool quiet = false);
 
 // LOAD BANK: all locations emptied, the bank's instruments loaded into theirs (one after the
 // other), their volumes, the bank effect (FX=BANK).
@@ -1714,7 +1760,38 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     eps::Bank b;
     if (!eps::parseBank(d, b, err)) return false;
     const LibFile* lf = lib_file(it.file);
-    for (int k = 0; k < kParts; ++k) delete_part(x, k);
+    // An EFE bank in a folder (exported from a disk): its instruments are the EFE files in
+    // the same folder. Their order on the disk is that of their first blocks (EFE header
+    // $38); matched to the directory indices when there are as many of both.
+    std::vector<int> byIndex(256, -1);
+    bool byOrder = false;
+    if (!(lf && lf->image)) {
+        std::vector<std::pair<int, int>> inst;     // (first block, g_lib index)
+        for (size_t i = 0; i < g_lib.size(); ++i) {
+            const LibEntry& e = g_lib[i];
+            const LibFile* f = lib_file(e.file);
+            if (!f || f->image || rel_dir(e.file) != rel_dir(it.file)) continue;
+            uint8_t h[0x40] = {};
+            if (FILE* fp = std::fopen(join(g_lib_dir, e.file).c_str(), "rb")) {
+                const size_t got = std::fread(h, 1, sizeof h, fp);
+                std::fclose(fp);
+                if (got == sizeof h) inst.push_back({h[0x38] << 8 | h[0x39], int(i)});
+            }
+        }
+        std::sort(inst.begin(), inst.end());
+        std::vector<int> idx;
+        for (int t = 0; t < kParts; ++t) {
+            const eps::BankTrack& k = b.track[t];
+            if (k.valid && !k.copy && !k.path.empty() && k.path[0] != 0xFF) idx.push_back(k.path[0]);
+        }
+        std::sort(idx.begin(), idx.end());
+        idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
+        if (!idx.empty() && idx.size() == inst.size()) {
+            for (size_t i = 0; i < idx.size(); ++i) byIndex[size_t(idx[i])] = inst[i].second;
+            byOrder = true;
+        }
+    }
+    for (int k = 0; k < kParts; ++k) delete_part(x, k, true);
     x->bankq->clear();
     x->bankFirst = -1;
     std::string missing;
@@ -1724,7 +1801,8 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
         int src = t;
         if (b.track[t].copy && b.track[t].copyOf >= 0 && b.track[t].copyOf < kParts) src = b.track[t].copyOf;
         const eps::DirEntry* de = lf && lf->image ? bank_file(*lf, b.track[src]) : nullptr;
-        const int li = de ? lib_index(it.file, de->path, 0) : -1;
+        int li = de ? lib_index(it.file, de->path, 0) : -1;
+        if (byOrder && !b.track[src].path.empty()) li = byIndex[size_t(b.track[src].path[0] & 0xFF)];
         if (li < 0) { missing += " " + std::to_string(t + 1); continue; }
         BankJob j;
         j.part = t;
@@ -1747,7 +1825,7 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
                  missing.size() > 3 ? "s" : "", missing.c_str());
         out_display(x, "Bank " + b.name, "not found:" + missing);
     } else {
-        out_display(x, "Bank " + b.name, "loading");
+        out_display(x, "Bank " + b.name, byOrder ? "loading (files by disk order)" : "loading");
     }
     t_atom a;
     SETSYMBOL(&a, gensym(spaces_to_underscore(b.name).c_str()));
@@ -2346,7 +2424,7 @@ bool store_fetched(t_eps* x, const std::string& want, std::vector<uint8_t> data,
         ne.file = *x->bfile;
         ne.path = x->bdir->empty() ? num : *x->bdir + " " + num;
     } else {
-        ne.file = spaces_to_underscore(name) + ".efe";
+        ne.file = rel_join(*x->bdir, spaces_to_underscore(name) + ".efe");
         if (!eps::writeEfe(join(g_lib_dir, ne.file), name, eps::kInstrument, data, err)) return false;
     }
     scan_library(g_lib_dir);
@@ -2468,7 +2546,7 @@ bool select_part(t_eps* x, int k) {
 }
 
 // DELETE INSTRUMENT: location k empty (its notes stop).
-void delete_part(t_eps* x, int k) {
+void delete_part(t_eps* x, int k, bool quiet) {
     if (k == x->sel) {
         if (x->loader->state.load() != 0) return;
         wave_settle(x);
@@ -2495,7 +2573,7 @@ void delete_part(t_eps* x, int k) {
         p.fxInstSet = false;
     }
     out_part(x, k);
-    out_display(x, "INST " + std::to_string(k + 1), "deleted");
+    if (!quiet) out_display(x, "INST " + std::to_string(k + 1), "deleted");
 }
 
 // A MIDI message for a location that is not selected (on its channel).
@@ -2829,12 +2907,17 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         x->bankDevice = std::clamp(n, -1, 8);
         return;
     } else if (is("bup")) {
-        if (x->bfile->empty()) return;
+        if (x->bfile->empty() && x->bdir->empty()) return;
         const std::string from = *x->bdir;
-        if (x->bdir->empty()) {
+        if (x->bfile->empty()) {                     // a folder of the library: its parent
+            *x->bdir = rel_dir(from);
+            const std::vector<BItem> v = folder_items("", *x->bdir);
+            for (size_t i = 0; i < v.size(); ++i) if (v[i].kind == 'D' && v[i].path == from) x->bsel = static_cast<int>(i);
+        } else if (x->bdir->empty()) {
             const std::string was = *x->bfile;
             x->bfile->clear();
-            const std::vector<BItem> v = folder_items("", "");
+            *x->bdir = rel_dir(was);
+            const std::vector<BItem> v = folder_items("", *x->bdir);
             for (size_t i = 0; i < v.size(); ++i) if (v[i].file == was) x->bsel = static_cast<int>(i);
         } else {
             *x->bdir = parent_path(from);
@@ -2871,13 +2954,17 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             *x->bdir = it.path;
             x->bsel = 0;
         } else if (w == "up") {
-            if (x->bfile->empty()) return;
+            if (x->bfile->empty() && x->bdir->empty()) return;
             const std::string from = *x->bdir, was = *x->bfile;
-            if (from.empty()) x->bfile->clear();
+            if (was.empty()) *x->bdir = rel_dir(from);           // a folder of the library
+            else if (from.empty()) { x->bfile->clear(); *x->bdir = rel_dir(was); }
             else *x->bdir = parent_path(from);
             v = folder_items(*x->bfile, *x->bdir);
-            for (size_t i = 0; i < v.size(); ++i)
-                if (from.empty() ? v[i].file == was && v[i].kind == 'D' : v[i].path == from) x->bsel = static_cast<int>(i);
+            for (size_t i = 0; i < v.size(); ++i) {
+                const bool hit = was.empty() ? v[i].kind == 'D' && v[i].file.empty() && v[i].path == from
+                               : from.empty() ? v[i].file == was && v[i].kind == 'D' : v[i].path == from;
+                if (hit) x->bsel = static_cast<int>(i);
+            }
         } else {
             return;
         }
@@ -2995,7 +3082,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         }
     } else if (is("instdelete")) {   // instdelete [k]: DELETE INSTRUMENT (default the selected)
         const int k = argc >= 1 ? n - 1 : x->sel;
-        if (k >= 0 && k < kParts) delete_part(x, k);
+        if (k >= 0 && k < kParts) delete_part(x, k, false);
     } else if (is("txchannel")) {
         x->txchannel = std::clamp(n, 1, 16);
         out_value(x, "txchannel", x->txchannel);
@@ -3058,9 +3145,12 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         else x->fx->page += n < 0 ? -1 : 1;
         fx_page_out(x);
         return;
-    } else if (is("fxsel")) {    // fxsel 1 / -1: browse the effect files; fxsel cancel: stop
+    } else if (is("fxsel") || is("fxfolder")) {
+        // LOAD EFFECT, the effect files by folder: fxsel 1 / -1 the next / previous in the
+        // folder, fxfolder 1 / -1 the next / previous folder (its first file), fxsel k / fxfolder
+        // k with "set": the k-th (from 0); fxsel cancel: stop. Outlet fxpick name k/n folder.
         t_eps::Fx& F = *x->fx;
-        if (argc >= 1 && argv[0].a_type == A_SYMBOL) {
+        if (is("fxsel") && argc >= 1 && argv[0].a_type == A_SYMBOL && !std::strcmp(atom_getsymbol(argv)->s_name, "cancel")) {
             F.picking = false;
             fx_page_out(x);
             return;
@@ -3070,20 +3160,38 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             if (!lk_text(x, "LOAD EFFECT", "NO EFFECTS")) out_display_text(x, "Load effect", "no effects");
             return;
         }
-        if (!F.picking) { F.picking = true; F.pick = n < 0 ? 0 : -1; }
-        F.pick = ((F.pick + (n < 0 ? -1 : 1)) % cnt + cnt) % cnt;
-        const std::string nm = fx_file_name(F.pick);
-        t_atom a[2];
+        const bool set = argc >= 2 && argv[0].a_type == A_SYMBOL && !std::strcmp(atom_getsymbol(argv)->s_name, "set");
+        const int arg = set ? static_cast<int>(atom_getfloat(argv + 1)) : n;
+        if (!F.picking) { F.picking = true; F.pick = std::clamp(F.pick, 0, cnt - 1); if (!set && is("fxsel")) F.pick -= arg < 0 ? 0 : 1; }
+        int first = 0, num = 0;
+        if (is("fxfolder")) {
+            const std::vector<std::string> fo = fx_folders();
+            const int nf = int(fo.size());
+            const int cur = fx_folder_of(std::clamp(F.pick, 0, cnt - 1));
+            const int to = set ? std::clamp(arg, 0, nf - 1) : ((cur + (arg < 0 ? -1 : 1)) % nf + nf) % nf;
+            for (int k = 0; k < cnt; ++k) if (g_fxFileList[size_t(k)].folder == fo[size_t(to)]) { F.pick = k; break; }
+        } else {
+            fx_folder_span(std::clamp(F.pick, 0, cnt - 1), first, num);
+            if (F.pick < 0) { fx_folder_span(0, first, num); F.pick = first + num - 1; }
+            const int in = set ? std::clamp(arg, 0, num - 1) : ((F.pick - first + (arg < 0 ? -1 : 1)) % num + num) % num;
+            F.pick = first + in;
+        }
+        fx_folder_span(F.pick, first, num);
+        const std::string nm = fx_file_name(F.pick), fo = fx_folder_text(g_fxFileList[size_t(F.pick)].folder);
+        t_atom a[3];
         SETSYMBOL(&a[0], gensym(spaces_to_underscore(nm).c_str()));
-        SETSYMBOL(&a[1], gensym((std::to_string(F.pick + 1) + "/" + std::to_string(cnt)).c_str()));
-        outlet_anything(x->info, gensym("fxpick"), 2, a);
-        const std::string head = "LOAD EFFECT " + std::to_string(F.pick + 1) + "/" + std::to_string(cnt);
+        SETSYMBOL(&a[1], gensym((std::to_string(F.pick - first + 1) + "/" + std::to_string(num)).c_str()));
+        SETSYMBOL(&a[2], gensym(spaces_to_underscore(fo).c_str()));
+        outlet_anything(x->info, gensym("fxpick"), 3, a);
+        std::string head = rel_name(fo);
+        for (char& ch : head) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        head += " " + std::to_string(F.pick - first + 1) + "/" + std::to_string(num);
         if (lk_drawing(x)) {
             std::string a1, b1;
             lk_split(nm, a1, b1);
             lk_screen(x, 10, head, a1, b1);
         } else {
-            out_display_text(x, head, nm);
+            out_display_text(x, "Load effect " + head, nm);
         }
         return;
     } else if (is("fxload")) {   // fxload: the file browsed to; fxload k: file k (fxlist): the bank effect
