@@ -1,6 +1,7 @@
 // eps_surface — see eps_surface.h.
 #include "eps_surface.h"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace eps {
@@ -70,8 +71,6 @@ int Surface::encoder(int cc, bool &pageChanged) {
 Surface::Actions Surface::setMode(Mode m) {
     Actions a;
     if (m == mode) return a;
-    fxAsk = false;
-    fxCmd = 0;
     if (mode == Edit && kPages[page].area == kAreaSample) a.push_back("rec level 0");
     mode = m;
     page = m == Play ? lastPlay_ : lastEdit_;
@@ -86,6 +85,7 @@ Surface::Actions Surface::setPage(int p) {
     if (mode == Edit && kPages[page].area == kAreaSample && kPages[p].area != kAreaSample)
         a.push_back("rec level 0");
     mode = play ? Play : Edit;
+    if (p != page) cmdArm_ = -1e9;           // CMD asked on another page: asks again
     page = p;
     (play ? lastPlay_ : lastEdit_) = p;
     a.push_back("@page");
@@ -113,25 +113,11 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
         selNote_ = -1;
         return {};
     }
-    const bool sel = mode == Play ? i == 12 : i == 8;
+    const bool sel = mode == Play && i == 12;       // SEL: PLAY only
     if (down && delAsk) {                        // DELETE?: SEL is yes, any other pad no
         delAsk = false;
         if (sel) return {"delete"};
         return {"@cancel"};
-    }
-    if (down && fxCmd && !sel) {                 // an effect command asked: CMD yes, SEL + CMD next
-        if (i == 13 && selHeld) { fxCmd = fxCmd % 4 + 1; return {"@fxcmd"}; }
-        const int c = fxCmd;
-        fxCmd = 0;
-        static const char *const kDo[5] = {"", "fxcopy bank", "fxcopy inst", "fxsave", "fxdelete"};
-        if (i == 13) return {kDo[c]};
-        if (i != 15) return {"@page"};
-    }
-    if (down && fxAsk && !sel) {                 // EFFECT?: SEL + O/N the next, O/N load it, else no
-        if (i == 12 && selHeld) return {"fxsel 1"};
-        fxAsk = false;
-        if (i == 12) return {"fxload"};
-        if (i != 15) return {"fxsel cancel", "@page"};
     }
     if (sel) {
         if (down) {
@@ -177,50 +163,54 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
             default: return {};
         }
     }
-    if (i == 0 && kPages[page].area == kAreaEffect) {   // the effect: its next page, then INST
-        if (st.fxPage + 1 < st.fxPages) return {"fxpage 1", "@page"};
-        return setPage(kAreas[0].first);
-    }
-    if (i == 0 && kPages[page].area == 0 && page == kAreas[0].first + kAreas[0].count - 1 &&
-        (st.fxPages > 0 || st.fxSystem)) {
-        Actions a = {"fxpage 0"};                // INST again: the effect, from its first page
-        for (const std::string &s : setPage(kAreas[kAreaEffect].first)) a.push_back(s);
+    const int ar = kPages[page].area;
+    auto next = [&](int k) {                     // an area: its first page, then the next, then HOME
+        const Area &A = kAreas[k];
+        if (ar != k) return setPage(A.first);
+        if (page + 1 < A.first + A.count) return setPage(page + 1);
+        return setPage(kAreas[kAreaHome].first);
+    };
+    auto join = [](Actions a, const Actions &b) {
+        a.insert(a.end(), b.begin(), b.end());
         return a;
-    }
-    if (i < 8) {                                 // an area; again: its next page
-        const Area &ar = kAreas[i];
-        int p = ar.first;
-        if (kPages[page].area == i) p = ar.first + (page - ar.first + 1) % ar.count;
-        return setPage(p);
-    }
+    };
+    if (i < 7) return next(i);
     char b[48];
+    if (i <= 9) {                                // ENV1 ENV2 ENV3
+        const int e = i - 7;
+        if (ar == 7 && st.env == e) return next(7);
+        std::snprintf(b, sizeof b, "sel env %d", e + 1);
+        return join({b}, setPage(kAreas[7].first));
+    }
     switch (i) {
-        case 9: return {selHeld ? "sel layerstep -1" : "sel layerstep 1"};
-        case 10: return {selHeld ? "sel wsstep -1" : "sel wsstep 1"};
-        case 11:
-            std::snprintf(b, sizeof b, "sel env %d", (st.env + (selHeld ? 2 : 1)) % 3 + 1);
-            return {b};
-        case 14: return smpl(st);
-        case 13:
-            if (st.cmd >= 2) return {"cmd keep"};          // a result to keep: CMD keeps it
-            if (kPages[page].area == kAreaEffect && st.cmd == 0 && st.fxSystem) {
-                fxCmd = 1;                                   // the effect: COPY TO BANK? ...
-                return {"@fxcmd"};
+        case 10: return {"sel layerstep 1", "@page"};          // L>
+        case 11:                                               // FX: the type, again: the next
+            if (!st.fxSystem) return {};
+            if (ar != kAreaFxType) return join(setPage(kAreas[kAreaFxType].first), {"fxtype show"});
+            return {"fxtype step"};
+        case 12:                                               // FX EDIT: the pages, FX CMD, HOME
+            if (!st.fxSystem) return {};
+            if (ar == kAreaEffect) {
+                if (st.fxPage + 1 < st.fxPages) return {"fxpage 1", "@page"};
+                return join(setPage(kAreas[kAreaFxCmd].first), {"@fxcmd"});
             }
-            if (kPages[page].area != kAreaCommand) return setPage(kAreas[kAreaCommand].first);
+            if (ar == kAreaFxCmd) return setPage(kAreas[kAreaHome].first);
+            if (st.fxPages > 0) return join({"fxpage 0"}, setPage(kAreas[kAreaEffect].first));
+            return join(setPage(kAreas[kAreaFxCmd].first), {"@fxcmd"});
+        case 13:                                               // CMD
+            if (st.cmd >= 2) return {"cmd keep"};          // a result to keep: CMD keeps it
             if (st.cmd == 1) return {};
+            if (ar == kAreaFxCmd) {                        // the effect command shown, twice
+                static const char *const kDo[kFxCmds] = {"fxload", "fxcopy bank", "fxcopy inst", "fxsave", "fxdelete"};
+                if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {kDo[std::clamp(fxCmd, 0, kFxCmds - 1)]}; }
+                cmdArm_ = now;
+                return {"@fxask"};
+            }
+            if (ar != kAreaCommand) return setPage(kAreas[kAreaCommand].first);
             if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {"cmd do"}; }
             cmdArm_ = now;
             return {"@cmdask"};
-        case 12:
-            if (kPages[page].area == kAreaEffect && st.cmd == 0) {
-                if (selHeld && st.fxSources > 0) { fxAsk = true; return {"fxsel 1"}; }   // LOAD EFFECT
-                if (!selHeld && st.fxSystem) return {"fxmode step 1"};      // FX=
-                return {};
-            }
-            if (st.cmd == 2) return {"cmd old"};
-            if (st.cmd == 3) return {"cmd new"};
-            return {};
+        case 14: return smpl(st);
         default: return {};
     }
 }
@@ -246,21 +236,18 @@ void Surface::padColours(const Status &st, double now, int out[16]) const {
         return;
     }
     const int a = kPages[page].area;
-    for (int i = 0; i < 8; ++i) out[i] = kAreaColour[i] + (a == i || (i == 0 && a == kAreaEffect) ? 0 : kDim);
-    out[8] = selHeld ? kWhite : avail;
-    out[9] = out[10] = out[11] = avail;
+    for (int i = 0; i < 7; ++i) out[i] = kAreaColour[i] + (a == i ? 0 : kDim);
+    for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? 0 : kDim);
+    out[10] = kDim + kYellow;                        // L>
+    if (st.fxSystem) {
+        out[11] = a == kAreaFxType ? kGreen : kDim + kGreen;
+        out[12] = a == kAreaEffect || a == kAreaFxCmd ? kGreen : kDim + kGreen;
+    }
     out[14] = a == kAreaSample && st.rec == 0 ? kRed : sampleColour(st.rec);
     if (st.cmd == 1) out[13] = kWhite + kPulse;
     else if (st.cmd >= 2) out[13] = kGreen;          // pressed: keep
     else if (now - cmdArm_ < kTwiceMs) out[13] = kWhite + kFlash;
-    else out[13] = a == kAreaCommand ? kWhite : avail;
-    out[12] = st.cmd == 3 ? kOrange : (st.cmd == 2 ? kGreen : kOff);
-    if (a == kAreaEffect && st.cmd == 0) {           // FX=; LOAD EFFECT, a command flashing
-        if (fxAsk) out[12] = kWhite + kFlash;
-        else if (st.fxSystem) out[12] = kDim + kWhite;
-        if (fxCmd) out[13] = kWhite + kFlash;
-        else if (st.fxSystem) out[13] = kDim + kWhite;
-    }
+    else out[13] = a == kAreaCommand || a == kAreaFxCmd ? kWhite : avail;
     out[15] = kPurple;
 }
 

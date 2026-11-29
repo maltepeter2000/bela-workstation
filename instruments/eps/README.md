@@ -13,7 +13,7 @@ your instruments into a folder `eps/` beside your patch.
 ## What it does
 
 - **Reads** Ensoniq disk images and files (`pd/engine/eps_loader.*`): `.efe`, `.img` (floppy, also
-  hard disk and SD card images, read block by block), `.ede`/`.eda` (Giebler), `.gkh`, raw
+  hard disk and SD card images, read block by block), `.ede`/`.eda` (Giebler), `.gkh`, `.hfe` (HxC / FlashFloppy MFM floppy, read only), raw
   devices. Directories and the FAT are followed. Per instrument: layers (key and velocity
   ranges, patch select, key-down / key-up), wavesamples with their 16-bit samples, sample and
   loop points, loop modes, three envelopes, filters, pan, volume, LFO and modulation settings and
@@ -56,9 +56,11 @@ one becomes the bank effect), FX=OFF dry. COPY CURRENT EFFECT: TO BANK (what pla
 bank effect into the instrument; the file is then laid out anew by `buildInstrument`). The ROM
 effects are whole effect blocks in the ROM; `findRomEffects` reads the OS's table of 13 pointers
 (at $C03E48 in ROM 1.00F) and names them as the manual does. Editor band EFFECT: FX= < >, name,
-variation, page; load effect < > load, copy to bank, copy to inst, save bank fx. Launchkey E20
-(INST again): O/N FX=, SEL + O/N LOAD EFFECT, CMD COPY TO BANK? / COPY TO INST? / SAVE BANK
-EFFECT? / DELETE INST EFFECT? (SEL + CMD: next, CMD: do it; `fxdelete`); VAR is the first encoder. The descriptors: flags $80 start
+variation, page; load effect < > load, copy to bank, copy to inst, save bank fx. Launchkey: FX
+(pad 47) E21 FX TYPE, again OFF > ROM > DISK > INST (`fxtype step`; encoder 1 the ROM effect or
+the folder, encoder 2 the file); FX EDIT (pad 48) E20, the pages of eight (VAR first), then E22
+FX CMD (encoder 1: LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT, DELETE INST EFFECT
+(`fxdelete`); CMD twice runs it), then HOME. The descriptors: flags $80 start
 a group, $C0 continue its name, $E0 repeat it unnamed; lists are [lo][names][width][last].
 FX mix (P2 encoder 5, `fxmix`) blends the effect output with the voices that went into it.
 
@@ -142,8 +144,10 @@ display says what they do. Pad 51 (bottom right) is MODE in both layers: PLAY <-
 | Layer | Top pads 36–43 | Bottom pads 44–51 | Encoders |
 |---|---|---|---|
 | PLAY | > – INIT(2x) PAT> – SMPL OPEN – | < – SAVE(2x) PAT< SEL – EXIT MODE | CC page 1 = P1, page 2 = P2 |
-| EDIT | INST LAYER WAVE PITCH FILTER AMP LFO ENV (again: next page) | SEL LAY> WS> ENV# O/N CMD SMPL MODE | encoder n = cell n of the page shown (E1–E20) |
+| EDIT | INST LAYER WAVE PITCH FILTER AMP LFO ENV1 (again: next page, after the last HOME) | ENV2 ENV3 L> FX FX-EDIT CMD SMPL MODE | encoder n = cell n of the page shown (E0 HOME, E1–E22) |
 
+EDIT starts at HOME (E0): the patch name, L and WS above, encoder 1 the wavesample; a key
+played selects its wavesample. After a command encoder 1 switches old / new, CMD keeps.
 Display: a small line (page, layer, wavesample), two big lines of 10 characters with the chosen
 option underlined, or a picture; the encoder names after a page change. The values of the page
 go back to the encoders as CC. The bare `eps~` has the surface off (`lk 1`); `epscc` and

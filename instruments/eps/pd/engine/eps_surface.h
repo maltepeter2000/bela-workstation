@@ -9,20 +9,21 @@
 //         load it; EXIT: one level up (the top: the library, images as folders). The display
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
 //         encoders: CC page 1 = P1 PERFORM, CC page 2 = P2 PLAY (the controller layer's numbers)
-//   EDIT  pads: 36-43 the areas INST LAYER WAVE PITCH FILTER AMP LFO ENV (again: next page)
-//               44 SEL 45 LAY> 46 WS> 47 ENV# 48 O/N 49 CMD 50 SMPL 51 MODE
-//         INST again: the effect (E20), its pages of eight parameters (VAR first), then INST
-//         again. On E20, as the EPS: O/N steps FX= OFF INST BANK ROM 1-13; SEL + O/N: LOAD
-//         EFFECT (an effect file into the bank effect; again: the next), O/N loads it; CMD:
-//         COPY TO BANK? (SEL + CMD: COPY TO INST?, SAVE BANK EFFECT?, DELETE INST EFFECT?),
-//         CMD again: do it.
-//         Another pad: no.
+//   EDIT  pads: 36-42 the areas INST LAYER WAVE PITCH FILTER AMP LFO, 43 ENV1
+//               44 ENV2 45 ENV3 46 L> 47 FX 48 FX EDIT 49 CMD 50 SMPL 51 MODE
+//         An area pad: its first page, again: the next, after the last: HOME (the patch name
+//         with L and WS; encoder 1 the wavesample). ENV1-3 select the envelope and page
+//         through it. L>: the next layer. A key played selects its wavesample (follow).
+//         FX: the type (E21), again: the next, OFF ROM DISK INST; encoder 1 the ROM effect or
+//         the folder, encoder 2 the file. FX EDIT: the effect's pages of eight (VAR first),
+//         then FX CMD (E22: encoder 1 LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
+//         DELETE INST EFFECT; CMD twice runs it), then HOME.
 //         encoders: encoder n = cell n of the page shown, whatever CC page the Launchkey is on
-//   SEL held: LAY> WS> ENV# step backwards, a key selects its layer and wavesample silently.
+//   SEL (PLAY) held: SEL + OPEN: DELETE?, SEL + SAVE: the bank, SEL + C..G: INST 1-8.
 //   MODE (51, bottom right, in both layers): PLAY <-> EDIT; blue in PLAY, purple in EDIT.
 //   SMPL: the SAMPLE page and the level display, then record, then stop (PLAY ROOT KEY).
-//   CMD:  the COMMAND page, then pressed twice: run the command; O/N old <-> new; with a
-//         result to keep CMD is green: pressed, it keeps the new one.
+//   CMD:  the COMMAND page, then pressed twice: run the command; encoder 1 old <-> new; with
+//         a result to keep CMD is green: pressed, it keeps the one playing.
 #pragma once
 
 #include <string>
@@ -80,14 +81,14 @@ public:
     int area() const { return kPages[page].area; }
 
 private:
-    int lastPlay_ = 0, lastEdit_ = 2;
+    int lastPlay_ = 0, lastEdit_ = kPageCount - 1;   // EDIT starts at HOME
     double initArm_ = -1e9, saveArm_ = -1e9, cmdArm_ = -1e9;
 public:
     bool saveTo = false;     // PLAY: SAVE pressed, SAVE TO? (navigate, SAVE again: save there)
     bool saveBank = false;   // PLAY: SEL + SAVE: SAVE BANK TO? (the same, the bank)
     bool delAsk = false;     // PLAY: SEL + OPEN pressed, DELETE? (SEL: yes, anything else: no)
-    bool fxAsk = false;      // E20: SEL + O/N pressed, LOAD EFFECT (SEL + O/N: the next, O/N: load)
-    int fxCmd = 0;           // E20: CMD: 1 COPY TO BANK? 2 COPY TO INST? 3 SAVE BANK FX? 4 DELETE INST FX?
+    static constexpr int kFxCmds = 5;
+    int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX
 private:
     bool selUsed_ = false;
     int selNote_ = -1;            // the pad held as SEL

@@ -251,7 +251,8 @@ MESSAGES = [
     "env copy / env paste: the selected envelope of the selected",
     "  wavesample into a buffer / from it (E16 COPY and PSTE).",
     "lk 0/1: the Launchkey surface off / on (eps.i~: on).",
-    "lk edit [0/1], lk mode: EDIT / PLAY. lk page <P1 .. E20>.",
+    "lk edit [0/1], lk mode: EDIT / PLAY. lk page <P1 .. E22, E0>.",
+    "fxtype show / step: the FX pad (OFF ROM DISK INST).",
     "lk legend: show the pads. lk sync: colours and values again.",
     "lk pad <note> <velocity>, lk cc <cc> <value>: as from the",
     "  Launchkey. padchannel n: the pads' channel (default 10).",
@@ -310,7 +311,7 @@ PRESETS = [
     "the folder with eps.i~ itself, so an update of eps never touches it.",
     "The library holds Ensoniq disk images (IMG from a floppy, "
     "HDA or IMG images of the hard disk on the SD card of a ZuluSCSI or BlueSCSI, EDE, EDA, "
-    "GKH) and EFE files, also in folders (4 deep, e.g. WAVEBOY/SONIQDEM). The editor shows "
+    "GKH, HFE) and EFE files, also in folders (4 deep, e.g. WAVEBOY/SONIQDEM). The editor shows "
     "it as on the EPS: each folder and each image is a folder with its directories and "
     "files. A bank as an EFE in a folder (exported from a disk) finds its instruments among "
     "the EFE files in the same folder, by their order on the disk (the first block in the "
@@ -460,7 +461,7 @@ DATA = [
     "Building needs no data. To play, put Ensoniq instruments into the folder eps beside your "
     "patch: single files (.efe from EpsLin, EnDiskEx or Chicken Translator) or whole disk "
     "images (.img from a floppy, an SD card of a ZuluSCSI or BlueSCSI, .ede and .eda from "
-    "Giebler's tools, .gkh). HFE floppy images are converted to IMG first. The EPS, the "
+    "Giebler's tools, .gkh, .hfe floppy images of HxC and FlashFloppy, read only). The EPS, the "
     "EPS-16 PLUS and the ASR-10 share the format, tested so far with EPS-16 PLUS instruments.",
     "For eps.i~ two files are enough: eps~ (the external) and eps.i~.pd in a folder on Pd's "
     "search path.",
@@ -496,25 +497,29 @@ LAUNCHKEY = [
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
     "Launchkey is P1 PERFORM, page 2 is P2 PLAY (the same CC numbers as the controller layer "
     "of the Bela).",
-    "EDIT pads, top row: the areas INST LAYER WAVE PITCH FILTER AMP LFO ENV (pressed again: "
-    "the next page of the area), each in its own colour: white, yellow, cyan, pink, lime, "
-    "amber, sky, magenta, bright while its page is shown. Bottom row: 44 SEL (held: LAY> WS> ENV# step backwards, a key "
-    "selects its layer and wavesample without sound), 45 LAY> (next layer), 46 WS> (next "
-    "wavesample of the layer), 47 ENV# (ENV1 > ENV2 > ENV3), 48 O/N, 49 CMD, 50 SMPL, 51 MODE. "
-    "The keys play, follow key selects. The encoders act on the page shown, whatever CC page "
-    "the Launchkey is on: encoder n is cell n.",
-    "The effect: INST pressed again shows E20 EFFECT, the effect's parameters eight at a time, "
-    "named by the effect loaded (the display: effect name and page, the encoders in four "
-    "letters, CH WET LEV 2 = CWL2). INST again: the next eight, after the last E1 INST. On E20 "
-    "O/N steps FX= OFF INST BANK ROM 1-13 (the display: mode, name, rate). SEL + O/N: LOAD "
-    "EFFECT, an effect file by folder (encoder 1 the folder, encoder 2 the file, SEL + O/N "
-    "again the next file), O/N (flashing) loads it into the bank effect, another pad: no. CMD: COPY TO BANK? (SEL + CMD: COPY TO INST?, SAVE BANK "
-    "EFFECT?, DELETE INST EFFECT?), CMD again: do it, another pad: no. VAR is the first encoder. "
-    "The values as the EPS shows them.",
+    "EDIT pads, top row: the areas INST LAYER WAVE PITCH FILTER AMP LFO and ENV1, bottom "
+    "row: 44 ENV2, 45 ENV3, 46 L>, 47 FX, 48 FX EDIT, 49 CMD, 50 SMPL, 51 MODE. An area pad "
+    "shows its first page, pressed again the next, after the last HOME: the patch name with "
+    "the layer and wavesample above (L1 WS2), encoder 1 chooses the wavesample. EDIT starts "
+    "at HOME. Colours: white, yellow, cyan, pink, lime, amber, sky, magenta (ENV1-3), bright "
+    "while its page is shown. ENV1 ENV2 ENV3 select that envelope and page through it. L>: "
+    "the next layer (after the last the first). A key played selects its wavesample (follow "
+    "key). The encoders act on the page shown, whatever CC page the Launchkey is on: encoder "
+    "n is cell n.",
+    "The effect (FX and FX EDIT green, dark without ROM and OS). FX: E21 FX TYPE, pressed "
+    "again the next type: OFF, ROM, DISK, INST (INST only if the instrument has an effect). "
+    "ROM: encoder 1 chooses ROM 1-13. DISK is the bank effect, where effect files load: "
+    "encoder 1 the folder (folders of the library and of images, e.g. WAVEBOY or "
+    "PROFXL.HFE/MUSICAL EFX), encoder 2 the file. FX EDIT: E20 EFFECT, the effect's "
+    "parameters eight at a time, VAR first, named by the effect loaded (in four letters, CH "
+    "WET LEV 2 = CWL2), again: the next eight, then E22 FX CMD, then HOME. On FX CMD encoder 1 "
+    "chooses LOAD EFFECT (the file chosen on FX TYPE into the bank effect), COPY TO BANK, COPY "
+    "TO INST, SAVE BANK EFFECT, DELETE INST EFFECT, CMD pressed twice runs it. The values as "
+    "the EPS shows them.",
     "SMPL: the SAMPLE page E18 and the level display, pressed again: record (from the "
     "threshold), again: stop, then play the root key. CMD: the COMMAND page E19, the command "
-    "chosen with encoder 1, pressed twice: run it. Then O/N plays the old or the new version "
-    "(orange / green), CMD (now green) keeps the new one, anything else keeps what plays.",
+    "chosen with encoder 1, pressed twice: run it. Then encoder 1 plays the old (left) or the "
+    "new version (right), CMD (now green) keeps the one playing.",
     "The display: one small line (page, layer, wavesample), then two big lines of 10, the "
     "chosen option underlined, or a picture (envelope, filters, LFO). After a page change it "
     "shows the names of the 8 encoders. The values of the page go back to the encoders as CC "

@@ -25,9 +25,11 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    COPY TO INST: den Bank-Effekt ins Instrument.
    Editor, Leiste EFFECT: FX= < >, Name, Variation, Seite; "load effect" < > load,
    copy to bank, copy to inst, save bank fx; 8 Zellen nach dem Effekt benannt (VAR zuerst).
-   Launchkey EDIT: INST nochmal = Seite E20 EFFECT (INST weiter: nächste 8, danach E1).
-   Dort O/N = FX= weiter; SEL + O/N = LOAD EFFECT (nochmal: nächste Datei), O/N lädt;
-   CMD = COPY TO BANK? (SEL + CMD: COPY TO INST?, SAVE BANK EFFECT?, DELETE INST EFFECT?), CMD nochmal führt aus.
+   Launchkey EDIT: Pad FX (unten 4.) = Seite FX TYPE, nochmal: OFF > ROM > DISK > INST;
+   bei ROM wählt Encoder 1 ROM 1-13, bei DISK Encoder 1 den Ordner, Encoder 2 die Datei.
+   Pad FX EDIT (unten 5.) = Variation und Parameter (je 8), dann FX CMD, dann HOME.
+   FX CMD: Encoder 1 = LOAD EFFECT, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
+   DELETE INST EFFECT; CMD 2x führt aus.
    FX mix (P2, Encoder 5): 127 = Effekt wie gespeichert, 0 = ohne Effekt.
    Instrument-Plätze 1-8 wie die INSTRUMENT-Tasten am EPS: jeder Platz hält ein Instrument
    und spielt auf seinem MIDI-Kanal (anfangs Platz k auf Kanal k); der gewählte spielt
@@ -35,10 +37,11 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    gelten dem gewählten. Editor: PATCH-Leiste, Zeile "instrument" (< >, Name, Kanal, delete).
    Launchkey PLAY: SEL halten + Taste C bis G = Platz 1-8. Messages inst k, instch k ch,
    instdelete.
+   HFE-Images (HxC/FlashFloppy, z. B. für Gotek) werden gelesen wie IMG, nur lesend;
+   ihre Ordner erscheinen in der Effektauswahl (z. B. PROFXL.HFE/MUSICAL EFX).
    Ordner in der Library (bis 4 Ebenen, z. B. WAVEBOY/SONIQDEM) erscheinen im Browser wie
    Images; Instrumente, Bänke und Effekte darin werden gefunden. Effekt laden nach Ordnern:
-   am Launchkey auf E20 SEL + O/N (LOAD EFFECT), dann Encoder 1 = Ordner, Encoder 2 = Datei,
-   O/N lädt; im Editor "load effect" Ordner < > und Datei < >. Eine Bank als EFE in einem
+   am Launchkey FX bis DISK, Encoder 1 = Ordner, Encoder 2 = Datei, dann FX CMD: LOAD EFFECT; im Editor "load effect" Ordner < > und Datei < >. Eine Bank als EFE in einem
    Ordner findet ihre Instrumente unter den EFE-Dateien desselben Ordners (Reihenfolge wie auf
    der Original-Disk).
    Bänke (Typ 23): im Browser mit OPEN laden (alle Plätze werden geleert, die Instrumente der
@@ -83,11 +86,12 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    46 SAVE: "SAVE TO?", zum Ordner navigieren, SAVE nochmal speichert dort (anderes Pad: nein).
    SEL halten + OPEN: "DELETE?", SEL bestätigt (anderes Pad: nein), 48 SEL, 51 MODE.
    Encoder: CC-Seite 1 = P1, Seite 2 = P2.
-   EDIT: oben die Bereiche INST LAYER WAVE PITCH FILTER AMP LFO ENV (nochmal = nächste Seite),
-   jeder in eigener Farbe: weiß, gelb, cyan, pink, hellgrün, bernstein, himmelblau, magenta,
-   unten SEL LAY> WS> ENV# O/N CMD SMPL MODE. Die Encoder wirken auf die gezeigte Seite,
-   egal auf welcher CC-Seite der Launchkey steht. SEL halten + Taste wählt Layer/WS ohne Ton.
+   EDIT: oben INST LAYER WAVE PITCH FILTER AMP LFO ENV1, unten ENV2 ENV3 L> FX FX-EDIT CMD
+   SMPL MODE. Bereichspad: erste Seite, nochmal: nächste, nach der letzten HOME (Presetname,
+   darüber L und WS; Encoder 1 = Wavesample). EDIT beginnt bei HOME. ENV1-3 wählen die
+   Hüllkurve und blättern durch sie. L> = nächster Layer. Eine gespielte Taste wählt ihre
+   Wavesample. Die Encoder wirken auf die gezeigte Seite, egal welche CC-Seite.
    SMPL: Seite SAMPLE und Pegel, nochmal: Aufnahme, nochmal: Stopp, dann Grundton spielen.
-   CMD: Seite COMMAND, Befehl mit Encoder 1, CMD 2x: ausführen; O/N alt/neu, CMD (grün) behält.
+   CMD: Seite COMMAND, Befehl mit Encoder 1, CMD 2x: ausführen; Encoder 1 alt/neu, CMD (grün) behält.
    Display: kleine Zeile (Seite, Layer, WS), zwei große Zeilen, gewählte Option unterstrichen.
 10. Laden läuft im Hintergrund: der Klang wechselt, sobald das Instrument eingelesen ist.

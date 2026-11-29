@@ -317,6 +317,7 @@ const char *imageFormatName(ImageFormat f) {
         case ImageFormat::Efe: return "EFE";
         case ImageFormat::Ede: return "EDE";
         case ImageFormat::Eda: return "EDA";
+        case ImageFormat::Hfe: return "HFE";
     }
     return "?";
 }
@@ -468,10 +469,14 @@ bool Disk::openMemory(std::vector<uint8_t> d, const std::string &nameHint, std::
     osVersion_.clear();
     blockSize_ = kBlock;
 
-    if (lower(nameHint).size() >= 4 && lower(nameHint).substr(lower(nameHint).size() - 4) == ".hfe") {
-        err = "HFE is not supported yet; convert to IMG first (e.g. HxC tool or EpsLin)";
-        return false;
+    if (data_.size() >= 512 && memcmp(data_.data(), "HXCPICFE", 8) == 0) {   // HxC floppy (Gotek)
+        std::vector<uint8_t> raw;
+        if (!decodeHfe(data_, raw, err)) return false;
+        data_ = std::move(raw);
+        format_ = ImageFormat::Hfe;
+        return parseRaw(err);
     }
+    (void)nameHint;
     const uint8_t *p = data_.data();
     const size_t n = data_.size();
 
@@ -538,6 +543,79 @@ bool Disk::openMemory(std::vector<uint8_t> d, const std::string &nameHint, std::
     }
     err = "unknown image format";
     return false;
+}
+
+bool decodeHfe(const std::vector<uint8_t> &hfe, std::vector<uint8_t> &raw, std::string &err) {
+    raw.clear();
+    if (hfe.size() < 1024 || memcmp(hfe.data(), "HXCPICFE", 8) != 0) { err = "not an HFE image"; return false; }
+    const unsigned tracks = hfe[9], sides = hfe[10];
+    if (hfe[11] != 0 && hfe[11] != 2) { err = "HFE: only MFM tracks are read"; return false; }
+    const size_t list = size_t(le16(hfe.data() + 18)) * 512;
+    if (tracks == 0 || sides == 0 || sides > 2 || list + 4 * tracks > hfe.size()) { err = "HFE header invalid"; return false; }
+    // sectors found: (track, side, sector) -> 512 bytes
+    std::vector<std::vector<uint8_t>> sec(size_t(tracks) * 2 * 32);
+    unsigned maxSector = 0;
+    std::vector<uint8_t> bits;
+    for (unsigned t = 0; t < tracks; ++t) {
+        const size_t off = size_t(le16(hfe.data() + list + 4 * t)) * 512, len = le16(hfe.data() + list + 4 * t + 2);
+        if (off + len > hfe.size()) continue;
+        for (unsigned side = 0; side < sides; ++side) {
+            // the sides interleaved in 256-byte halves of each 512-byte block; bits LSB first
+            bits.clear();
+            for (size_t b = 0; b < len; b += 512)
+                for (size_t i = 0; i < 256 && b + 256 * side + i < len; ++i) {
+                    const uint8_t v = hfe[off + b + 256 * side + i];
+                    for (int k = 0; k < 8; ++k) bits.push_back(uint8_t(v >> k & 1));
+                }
+            const size_t n = bits.size();
+            auto byteAt = [&](size_t pos) {           // MFM: the data bit is the second of a pair
+                unsigned v = 0;
+                for (int k = 0; k < 8; ++k) v = v << 1 | bits[pos + 2 * size_t(k) + 1];
+                return v;
+            };
+            unsigned w = 0;
+            int c = -1, h = -1, r = -1, sz = -1;
+            for (size_t i = 0; i + 16 < n;) {
+                w = (w << 1 | bits[i++]) & 0xFFFF;
+                if (w != 0x4489) continue;               // A1 sync
+                for (;;) {                               // more syncs
+                    if (i + 16 > n) break;
+                    unsigned w2 = 0;
+                    for (int k = 0; k < 16; ++k) w2 = w2 << 1 | bits[i + size_t(k)];
+                    if (w2 != 0x4489) break;
+                    i += 16;
+                }
+                w = 0;
+                if (i + 16 * 8 > n) break;
+                const unsigned mark = byteAt(i);
+                if (mark == 0xFE) {                      // ID: cylinder, head, sector, size
+                    c = int(byteAt(i + 16)); h = int(byteAt(i + 32)); r = int(byteAt(i + 48)); sz = int(byteAt(i + 64));
+                    i += 16 * 7;
+                } else if ((mark == 0xFB || mark == 0xF8) && r >= 0 && sz == 2) {
+                    if (i + 16 * 513 > n) break;
+                    if (c == int(t) && h >= 0 && h < 2 && r < 32) {
+                        std::vector<uint8_t> &d = sec[(size_t(t) * 2 + size_t(h)) * 32 + size_t(r)];
+                        d.resize(512);
+                        for (size_t j = 0; j < 512; ++j) d[j] = uint8_t(byteAt(i + 16 * (1 + j)));
+                        maxSector = std::max(maxSector, unsigned(r));
+                    }
+                    i += 16 * 513;
+                    r = -1;
+                }
+            }
+        }
+    }
+    // the EPS numbers its sectors from 0
+    bool any = false;
+    for (unsigned t = 0; t < tracks; ++t)
+        for (unsigned h = 0; h < sides; ++h)
+            for (unsigned r = 0; r <= maxSector; ++r) {
+                const std::vector<uint8_t> &d = sec[(size_t(t) * 2 + h) * 32 + r];
+                if (d.empty()) raw.insert(raw.end(), 512, 0);
+                else { raw.insert(raw.end(), d.begin(), d.end()); any = true; }
+            }
+    if (!any) { err = "HFE: no sectors found"; return false; }
+    return true;
 }
 
 bool Disk::isSkipped(uint32_t b) const {

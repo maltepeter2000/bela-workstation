@@ -105,6 +105,11 @@ bool Volume::open(const std::string &path, std::string &err) {
     f_ = fopen(path.c_str(), "r+b");
     if (!f_) { err = "cannot open " + path + " for writing"; return false; }
     uint8_t b[kBlk];
+    if (fread(b, 1, 8, f_) == 8 && memcmp(b, "HXCPICFE", 8) == 0) {
+        err = "HFE floppy images are read only; convert it to IMG to write";
+        close();
+        return false;
+    }
     if (!readBlock(1, b) || b[38] != 'I' || b[39] != 'D') { err = "not an Ensoniq disk image"; close(); return false; }
     if (be32(b + 10) != kBlk) { err = "block size is not 512"; close(); return false; }
     total_ = be32(b + 14);

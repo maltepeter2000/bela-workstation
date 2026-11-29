@@ -29,7 +29,11 @@ enum FileType : int {
 
 const char *fileTypeName(int type);
 
-enum class ImageFormat { Raw, Gkh, Efe, Ede, Eda };
+enum class ImageFormat { Raw, Gkh, Efe, Ede, Eda, Hfe };  // Hfe: HxC floppy, read only
+
+// An HxC floppy image (HFE v1, MFM): its sectors as a raw image (tracks, sides, sectors in
+// order). False if it is no HFE or no sector was found.
+bool decodeHfe(const std::vector<uint8_t> &hfe, std::vector<uint8_t> &raw, std::string &err);
 const char *imageFormatName(ImageFormat f);
 
 // Instrument ID stored in every instrument file.

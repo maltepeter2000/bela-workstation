@@ -77,26 +77,39 @@ int main() {
     S.pad(48, true, 9500, st);
     S.pad(48, false, 9600, st);
     CHECK(S.pad(48, true, 9700, st).empty() && S.mode == Surface::Play);
-    // MODE (51): EDIT, SEL let go after the switch
-    CHECK(has(S.pad(51, true, 10000, st), "@mode") && S.mode == Surface::Edit && S.page == page("E1"));
-    S.pad(48, false, 10300, st);           // SEL (pad 48 in PLAY) let go, though pad 48 is SMPL in EDIT
+    // MODE (51): EDIT at HOME, SEL let go after the switch
+    CHECK(has(S.pad(51, true, 10000, st), "@mode") && S.mode == Surface::Edit && S.page == page("E0"));
+    S.pad(48, false, 10300, st);           // SEL (pad 48 in PLAY) let go, though pad 48 is FX EDIT in EDIT
     CHECK(!S.selHeld);
-    // areas: FILTER, again: FILTER MOD, again: FILTER
+    CHECK(S.encoder(20, changed) == 0 && S.encoder(21, changed) == -1);   // HOME: encoder 1 the WS
+    // areas: FILTER, again: FILTER MOD, again: HOME; INST (one page): again HOME
     CHECK(has(S.pad(40, true, 11000, st), "@page") && S.page == page("E9"));
     CHECK(S.pad(40, true, 11100, st).size() && S.page == page("E10"));
     S.pad(40, true, 11200, st);
-    CHECK(S.page == page("E9"));
+    CHECK(S.page == page("E0"));
+    S.pad(36, true, 11300, st);
+    CHECK(S.page == page("E1"));
+    S.pad(36, true, 11400, st);
+    CHECK(S.page == page("E0"));
+    S.pad(40, true, 11500, st);
     // encoders in EDIT: cell n whatever CC page
     CHECK(S.encoder(20, changed) == 0 && S.encoder(29, changed) == 1 && S.fwPage == 1 && S.page == page("E9"));
     CHECK(S.encoder(119, changed) == 3);   // page 11, encoder 4
-    // SEL held: backwards, ENV#
+    // ENV1 ENV2 ENV3: select and page through; L>: the next layer; SEL is gone in EDIT
     st.env = 2;
-    CHECK(has(S.pad(47, true, 12000, st), "sel env 1"));
-    S.pad(44, true, 12100, st);
-    CHECK(has(S.pad(45, true, 12200, st), "sel layerstep -1"));
-    CHECK(has(S.pad(47, true, 12300, st), "sel env 2"));
-    S.pad(44, false, 12400, st);
-    CHECK(has(S.pad(46, true, 12500, st), "sel wsstep 1"));
+    CHECK(has(S.pad(43, true, 12000, st), "sel env 1") && S.page == page("E15"));
+    st.env = 0;
+    CHECK(S.pad(43, true, 12100, st).size() && S.page == page("E16"));
+    S.pad(43, true, 12150, st);
+    CHECK(S.page == page("E17"));
+    S.pad(43, true, 12200, st);
+    CHECK(S.page == page("E0"));
+    CHECK(has(S.pad(45, true, 12300, st), "sel env 3") && S.page == page("E15"));
+    st.env = 2;
+    S.padColours(st, 12350, col);
+    CHECK(col[7] == 28 && col[8] == 28 && col[9] == 12 && col[10] == 20);   // ENV3 bright, L> yellow
+    CHECK(has(S.pad(46, true, 12400, st), "sel layerstep 1") && S.page == page("E15"));
+    CHECK(S.pad(44, true, 12500, st).size() && !S.selHeld);                // ENV2, not SEL
     // SMPL: the page and the level display, then record, then stop
     CHECK(has(S.pad(50, true, 13000, st), "rec level 1") && S.page == page("E18"));
     st.rec = 1;
@@ -106,69 +119,54 @@ int main() {
     st.rec = 1;
     CHECK(has(S.pad(36, true, 13300, st), "rec level 0") && S.page == page("E1"));   // leaving SAMPLE
     st.rec = 0;
-    // INST again: the effect pages (no ROM / OS: E1 stays), then INST
-    CHECK(S.pad(36, true, 13400, st).size() && S.page == page("E1"));
+    // the effect: no ROM / OS, FX and FX EDIT dark and do nothing
+    S.padColours(st, 13350, col);
+    CHECK(col[11] == 16 && col[12] == 16);
+    CHECK(S.pad(47, true, 13360, st).empty() && S.pad(48, true, 13370, st).empty() && S.page == page("E1"));
     st.fxSystem = true;
+    // FX: the type page, again: the next type
+    CHECK(has(S.pad(47, true, 13400, st), "fxtype show") && S.page == page("E21"));
+    CHECK(has(S.pad(47, true, 13410, st), "fxtype step") && S.page == page("E21"));
+    S.padColours(st, 13420, col);
+    CHECK(col[11] == 5 && col[12] == 21);
+    // FX EDIT without an effect: FX CMD; with one: its pages, FX CMD, HOME
+    CHECK(has(S.pad(48, true, 13430, st), "@fxcmd") && S.page == page("E22"));
     st.fxPages = 2;
-    CHECK(has(S.pad(36, true, 13450, st), "fxpage 0") && S.page == page("E20"));
-    S.padColours(st, 13460, col);
-    CHECK(col[0] == 1 && col[12] == 17 && col[13] == 17);              // INST bright, O/N: FX=, CMD
-    CHECK(has(S.pad(48, true, 13470, st), "fxmode step 1"));
-    st.fxSources = 20;                                                 // LOAD EFFECT: SEL + O/N
-    S.pad(44, true, 13471, st);
-    CHECK(has(S.pad(48, true, 13472, st), "fxsel 1") && S.fxAsk);
-    CHECK(has(S.pad(48, true, 13473, st), "fxsel 1") && S.fxAsk);     // again: the next
-    S.pad(44, false, 13474, st);
-    S.padColours(st, 13475, col);
-    CHECK(col[12] == 33);                                              // O/N flashes
-    CHECK(has(S.pad(48, true, 13476, st), "fxload") && !S.fxAsk);
-    S.pad(44, true, 13477, st);
-    S.pad(48, true, 13478, st);
-    S.pad(44, false, 13479, st);
-    CHECK(has(S.pad(45, true, 13479, st), "fxsel cancel") && !S.fxAsk); // another pad: no
-    // CMD: COPY TO BANK?, SEL + CMD: COPY TO INST?, SAVE BANK EFFECT?, CMD: do it
-    CHECK(has(S.pad(49, true, 13480, st), "@fxcmd") && S.fxCmd == 1);
-    S.pad(44, true, 13481, st);
-    CHECK(has(S.pad(49, true, 13482, st), "@fxcmd") && S.fxCmd == 2);
-    CHECK(has(S.pad(49, true, 13483, st), "@fxcmd") && S.fxCmd == 3);
-    S.pad(44, false, 13484, st);
-    CHECK(has(S.pad(49, true, 13485, st), "fxsave") && S.fxCmd == 0);
-    CHECK(has(S.pad(49, true, 13486, st), "@fxcmd") && S.fxCmd == 1);
-    CHECK(has(S.pad(49, true, 13487, st), "fxcopy bank"));
-    CHECK(has(S.pad(36, true, 13488, st), "fxpage 1") && S.page == page("E20"));
+    CHECK(has(S.pad(48, true, 13440, st), "@page") && S.page == page("E0"));
+    CHECK(has(S.pad(48, true, 13450, st), "fxpage 0") && S.page == page("E20"));
+    CHECK(has(S.pad(48, true, 13460, st), "fxpage 1") && S.page == page("E20"));
     st.fxPage = 1;
-    CHECK(has(S.pad(36, true, 13490, st), "@page") && S.page == page("E1"));
+    CHECK(has(S.pad(48, true, 13470, st), "@fxcmd") && S.page == page("E22"));
+    S.padColours(st, 13475, col);
+    CHECK(col[12] == 5 && col[13] == 1);
+    // FX CMD: CMD twice runs the command chosen
+    S.fxCmd = 3;
+    CHECK(has(S.pad(49, true, 13480, st), "@fxask"));
+    CHECK(has(S.pad(49, true, 13490, st), "fxsave"));
+    S.fxCmd = 0;
+    S.pad(49, true, 13500, st);
+    CHECK(has(S.pad(49, true, 13510, st), "fxload"));
+    CHECK(has(S.pad(49, true, 16000, st), "@fxask"));                     // too late: asks again
     st.fxPages = 0;
     st.fxPage = 0;
-    st.fxSources = 0;
     st.fxSystem = false;
-    // CMD: the page, then twice: run; O/N, KEEP
-    S.padColours(st, 13900, col);
-    CHECK(col[0] == 1 && col[1] == 20 && col[2] == 22 && col[7] == 28);   // INST shown: bright, the others dimmed
-    CHECK(has(S.pad(49, true, 14000, st), "@page") && S.page == page("E19"));
-    CHECK(has(S.pad(49, true, 14100, st), "@cmdask"));
-    CHECK(has(S.pad(49, true, 14200, st), "cmd do"));
-    st.cmd = 2;
-    CHECK(has(S.pad(48, true, 15000, st), "cmd old"));
+    // CMD: the page, then twice: run; a result: CMD keeps it
+    S.pad(36, true, 16900, st);
+    S.padColours(st, 16900, col);
+    CHECK(col[0] == 1 && col[1] == 20 && col[2] == 22);   // INST shown: bright, the others dimmed
+    CHECK(has(S.pad(49, true, 17000, st), "@page") && S.page == page("E19"));
+    CHECK(has(S.pad(49, true, 17100, st), "@cmdask"));
+    CHECK(has(S.pad(49, true, 17200, st), "cmd do"));
     st.cmd = 3;
-    CHECK(has(S.pad(48, true, 15100, st), "cmd new"));
-    S.padColours(st, 15150, col);
-    CHECK(col[12] == 3 && col[13] == 5 && col[15] == 8);   // O/N orange, CMD green: keep, MODE purple
-    CHECK(has(S.pad(49, true, 15200, st), "cmd keep"));
-    st.cmd = 2;
-    S.padColours(st, 15300, col);
-    CHECK(col[12] == 5 && col[13] == 5 && col[8] == 17);   // O/N green
+    S.padColours(st, 17250, col);
+    CHECK(col[13] == 5 && col[15] == 8);                  // CMD green: keep, MODE purple
+    CHECK(has(S.pad(49, true, 17300, st), "cmd keep"));
     st.cmd = 0;
-    S.padColours(st, 15300, col);
-    CHECK(col[12] == 16 && col[13] != 5 && col[15] == 8);
     // PLAY again: the page played last
-    S.pad(44, true, 15900, st);            // SEL held over the switch
-    CHECK(has(S.pad(51, true, 16000, st), "@mode") && S.mode == Surface::Play && S.page == page("P2"));
-    S.pad(51, false, 16050, st);
-    S.padColours(st, 16200, col);
-    CHECK(col[0] == 22 && col[5] == 18 && col[12] == 1);   // SEL held: white
-    S.pad(48, false, 16300, st);
-    CHECK(has(S.pad(41, true, 16400, st), "rec level 1") && S.page == page("E18"));   // SMPL from PLAY
+    CHECK(has(S.pad(51, true, 18000, st), "@mode") && S.mode == Surface::Play && S.page == page("P2"));
+    S.padColours(st, 18200, col);
+    CHECK(col[0] == 22 && col[5] == 18 && col[12] == 17);
+    CHECK(has(S.pad(41, true, 18400, st), "rec level 1") && S.page == page("E18"));   // SMPL from PLAY
 
     // every area has a page, the SAMPLE and COMMAND pages are where the pads go
     CHECK(eps::kPages[eps::kAreas[eps::kAreaSample].first].area == eps::kAreaSample);

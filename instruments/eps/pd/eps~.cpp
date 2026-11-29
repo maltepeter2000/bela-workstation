@@ -206,7 +206,7 @@ std::string lower(std::string s) {
 
 bool is_image_name(const std::string& n) {
     const std::string l = lower(n);
-    for (const char* e : {".efe", ".efa", ".img", ".ede", ".eda", ".gkh", ".hda", ".iso"})
+    for (const char* e : {".efe", ".efa", ".img", ".ede", ".eda", ".gkh", ".hda", ".iso", ".hfe"})
         if (l.size() > std::strlen(e) && l.compare(l.size() - std::strlen(e), std::string::npos, e) == 0)
             return true;
     return false;
@@ -385,7 +385,7 @@ int scan_library(const std::string& dir) {
         for (const std::string& w : disk.warnings())
             post("eps~: %s: folder %s left out", f.c_str(), w.c_str());
         const auto list = disk.instruments();
-        const bool image = disk.format() == eps::ImageFormat::Raw;
+        const bool image = disk.format() == eps::ImageFormat::Raw || disk.format() == eps::ImageFormat::Hfe;
         LibFile lf;
         lf.file = f;
         lf.image = image;
@@ -398,7 +398,14 @@ int scan_library(const std::string& dir) {
                 fs.kind = 'I';
                 fs.file = f;
                 fs.path = de.path;
-                fs.folder = f;
+                fs.folder = f;                   // and its folders in the image: IMAGE/FOLDER
+                for (size_t c = 3; c <= de.path.size(); c += 3)
+                    for (const eps::DirEntry& d : disk.files())
+                        if (d.path == de.path.substr(0, c - 1) && d.path.size() < de.path.size()) {
+                            std::string nm = d.name;
+                            while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+                            fs.folder += "/" + nm;
+                        }
                 g_fxFileList.push_back(fs);
             }
         for (size_t k = 0; k < list.size(); ++k) {
@@ -723,6 +730,7 @@ struct t_eps {
         float o0[2] = {}, o1[2] = {};    // the last two ESP outputs
         // As the EFFECT/Select-Bypass page of the EPS: 0 OFF, 1 INST, 2 BANK, 3.. ROM 1-13.
         int mode = 1, lastMode = 1;
+        int lastRom = 3;                 // FX TYPE: the ROM effect chosen last
         std::vector<uint8_t> inst;       // the instrument's effect (empty: none), as edited
         bool instSet = false;            // copied into the instrument: written anew on save
         std::vector<uint8_t> bank;       // the bank effect (effect files load here)
@@ -1281,6 +1289,7 @@ void fx_set_mode(t_eps* x, int mode) {
     fx_park(x);
     F.mode = std::clamp(mode, 0, fx_mode_count() - 1);
     if (F.mode) F.lastMode = F.mode;
+    if (F.mode >= 3) F.lastRom = F.mode;
     F.picking = false;
     fx_play(x);
 }
@@ -3140,6 +3149,25 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_display_text(x, head, fx_mode_name(x, F.mode));
         }
         return;
+    } else if (is("fxtype")) {
+        // The Launchkey's FX pad: fxtype show, fxtype step: OFF -> ROM -> DISK (the bank
+        // effect, effect files load there) -> INST (if the instrument has one) -> OFF.
+        t_eps::Fx& F = *x->fx;
+        const std::string w = argc >= 1 && argv[0].a_type == A_SYMBOL ? atom_getsymbol(argv)->s_name : "show";
+        if (w == "step") {
+            const int cat = F.mode <= 0 ? 0 : (F.mode >= 3 ? 1 : (F.mode == 2 ? 2 : 3));
+            int m = 0;
+            for (int k = 1; k <= 4; ++k) {
+                const int c = (cat + k) % 4;
+                if (c == 1 && g_fxRomList.empty()) continue;
+                if (c == 3 && F.inst.empty()) continue;
+                m = c == 0 ? 0 : (c == 1 ? std::clamp(F.lastRom, 3, fx_mode_count() - 1) : (c == 2 ? 2 : 1));
+                break;
+            }
+            fx_set_mode(x, m);
+        }
+        lk_fx_type_show(x);
+        return;
     } else if (is("fxpage")) {   // fxpage 1 / -1 / 0: the next / previous / first 8 parameters
         if (argc >= 1 && n == 0) x->fx->page = 0;   // fxpage 0: the first
         else x->fx->page += n < 0 ? -1 : 1;
@@ -3195,8 +3223,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         }
         return;
     } else if (is("fxload")) {   // fxload: the file browsed to; fxload k: file k (fxlist): the bank effect
-        if (argc < 1 && !x->fx->picking) { pd_error(x, "eps~: fxload: browse with fxsel first, or fxload k"); return; }
-        const int k = argc >= 1 ? n : x->fx->pick;
+        if (argc < 1 && fx_file_count() == 0) {
+            if (!lk_text(x, "LOAD EFFECT", "NO EFFECTS")) pd_error(x, "eps~: fxload: no effect files");
+            return;
+        }
+        const int k = argc >= 1 ? n : std::clamp(x->fx->pick, 0, fx_file_count() - 1);
         if (fx_load_file(x, k)) out_display(x, "Bank effect", fx_file_name(k));
         return;
     } else if (is("fxlist")) {   // the effect files: fxsource k name; the ROM effects: fxrom k name

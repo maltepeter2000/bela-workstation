@@ -128,8 +128,22 @@ bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
     if (c.kind == 'f') return lk_fx_param(x, c) >= 0;
     if (c.kind == 'e') return x->sampler && eps::Editor::find(c.target) >= 0;
     if (c.kind == 'x' && !std::strcmp(c.target, "opt")) return *lk_opt_key(x) != 0;
+    if (c.kind == 's') return x->sampler && !x->editor->layerWaveSamples(x->sampler->instrument()).empty();
+    if (c.kind == 'y') {
+        const int m = x->fx->mode;
+        if (!std::strcmp(c.target, "sel")) return (m >= 3 && !g_fxRomList.empty()) || (m == 2 && fx_file_count() > 0);
+        if (!std::strcmp(c.target, "file")) return m == 2 && fx_file_count() > 0;
+        return true;                             // cmd
+    }
     return c.kind == 'c' || c.kind == 'r' || c.kind == 'x';
 }
+
+// FX CMD: the commands, in the order of Surface::fxCmd
+const char* const kFxCmdNames[eps::Surface::kFxCmds] = {"LOAD EFFECT", "COPY TO BANK", "COPY TO INST",
+                                                       "SAVE BANK EFFECT", "DELETE INST EFFECT"};
+
+int lk_n127(int k, int n) { return n <= 1 ? 0 : std::clamp(k * 127 / (n - 1), 0, 127); }
+int lk_k127(int v, int n) { return n <= 0 ? 0 : std::clamp(v * n / 128, 0, n - 1); }
 
 int lk_cell_get(t_eps* x, const eps::PageCell& c) {
     if (!lk_cell_valid(x, c)) return 0;
@@ -142,6 +156,20 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
         case 'r': return lk_to127(lk_rec_range(c.target), lk_rec_value(x, c.target));
         case 'x': return lk_to127(lk_cmd_range(x, c.target), lk_cmd_value(x, c.target));
         case 'f': return fx_to127(x->fx->m.params()[size_t(lk_fx_param(x, c))]);
+        case 's': {
+            const eps::Instrument& in = x->sampler->instrument();
+            return lk_n127(x->editor->wsPosition(in) - 1, int(x->editor->layerWaveSamples(in).size()));
+        }
+        case 'y': {
+            const t_eps::Fx& F = *x->fx;
+            if (!std::strcmp(c.target, "cmd")) return lk_n127(x->lk->fxCmd, eps::Surface::kFxCmds);
+            if (F.mode >= 3) return lk_n127(F.mode - 3, int(g_fxRomList.size()));
+            const int cnt = fx_file_count(), pick = std::clamp(F.pick, 0, cnt - 1);
+            if (!std::strcmp(c.target, "sel")) return lk_n127(fx_folder_of(pick), int(fx_folders().size()));
+            int first = 0, num = 0;
+            fx_folder_span(pick, first, num);
+            return lk_n127(pick - first, num);
+        }
         default: return 0;
     }
 }
@@ -152,6 +180,15 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == '-') return "NOT YET";
     if (c.kind == 'k' || c.kind == 'a') return c.target;
     if (!lk_cell_valid(x, c)) return "--";
+    if (c.kind == 's') return "WS " + std::to_string(x->editor->wsPosition(x->sampler->instrument()));
+    if (c.kind == 'y') {
+        names = true;
+        if (!std::strcmp(c.target, "cmd")) return kFxCmdNames[std::clamp(x->lk->fxCmd, 0, eps::Surface::kFxCmds - 1)];
+        if (x->fx->mode >= 3) return fx_mode_name(x, x->fx->mode);
+        const int pick = std::clamp(x->fx->pick, 0, fx_file_count() - 1);
+        if (!std::strcmp(c.target, "sel")) return rel_name(fx_folder_text(g_fxFileList[size_t(pick)].folder));
+        return fx_file_name(pick);
+    }
     if (c.kind == 'f') {
         const auto& p = x->fx->m.params()[size_t(lk_fx_param(x, c))];
         names = !p.items.empty();
@@ -263,7 +300,11 @@ std::string lk_context(t_eps* x) {
         std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
     } else if (x->sampler) {
         const int pos = x->editor->wsPosition(x->sampler->instrument());
-        if (p.area == eps::kAreaEffect) {
+        if (p.area == eps::kAreaHome)
+            std::snprintf(b, sizeof b, "L%d WS%d", x->editor->layer + 1, pos);
+        else if (p.area == eps::kAreaFxType)
+            std::snprintf(b, sizeof b, "%s FX=%s", p.id, x->fx->mode == 2 ? "DISK" : fx_mode_text(x->fx->mode).c_str());
+        else if (p.area == eps::kAreaEffect) {
             const int pages = std::max(1, int((fx_cells(x->fx->m).size() + 7) / 8));
             std::snprintf(b, sizeof b, "%s %s %d/%d", p.id, x->fx->m.loaded() ? x->fx->m.name().c_str() : "NO EFFECT",
                           x->fx->page + 1, pages);
@@ -311,7 +352,35 @@ void lk_show_page(t_eps* x) {
         out_display_text(x, x->lk->current().id, x->lk->current().title);
         return;
     }
+    const int ar = x->lk->area();
+    if (ar == eps::kAreaHome) {                     // the patch name, L and WS above
+        std::string a, b;
+        lk_split(x->sampler ? x->sampler->instrument().name : std::string("NO INSTRUMENT"), a, b);
+        lk_screen(x, 10, lk_context(x), a, b);
+        return;
+    }
+    if (ar == eps::kAreaFxCmd) {                    // the effect command chosen
+        std::string a, b;
+        lk_split(kFxCmdNames[std::clamp(x->lk->fxCmd, 0, eps::Surface::kFxCmds - 1)], a, b);
+        lk_screen(x, 10, "E22 FX CMD  CMD TWICE", a, b);
+        return;
+    }
     lk_screen(x, 11, lk_context(x), "", "");
+}
+
+// FX TYPE: the type and the effect it plays (or, DISK, the file chosen to load).
+void lk_fx_type_show(t_eps* x) {
+    const t_eps::Fx& F = *x->fx;
+    std::string head = lk_context(x), a, b;
+    if (x->lk->area() != eps::kAreaFxType) head = "FX=" + fx_mode_text(F.mode);
+    if (F.mode == 2 && F.bank.empty() && fx_file_count() > 0) {
+        lk_split("> " + fx_file_name(std::clamp(F.pick, 0, fx_file_count() - 1)), a, b);
+        head = "FX=DISK  LOAD: FX CMD";
+    } else {
+        lk_split(fx_mode_name(x, F.mode), a, b);
+    }
+    if (!lk_drawing(x)) out_display_text(x, head, a + (b.empty() ? "" : " " + b));
+    else lk_screen(x, 10, head, a, b);
 }
 
 void lk_show_home(t_eps* x) {
@@ -527,13 +596,14 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
             if (!lk_drawing(x)) out_display_text(x, "Delete? SEL: yes", a1 + " " + b1);
             else lk_screen(x, 10, "DELETE?  SEL: YES", a1, b1);
         } else if (a == "@fxcmd") {
-            static const char* const kQ[5] = {"", "COPY TO BANK?", "COPY TO INST?", "SAVE BANK EFFECT?", "DELETE INST EFFECT?"};
-            const char* q = kQ[std::clamp(x->lk->fxCmd, 0, 4)];
-            if (!lk_drawing(x)) out_display_text(x, q, "CMD: yes, SEL+CMD: next");
+            lk_show_page(x);
+        } else if (a == "@fxask") {
+            const char* q = kFxCmdNames[std::clamp(x->lk->fxCmd, 0, eps::Surface::kFxCmds - 1)];
+            if (!lk_drawing(x)) out_display_text(x, q, "press CMD again");
             else {
                 std::string a1, b1;
                 lk_split(q, a1, b1);
-                lk_screen(x, 10, "CMD: YES  SEL+CMD: NEXT", a1, b1);
+                lk_screen(x, 10, "PRESS CMD AGAIN", a1, b1.empty() ? "RUN?" : b1);
             }
         } else if (a == "@cmdask") {
             const std::string c = eps::waveCmdName(static_cast<eps::WaveCmd>(x->wave->cmd));
@@ -560,23 +630,11 @@ void eps_lk_tick(t_eps* x) {
 
 // An encoder of the Launchkey: true if the surface took it.
 bool lk_encoder(t_eps* x, int cc, int v) {
-    if (x->lk->fxAsk) {                              // LOAD EFFECT: encoder 1 the folder, 2 the file
+    if (x->wave->other) {                           // a result to keep: encoder 1 OLD / NEW
         int pg = 0, enc = 0;
-        if (eps::Surface::ccPage(cc, pg, enc) && (enc == 0 || enc == 1)) {
-            const int nf = int(fx_folders().size());
-            if (enc == 0 && nf > 0) {
-                t_atom a[2];
-                SETSYMBOL(&a[0], gensym("set"));
-                SETFLOAT(&a[1], std::min(nf - 1, v * nf / 128));
-                eps_command(x, gensym("fxfolder"), 2, a);
-            } else if (enc == 1 && fx_file_count() > 0) {
-                int first = 0, num = 0;
-                fx_folder_span(std::clamp(x->fx->pick, 0, fx_file_count() - 1), first, num);
-                t_atom a[2];
-                SETSYMBOL(&a[0], gensym("set"));
-                SETFLOAT(&a[1], std::min(num - 1, v * std::max(num, 1) / 128));
-                eps_command(x, gensym("fxsel"), 2, a);
-            }
+        if (eps::Surface::ccPage(cc, pg, enc) && enc == 0 && x->lk->mode == eps::Surface::Edit) {
+            const bool old = v < 64;
+            if (old != x->wave->showingOld) lk_send(x, old ? "cmd old" : "cmd new");
             return true;
         }
     }
@@ -611,6 +669,39 @@ bool lk_encoder(t_eps* x, int cc, int v) {
             lk_split(c.target, a1, b1);
             lk_screen(x, 10, "CMD TWICE: RUN IT", a1, b1);
         }
+        return true;
+    }
+    if (c.kind == 's') {                             // HOME: the wavesample of the layer
+        const int n = int(x->editor->layerWaveSamples(x->sampler->instrument()).size());
+        const int k = lk_k127(v, n) + 1;
+        if (k != x->editor->wsPosition(x->sampler->instrument())) lk_send(x, "sel ws " + std::to_string(k));
+        lk_show_page(x);
+        x->fbSent[cell] = lk_cell_get(x, c);
+        return true;
+    }
+    if (c.kind == 'y' && !lk_cell_valid(x, c)) {    // OFF / INST: nothing to choose
+        if (lk_drawing(x)) lk_screen(x, 14, "", "", "");
+        return true;
+    }
+    if (c.kind == 'y') {                             // FX TYPE, FX CMD
+        t_eps::Fx& F = *x->fx;
+        const int cnt = fx_file_count();
+        if (!std::strcmp(c.target, "cmd")) {
+            x->lk->fxCmd = lk_k127(v, eps::Surface::kFxCmds);
+            lk_show_page(x);
+        } else if (F.mode >= 3) {
+            const int k = lk_k127(v, int(g_fxRomList.size())) + 1;
+            if (k != F.mode - 2) lk_send(x, "fxmode rom " + std::to_string(k));
+        } else if (!std::strcmp(c.target, "sel")) {
+            const int k = lk_k127(v, int(fx_folders().size()));
+            if (!F.picking || k != fx_folder_of(std::clamp(F.pick, 0, cnt - 1))) lk_send(x, "fxfolder set " + std::to_string(k));
+        } else {
+            int first = 0, num = 0;
+            fx_folder_span(std::clamp(F.pick, 0, cnt - 1), first, num);
+            const int k = lk_k127(v, num);
+            if (!F.picking || k != F.pick - first) lk_send(x, "fxsel set " + std::to_string(k));
+        }
+        x->fbSent[cell] = lk_cell_get(x, c);
         return true;
     }
     lk_cell_set(x, c, v);
