@@ -91,7 +91,10 @@ library); saving at that level writes an EFE into it. The effect files are kept 
 encoder 2 the file; editor: load effect, folder < >, file < >). An EFE bank finds its
 instruments among the EFE instruments of its folder: sorted by their first block on the
 original disk (EFE header $38) and matched to the bank's directory indices when the counts
-are equal (Waveboy banks: all of them).
+are equal (Waveboy banks: all of them). SAVE BANK into a library folder writes an EFE bank
+there; its tracks name the folder's EFE instruments by their rank in that order (from 1), which
+the loader takes when the counts differ (`efe_folder_instruments`). A new EFE in the folder
+can shift the ranks of a bank saved before.
 
 ### Banks (type 23)
 

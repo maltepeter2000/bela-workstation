@@ -1782,6 +1782,29 @@ void delete_part(t_eps* x, int k, bool quiet = false);
 
 // LOAD BANK: all locations emptied, the bank's instruments loaded into theirs (one after the
 // other), their volumes, the bank effect (FX=BANK).
+// The instrument EFE files of a library folder in the order of their first blocks on the
+// original disk (EFE header $38; ties by name): a bank in that folder numbers them so (from 1).
+std::vector<int> efe_folder_instruments(const std::string& dir) {
+    std::vector<std::pair<int, int>> inst;     // (first block, g_lib index)
+    for (size_t i = 0; i < g_lib.size(); ++i) {
+        const LibEntry& e = g_lib[i];
+        const LibFile* f = lib_file(e.file);
+        if (!f || f->image || rel_dir(e.file) != dir) continue;
+        uint8_t h[0x40] = {};
+        if (FILE* fp = std::fopen(join(g_lib_dir, e.file).c_str(), "rb")) {
+            const size_t got = std::fread(h, 1, sizeof h, fp);
+            std::fclose(fp);
+            if (got == sizeof h) inst.push_back({h[0x38] << 8 | h[0x39], int(i)});
+        }
+    }
+    std::stable_sort(inst.begin(), inst.end(), [](const std::pair<int, int>& a, const std::pair<int, int>& b) {
+        return a.first != b.first ? a.first < b.first : g_lib[size_t(a.second)].file < g_lib[size_t(b.second)].file;
+    });
+    std::vector<int> out;
+    for (const auto& p : inst) out.push_back(p.second);
+    return out;
+}
+
 bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     if (x->loader->state.load() != 0 || x->pending || x->rec->state != Recorder::Off) { err = "busy"; return false; }
     std::vector<uint8_t> d;
@@ -1795,19 +1818,7 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     std::vector<int> byIndex(256, -1);
     bool byOrder = false;
     if (!(lf && lf->image)) {
-        std::vector<std::pair<int, int>> inst;     // (first block, g_lib index)
-        for (size_t i = 0; i < g_lib.size(); ++i) {
-            const LibEntry& e = g_lib[i];
-            const LibFile* f = lib_file(e.file);
-            if (!f || f->image || rel_dir(e.file) != rel_dir(it.file)) continue;
-            uint8_t h[0x40] = {};
-            if (FILE* fp = std::fopen(join(g_lib_dir, e.file).c_str(), "rb")) {
-                const size_t got = std::fread(h, 1, sizeof h, fp);
-                std::fclose(fp);
-                if (got == sizeof h) inst.push_back({h[0x38] << 8 | h[0x39], int(i)});
-            }
-        }
-        std::sort(inst.begin(), inst.end());
+        const std::vector<int> inst = efe_folder_instruments(rel_dir(it.file));
         std::vector<int> idx;
         for (int t = 0; t < kParts; ++t) {
             const eps::BankTrack& k = b.track[t];
@@ -1815,8 +1826,11 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
         }
         std::sort(idx.begin(), idx.end());
         idx.erase(std::unique(idx.begin(), idx.end()), idx.end());
-        if (!idx.empty() && idx.size() == inst.size()) {
-            for (size_t i = 0; i < idx.size(); ++i) byIndex[size_t(idx[i])] = inst[i].second;
+        if (!idx.empty() && idx.size() == inst.size()) {          // from a disk: by order
+            for (size_t i = 0; i < idx.size(); ++i) byIndex[size_t(idx[i])] = inst[i];
+            byOrder = true;
+        } else if (!idx.empty() && idx.back() <= int(inst.size()) && idx.front() >= 1) {
+            for (size_t i = 0; i < inst.size(); ++i) byIndex[i + 1] = inst[i];   // saved by eps~: rank + 1
             byOrder = true;
         }
     }
@@ -1891,10 +1905,14 @@ void bank_next(t_eps* x) {
 // folder shown of a disk image.
 bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err) {
     const LibFile* lf = x->bfile->empty() ? nullptr : lib_file(*x->bfile);
-    if (!lf || !lf->image) { err = "a bank goes into a disk image, with its instruments: open a folder in one"; return false; }
+    const bool folder = !lf;                     // a library folder: an EFE bank, its instruments EFEs there
+    if (lf && !lf->image) { err = "a bank goes into a folder (of the library or a disk image), with its instruments"; return false; }
+    std::vector<int> inst;
+    if (folder) inst = efe_folder_instruments(*x->bdir);
     eps::Disk disk;
     std::string label;
-    if (disk.open(join(g_lib_dir, *x->bfile), err)) label = disk.label();
+    if (!folder && disk.open(join(g_lib_dir, *x->bfile), err)) label = disk.label();
+    err.clear();
     eps::Bank b = *x->bank;
     b.name = eps::ensoniqName(name.empty() ? (b.name.empty() ? std::string("BANK") : b.name) : name);
     int device = x->bankDevice;
@@ -1910,7 +1928,15 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
         const LibEntry& e = t == x->sel ? *x->entry : x->parts[t].entry;
         const int* v = t == x->sel ? x->value : x->parts[t].value;
         if (!part_sampler(x, t)) { b.track[t].valid = false; continue; }
-        if (e.file != *x->bfile || e.path.empty()) { missing += " " + std::to_string(t + 1); b.track[t].valid = false; continue; }
+        int rank = -1;
+        if (folder)
+            for (size_t i = 0; i < inst.size(); ++i)
+                if (g_lib[size_t(inst[i])].file == e.file) rank = int(i);
+        if (folder ? rank < 0 : (e.file != *x->bfile || e.path.empty())) {
+            missing += " " + std::to_string(t + 1);
+            b.track[t].valid = false;
+            continue;
+        }
         k.valid = true;
         k.copy = false;
         for (int u = 0; u < t; ++u) {
@@ -1924,7 +1950,8 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
         k.device = device;
         k.disk = label.substr(0, 7);
         k.path.clear();
-        for (size_t pos = 0; pos < e.path.size();) {
+        if (folder) k.path.push_back(rank + 1);
+        for (size_t pos = 0; !folder && pos < e.path.size();) {
             const size_t sp = e.path.find(' ', pos);
             k.path.push_back(std::atoi(e.path.substr(pos, sp == std::string::npos ? std::string::npos : sp - pos).c_str()));
             pos = sp == std::string::npos ? e.path.size() : sp + 1;
@@ -1935,7 +1962,7 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
     }
     fx_park(x);
     b.effect = x->fx->bank;
-    if (!write_shown(x, b.name, eps::kPlusBank, eps::buildBank(b), false, saved, err)) return false;
+    if (!write_shown(x, b.name, eps::kPlusBank, eps::buildBank(b), folder, saved, err)) return false;
     b.name = saved;
     *x->bank = b;
     if (!missing.empty()) {
