@@ -49,6 +49,7 @@ struct WaveArgs {
     int twCycle = 1;         // transwave: one wave 0 128, 1 256, 2 512 samples
     int twMode = 1;          // transwave: 0 RAW (a real cycle of each frame), 1 SPECTRAL (FFT),
                              // 2 MORPH (the loops of the layer's wavesamples, interpolated)
+    std::vector<int> morphWs;  // MORPH: these wavesamples (any layer) in this order, else the layer's
 };
 double scaleDepthDb(int depth);
 

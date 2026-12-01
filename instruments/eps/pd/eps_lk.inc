@@ -346,6 +346,9 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
 }
 
 void lk_smpl_show(t_eps* x);
+std::vector<int> lk_all_ws(const t_eps* x);
+void lk_morph_show(t_eps* x);
+void lk_morph_run(t_eps* x);
 
 void lk_send(t_eps* x, const std::string& msg) {
     t_binbuf* b = binbuf_new();
@@ -762,6 +765,23 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
         } else if (a == "cmd do" && lk_cmd_now(x) && lk_cmd_now(x)->wave < 0 &&
                    x->lk->current().area == eps::kAreaCommand) {
             lk_send(x, lk_cmd_now(x)->msg);             // INST: a message (save, delete ...)
+        } else if ((a == "@cmdask" || a == "cmd do") && x->lk->morphSel) {   // SELECT WS: CMD adds,
+            eps::Surface& S = *x->lk;                                          // twice (or the 5th) runs
+            const std::vector<int> all = lk_all_ws(x);
+            if (a == "@cmdask" && !all.empty()) {
+                S.morphList.push_back(all[size_t(std::clamp(S.morphPick, 0, int(all.size()) - 1))]);
+                if (S.morphList.size() >= 5) lk_morph_run(x);
+                else lk_morph_show(x);
+            } else {
+                lk_morph_run(x);
+            }
+        } else if (a == "@cmdask" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::Transwave &&
+                   x->wave->args.twMode == 2) {                                 // MORPH: SELECT WS first
+            eps::Surface& S = *x->lk;
+            S.morphSel = true;
+            S.morphPick = 0;
+            S.morphList.clear();
+            lk_morph_show(x);
         } else if (a == "@cmdask") {
             const LkCmd* k = lk_cmd_now(x);
             const std::string c = k ? k->name : eps::waveCmdName(static_cast<eps::WaveCmd>(x->wave->cmd));
@@ -787,6 +807,45 @@ void eps_lk_tick(t_eps* x) {
 }
 
 // An encoder of the Launchkey: true if the surface took it.
+// MAKE TRANSWAVE MORPH: SELECT WS 1..5 from the instrument's wavesamples
+std::vector<int> lk_all_ws(const t_eps* x) {
+    std::vector<int> v;
+    if (x->sampler) for (const auto& kv : x->sampler->instrument().waveSamples) v.push_back(kv.first);
+    return v;
+}
+void lk_morph_show(t_eps* x) {
+    eps::Surface& S = *x->lk;
+    const std::vector<int> all = lk_all_ws(x);
+    std::string a = "-";
+    if (!all.empty()) {
+        const int ws = all[size_t(std::clamp(S.morphPick, 0, int(all.size()) - 1))];
+        const eps::Instrument& in = x->sampler->instrument();
+        int layer = 0;
+        for (size_t l = 0; l < in.layers.size(); ++l)
+            for (uint8_t k : in.layers[l].keyMap) if (k == ws) layer = int(l) + 1;
+        a = "L" + std::to_string(layer) + " WS" + std::to_string(ws);
+    }
+    const std::string q = "SELECT WS " + std::to_string(S.morphList.size() + 1) + "/5 CMD:ADD";
+    if (!lk_drawing(x)) { out_display_text(x, q, a); return; }
+    std::string a1, b1;
+    lk_split(a, a1, b1);
+    lk_screen(x, 10, q, a1, S.morphList.size() >= 2 ? "2X: RUN" : b1);
+}
+void lk_morph_run(t_eps* x) {
+    eps::Surface& S = *x->lk;
+    S.morphSel = false;
+    if (S.morphList.size() < 2) {
+        if (!lk_text(x, "TRANSWAVE", "2 WS NEEDED")) out_display_text(x, "Transwave", "2 WS needed");
+        S.morphList.clear();
+        return;
+    }
+    std::string m = "cmd morphws";
+    for (int w : S.morphList) m += " " + std::to_string(w);
+    S.morphList.clear();
+    lk_send(x, m);
+    lk_send(x, "cmd do");
+}
+
 // SMPL's questions before recording: INTO LAYER? (the layers, NEW LAYER), NEW SAMPLE? (NEW
 // SAMPLE, REPLACE WS k of that layer)
 void lk_smpl_show(t_eps* x) {
@@ -814,6 +873,14 @@ void lk_smpl_show(t_eps* x) {
 }
 
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (x->lk->morphSel) {                         // SELECT WS: encoder 1 the wavesample
+        int pg = 0, enc = 0;
+        if (eps::Surface::ccPage(cc, pg, enc) && enc == 0) {
+            x->lk->morphPick = lk_k127(v, std::max(1, int(lk_all_ws(x).size())));
+            lk_morph_show(x);
+        }
+        return true;
+    }
     if ((x->lk->smplAsk == 1 || x->lk->smplAsk == 2) && x->sampler) {   // SMPL's questions: encoder 1
         int pg = 0, enc = 0;
         if (eps::Surface::ccPage(cc, pg, enc) && enc == 0) {
@@ -948,6 +1015,12 @@ void lk_pad(t_eps* x, int note, bool down) {
         x->rec->learn = 0;
         x->rec->asking = false;
         out_display(x, "Keys", "kept");
+        return;
+    }
+    if (down && x->lk->morphSel && note != 49) {     // SELECT WS: another pad cancels
+        x->lk->morphSel = false;
+        x->lk->morphList.clear();
+        if (!lk_text(x, "TRANSWAVE", "CANCELLED")) out_display_text(x, "Transwave", "cancelled");
         return;
     }
     int col[16];

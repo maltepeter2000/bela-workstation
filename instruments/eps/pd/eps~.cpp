@@ -2435,6 +2435,9 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
         A.twFrames = std::clamp(n, 8, 64);
     } else if (w == "cycle") {
         A.twCycle = std::clamp(n, 0, 2);
+    } else if (w == "morphws") {                    // MORPH: these wavesamples (none: the layer's)
+        A.morphWs.clear();
+        for (int i = 1; i < argc && A.morphWs.size() < 5; ++i) A.morphWs.push_back(static_cast<int>(atom_getfloat(argv + i)));
     } else if (w == "twmode") {
         A.twMode = std::clamp(n, 0, 2);
     } else if (w == "smooth") {

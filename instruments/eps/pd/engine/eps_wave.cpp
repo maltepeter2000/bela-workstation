@@ -190,11 +190,14 @@ double sampleAt(const int16_t *d, long n, double x) {          // linear
 
 // MORPH: the loops (one wave each) of the layer's wavesamples in key order (the first five), their harmonics
 // interpolated over the waves of the transwave (magnitudes, the first one's phases).
-bool morphCycles(const Instrument &in, int layer, int C, int frames, std::vector<double> &out, std::string &err) {
-    if (layer < 0 || layer >= int(in.layers.size())) { err = "NO LAYER"; return false; }
-    std::vector<int> wss;
-    for (uint8_t k : in.layers[size_t(layer)].keyMap)
-        if (k && std::find(wss.begin(), wss.end(), int(k)) == wss.end()) wss.push_back(k);
+bool morphCycles(const Instrument &in, int layer, const std::vector<int> &chosen, int C, int frames,
+                 std::vector<double> &out, std::string &err) {
+    std::vector<int> wss = chosen;
+    if (wss.empty()) {
+        if (layer < 0 || layer >= int(in.layers.size())) { err = "NO LAYER"; return false; }
+        for (uint8_t k : in.layers[size_t(layer)].keyMap)
+            if (k && std::find(wss.begin(), wss.end(), int(k)) == wss.end()) wss.push_back(k);
+    }
     if (wss.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
     if (wss.size() > 5) wss.resize(5);                     // up to five waves (the lowest keys)
     std::vector<std::vector<double>> mags;
@@ -251,7 +254,7 @@ bool makeTranswave(const Instrument &in, int layer, WaveSample &w, std::vector<i
     const int C = 128 << std::clamp(a.twCycle, 0, 2);
     std::vector<double> out(size_t(frames) * size_t(C), 0.0);
     if (a.twMode == 2) {
-        if (!morphCycles(in, layer, C, frames, out, err)) return false;
+        if (!morphCycles(in, layer, a.morphWs, C, frames, out, err)) return false;
     } else {
     double P = findPeriod(src, n, rate);
     if (P <= 0) P = rate / (440.0 * std::exp2((w.rootNote - 69) / 12.0));   // its root key
