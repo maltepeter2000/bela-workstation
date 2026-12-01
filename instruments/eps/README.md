@@ -76,6 +76,11 @@ Launchkey PLAY: 37 TRK> / 45 <TRK step the track. EDIT INST again: E1T TRACK (tr
 channel, volume, pan, output, effect on). CMD: the commands of the area pad pressed last
 (INST: SAVE INST, DELETE INST, SAVE BANK, DEL INST FX; LAYER, WAVE, AMP, LFO as the EPS's COMMAND
 pages; after FX / FX EDIT: FX CMD), the pad flashes; FILTER, PITCH, ENV have none.
+MAKE TRANSWAVE (`cmd transwave`, CMD/WAVE; `makeTranswave` in eps_wave): frames (8-64) waves of
+128/256/512 samples, RAW (a cycle at the autocorrelation period), SPECTRAL (4 periods, Hann, the
+harmonics' magnitudes with the first frame's phases) or MORPH (the loops of up to five of the
+layer's wavesamples, magnitudes interpolated); loop on the first wave, wave mod TRANSWAV, source WHEEL,
+amount 127, root key and fine tune from the wave length.
 `trk pan|out|fx v [k]`: output 0 as the wavesamples' buses, 1-4 FX1 FX2 DRY AUX for all
 (`Sampler::setBusOverride`), 5.. a DAC pair (signal outlets 4-11 of eps~, after the message
 outlet; eps.i~ wires them to [dac~ 3 4] ... [dac~ 9 10]); the choices are as many pairs as Pd

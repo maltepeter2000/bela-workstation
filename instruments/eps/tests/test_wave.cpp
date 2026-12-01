@@ -228,6 +228,65 @@ int main() {
               in3.waveSamples[1].pcm[size_t((in3.waveSamples[1].rawStart >> 9) + 7)]);
         CHECK(reparse(in) && reparse(in2) && reparse(in3));
     }
+    // MAKE TRANSWAVE: a tone whose third harmonic grows; MORPH: from a sine to a square
+    {
+        Instrument in;
+        newInstrument(in);
+        in.layers.push_back(newLayer(1));
+        const int rate = sampleRateOfIndex(kRecordRateIndex[1]);
+        WaveSample w = newWaveSample(1);
+        w.sampleRateIndex = kRecordRateIndex[1];
+        w.sampleRate = rate;
+        w.pcm.resize(size_t(rate));
+        for (int i = 0; i < rate; ++i) {
+            const double t = double(i) / rate, b = double(i) / rate;
+            w.pcm[size_t(i)] = int16_t(12000 * (std::sin(2 * M_PI * 220 * t) + b * 0.8 * std::sin(2 * M_PI * 660 * t)));
+        }
+        w.rawEnd = w.rawLoopEnd = uint32_t(rate) << 9;
+        w.sampleEnd = w.loopEnd = uint32_t(rate);
+        in.waveSamples[1] = w;
+        for (int k = 0; k < 88; ++k) in.layers[0].keyMap[k] = 1;
+        auto h3 = [](const WaveSample &r, int f) {
+            double re = 0, im = 0;
+            for (int i = 0; i < 256; ++i) {
+                re += r.pcm[size_t(f * 256 + i)] * std::cos(2 * M_PI * 3 * i / 256);
+                im += r.pcm[size_t(f * 256 + i)] * std::sin(2 * M_PI * 3 * i / 256);
+            }
+            return std::sqrt(re * re + im * im) / 128;
+        };
+        for (int mode = 0; mode < 2; ++mode) {
+            Instrument c = in;
+            WaveArgs a;
+            a.twMode = mode;
+            a.twFrames = 16;
+            int sel = 0;
+            std::string err;
+            CHECK(waveCommand(c, 0, 1, WaveCmd::Transwave, a, sel, err));
+            const WaveSample &r = c.waveSamples[1];
+            CHECK(r.pcm.size() == 16 * 256 + 8 && r.loopEnd == 256 && r.waveModRaw[3] == 7 && r.rootNote == 46);
+            CHECK(h3(r, 0) < 1000 && h3(r, 15) > 10000);
+        }
+        Instrument m;
+        newInstrument(m);
+        m.layers.push_back(newLayer(1));
+        for (int k = 1; k <= 2; ++k) {
+            WaveSample s = newWaveSample(k);
+            s.pcm.resize(200);
+            for (int i = 0; i < 200; ++i) s.pcm[size_t(i)] = int16_t(10000 * (k == 1 ? std::sin(2 * M_PI * i / 200.0) : (i < 100 ? 1 : -1)));
+            s.rawEnd = s.rawLoopEnd = 200u << 9;
+            s.sampleEnd = s.loopEnd = 200;
+            m.waveSamples[k] = s;
+            for (int n = (k - 1) * 44; n < k * 44; ++n) m.layers[0].keyMap[n] = uint8_t(k);
+        }
+        WaveArgs a;
+        a.twMode = 2;
+        a.twFrames = 8;
+        int sel = 0;
+        std::string err;
+        CHECK(waveCommand(m, 0, 1, WaveCmd::Transwave, a, sel, err));
+        CHECK(h3(m.waveSamples[1], 0) < 100 && h3(m.waveSamples[1], 7) > 3000);
+    }
+
     std::printf("test_wave: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

@@ -2330,6 +2330,9 @@ void out_waveset(t_eps* x) {
     one("ws", A.toWs, A.toWs ? "WS_" + std::to_string(A.toWs) : "-");
     one("balance", A.balance, A.balance == 0 ? "equal" : A.balance < 0 ? "source" : "destination");
     one("clip", A.clipPrevent ? 1 : 0, A.clipPrevent ? "clip_prevention" : "-");
+    one("frames", A.twFrames, "");
+    one("cycle", A.twCycle, std::to_string(128 << A.twCycle));
+    one("twmode", A.twMode, A.twMode == 2 ? "morph" : A.twMode ? "spectral" : "raw");
 }
 
 void trash_sampler(t_eps* x, eps::Sampler* s) {
@@ -2428,6 +2431,12 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
         A.balance = std::clamp(n, -127, 127);
     } else if (w == "clip") {
         A.clipPrevent = n != 0;
+    } else if (w == "frames") {
+        A.twFrames = std::clamp(n, 8, 64);
+    } else if (w == "cycle") {
+        A.twCycle = std::clamp(n, 0, 2);
+    } else if (w == "twmode") {
+        A.twMode = std::clamp(n, 0, 2);
     } else if (w == "smooth") {
         A.smooth = std::clamp(n, 0, 4);
     } else if (w == "layer") {

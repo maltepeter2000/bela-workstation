@@ -140,6 +140,197 @@ void shiftAfter(WaveSample &w, long at, long by) {
     syncPoints(w);
 }
 
+namespace {
+
+// ---- MAKE TRANSWAVE ------------------------------------------------------------------
+// The period (samples) of the data around its middle: the normalized autocorrelation's
+// first strong peak, 30 Hz .. 2 kHz; 0 if none.
+double findPeriod(const int16_t *d, long n, double rate) {
+    const long minLag = std::max(2L, long(rate / 2000.0)), maxLag = long(rate / 30.0);
+    const long win = std::min(n / 2, maxLag * 3);
+    if (win < maxLag + 8 || n < win + maxLag) {
+        if (n < 4 * minLag) return 0;
+    }
+    const long from = std::max(0L, n / 2 - (win + maxLag) / 2);
+    const long w = std::min(win, n - from - maxLag);
+    if (w < 16) return 0;
+    std::vector<double> r(size_t(maxLag + 2), 0.0);
+    double e0 = 0;
+    for (long i = 0; i < w; ++i) e0 += double(d[from + i]) * d[from + i];
+    if (e0 <= 0) return 0;
+    double best = 0;
+    long bestLag = 0;
+    for (long lag = minLag; lag <= maxLag; ++lag) {
+        double c = 0, e1 = 0;
+        for (long i = 0; i < w; ++i) { c += double(d[from + i]) * d[from + i + lag]; e1 += double(d[from + i + lag]) * d[from + i + lag]; }
+        r[size_t(lag)] = e1 > 0 ? c / std::sqrt(e0 * e1) : 0;
+    }
+    // the first peak above 0.9 of the highest (avoids octave errors)
+    for (long lag = minLag; lag <= maxLag; ++lag) best = std::max(best, r[size_t(lag)]);
+    if (best < 0.3) return 0;
+    for (long lag = minLag + 1; lag < maxLag; ++lag)
+        if (r[size_t(lag)] >= 0.9 * best && r[size_t(lag)] >= r[size_t(lag - 1)] && r[size_t(lag)] >= r[size_t(lag + 1)]) {
+            bestLag = lag;
+            break;
+        }
+    if (!bestLag) return 0;
+    // parabolic peak
+    const double y0 = r[size_t(bestLag - 1)], y1 = r[size_t(bestLag)], y2 = r[size_t(bestLag + 1)];
+    const double den = y0 - 2 * y1 + y2;
+    return double(bestLag) + (den != 0 ? 0.5 * (y0 - y2) / den : 0.0);
+}
+
+double sampleAt(const int16_t *d, long n, double x) {          // linear
+    if (x <= 0) return d[0];
+    const long i = long(x);
+    if (i >= n - 1) return d[n - 1];
+    const double f = x - double(i);
+    return d[i] * (1.0 - f) + d[i + 1] * f;
+}
+
+// MORPH: the loops (one wave each) of the layer's wavesamples in key order (the first five), their harmonics
+// interpolated over the waves of the transwave (magnitudes, the first one's phases).
+bool morphCycles(const Instrument &in, int layer, int C, int frames, std::vector<double> &out, std::string &err) {
+    if (layer < 0 || layer >= int(in.layers.size())) { err = "NO LAYER"; return false; }
+    std::vector<int> wss;
+    for (uint8_t k : in.layers[size_t(layer)].keyMap)
+        if (k && std::find(wss.begin(), wss.end(), int(k)) == wss.end()) wss.push_back(k);
+    if (wss.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
+    if (wss.size() > 5) wss.resize(5);                     // up to five waves (the lowest keys)
+    std::vector<std::vector<double>> mags;
+    std::vector<double> ph0(size_t(C / 2), 0.0);
+    for (int ws : wss) {
+        auto it = in.waveSamples.find(ws);
+        if (it == in.waveSamples.end()) continue;
+        const WaveSample &w = it->second;
+        const WaveSample *own = in.pcmOwner(w);
+        if (!own || own->pcm.empty()) continue;
+        long ls = long(w.loopStart), le = long(w.loopEnd);
+        if (le - ls < 4) { ls = long(w.sampleStart); le = long(w.sampleEnd); }   // no loop: the whole
+        le = std::min<long>(le, long(own->pcm.size()));
+        if (le - ls < 4) continue;
+        std::vector<double> re(static_cast<size_t>(C)), im(static_cast<size_t>(C), 0.0);
+        for (int i = 0; i < C; ++i)
+            re[size_t(i)] = sampleAt(own->pcm.data() + ls, le - ls, double(le - ls) * double(i) / double(C));
+        fft(re, im, false);
+        std::vector<double> m(size_t(C / 2), 0.0);
+        for (int h = 1; h < C / 2; ++h) {
+            m[size_t(h)] = std::sqrt(re[size_t(h)] * re[size_t(h)] + im[size_t(h)] * im[size_t(h)]);
+            if (mags.empty()) ph0[size_t(h)] = std::atan2(im[size_t(h)], re[size_t(h)]);
+        }
+        mags.push_back(std::move(m));
+    }
+    if (mags.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
+    out.assign(size_t(frames) * size_t(C), 0.0);
+    for (int f = 0; f < frames; ++f) {
+        const double t = double(f) / double(frames - 1) * double(mags.size() - 1);
+        const size_t i = std::min(size_t(t), mags.size() - 2);
+        const double fr = t - double(i);
+        std::vector<double> cr(static_cast<size_t>(C), 0.0), ci(static_cast<size_t>(C), 0.0);
+        for (int h = 1; h < C / 2; ++h) {
+            const double m = mags[i][size_t(h)] * (1.0 - fr) + mags[i + 1][size_t(h)] * fr;
+            cr[size_t(h)] = m * std::cos(ph0[size_t(h)]);
+            ci[size_t(h)] = m * std::sin(ph0[size_t(h)]);
+            cr[size_t(C - h)] = cr[size_t(h)];
+            ci[size_t(C - h)] = -ci[size_t(h)];
+        }
+        fft(cr, ci, true);
+        for (int k = 0; k < C; ++k) out[size_t(f) * size_t(C) + size_t(k)] = cr[size_t(k)];
+    }
+    return true;
+}
+
+bool makeTranswave(const Instrument &in, int layer, WaveSample &w, std::vector<int16_t> &d, const WaveArgs &a,
+                   std::string &err) {
+    const long ss = long(w.sampleStart), se = std::min<long>(long(w.sampleEnd), long(d.size()));
+    if (se - ss < 64) { err = "DATA RANGE TOO SMALL"; return false; }
+    const int16_t *src = d.data() + ss;
+    const long n = se - ss;
+    const double rate = w.sampleRate ? w.sampleRate : sampleRateOfIndex(w.sampleRateIndex);
+    const int frames = std::clamp(a.twFrames, 8, 64);
+    const int C = 128 << std::clamp(a.twCycle, 0, 2);
+    std::vector<double> out(size_t(frames) * size_t(C), 0.0);
+    if (a.twMode == 2) {
+        if (!morphCycles(in, layer, C, frames, out, err)) return false;
+    } else {
+    double P = findPeriod(src, n, rate);
+    if (P <= 0) P = rate / (440.0 * std::exp2((w.rootNote - 69) / 12.0));   // its root key
+    const int K = 4;                                            // periods per analysis window
+    if (double(n) < P * (a.twMode ? K : 1) + 2) { err = "SAMPLE TOO SHORT"; return false; }
+    std::vector<double> phase0;                                 // SPECTRAL: the first frame's phases for all
+    const double span = double(n) - P * (a.twMode ? K : 1) - 2;
+    for (int f = 0; f < frames; ++f) {
+        double at = span * double(f) / double(frames - 1);
+        double *cyc = &out[size_t(f) * size_t(C)];
+        if (!a.twMode) {
+            // RAW: the cycle from the next rising zero crossing, stretched to C samples
+            long z = long(at);
+            for (long k = 0; k < long(P) && z + 1 < n; ++k, ++z)
+                if (src[z] <= 0 && src[z + 1] > 0) break;
+            at = std::min(double(z), span);
+            for (int i = 0; i < C; ++i) cyc[i] = sampleAt(src, n, at + P * double(i) / double(C));
+        } else {
+            // SPECTRAL: K periods stretched to K*C samples (harmonic h on bin K*h), Hann window,
+            // the harmonics' magnitudes, one set of phases, one cycle back
+            const int N = K * C;
+            std::vector<double> re(static_cast<size_t>(N)), im(static_cast<size_t>(N), 0.0);
+            for (int i = 0; i < N; ++i) {
+                const double win = 0.5 - 0.5 * std::cos(2.0 * M_PI * double(i) / double(N));
+                re[size_t(i)] = win * sampleAt(src, n, at + P * double(i) / double(C));
+            }
+            fft(re, im, false);
+            std::vector<double> cr(static_cast<size_t>(C), 0.0), ci(static_cast<size_t>(C), 0.0);
+            if (phase0.empty()) phase0.assign(size_t(C / 2), 0.0);
+            for (int h = 1; h < C / 2; ++h) {
+                const size_t b = size_t(K * h);
+                const double mag = std::sqrt(re[b] * re[b] + im[b] * im[b]) * 4.0 / double(N);
+                if (f == 0) phase0[size_t(h)] = std::atan2(im[b], re[b]);
+                const double ph = phase0[size_t(h)];
+                cr[size_t(h)] = mag * std::cos(ph) * double(C) / 2.0;
+                ci[size_t(h)] = mag * std::sin(ph) * double(C) / 2.0;
+                cr[size_t(C - h)] = cr[size_t(h)];
+                ci[size_t(C - h)] = -ci[size_t(h)];
+            }
+            fft(cr, ci, true);
+            for (int i = 0; i < C; ++i) cyc[i] = cr[size_t(i)];
+        }
+        // no DC, the ends meet
+        double mean = 0;
+        for (int i = 0; i < C; ++i) mean += cyc[i];
+        mean /= C;
+        for (int i = 0; i < C; ++i) cyc[i] -= mean;
+    }
+    }
+    double peak = 1e-9;
+    for (double v : out) peak = std::max(peak, std::abs(v));
+    const double g = 0.9 * 32767.0 / peak;
+    std::vector<int16_t> t(out.size());
+    for (size_t i = 0; i < out.size(); ++i) t[i] = int16_t(std::lround(std::clamp(out[i] * g, -32767.0, 32767.0)));
+    t.resize(t.size() + 8, 0);
+    d.swap(t);
+    const uint32_t total = uint32_t(frames) * uint32_t(C);
+    w.rawStart = 0;
+    w.rawEnd = total << 9;
+    w.rawLoopStart = 0;
+    w.rawLoopEnd = uint32_t(C) << 9;
+    w.loopMode = 2;                                             // loop
+    w.waveModRaw[0] = 10;                                       // WHEEL
+    w.waveModRaw[1] = 127;                                      // the whole wheel: every wave
+    w.waveModRaw[3] = 7;                                        // TRANSWAV
+    // the root key: one wave of C samples at its rate
+    const double hz = rate / double(C);
+    const double midi = 69.0 + 12.0 * std::log2(hz / 440.0);
+    w.rootNote = int(std::lround(midi));
+    w.fineTune = int(std::lround((double(w.rootNote) - midi) * 128.0));   // tuned up to the root
+    w.sampleStart = 0;
+    w.sampleEnd = total;
+    w.loopStart = 0;
+    w.loopEnd = uint32_t(C);
+    return true;
+}
+
+}  // namespace
+
 bool moreCommands(Instrument &in, int ws, WaveCmd cmd, const WaveArgs &a, int &selWs, std::string &err) {
     auto it = in.waveSamples.find(ws);
     if (it == in.waveSamples.end()) { err = "NO WAVESAMPLE"; return false; }
@@ -360,7 +551,7 @@ const char *waveCmdName(WaveCmd c) {
                                     "new_ws", "copy_ws", "delete_ws", "new_layer", "copy_layer",
                                     "delete_layer", "copy_params", "bidir_xfade", "loop_longer",
                                     "synth_loop", "copy_data", "add_data", "replicate_data", "mix", "merge",
-                                    "splice"};
+                                    "splice", "transwave"};
     const int i = int(c);
     return i >= 0 && i < int(WaveCmd::Count) ? k[i] : "?";
 }
@@ -589,6 +780,10 @@ bool waveCommand(Instrument &in, int layer, int ws, WaveCmd cmd, const WaveArgs 
         selWs = idx;
         return true;
     }
+    case WaveCmd::Transwave:
+        if (w.copyOfWaveSample) { err = "WS IS A COPY"; return false; }
+        if (hasCopies(in, ws)) { err = "WS HAS COPIES"; return false; }
+        return makeTranswave(in, layer, w, d, a, err);
     case WaveCmd::Truncate: {
         if (w.copyOfWaveSample) { err = "WS IS A COPY"; return false; }
         if (hasCopies(in, ws)) { err = "WS HAS COPIES"; return false; }

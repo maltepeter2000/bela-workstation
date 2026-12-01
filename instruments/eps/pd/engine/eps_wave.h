@@ -24,6 +24,7 @@ enum class WaveCmd {
     NewLayer, CopyLayer, DeleteLayer, CopyParams,                                // COMMAND/Layer, Wave
     BidirXFade, LoopLonger, SynthLoop,                                           // COMMAND/Wave
     CopyData, AddData, Replicate, Mix, Merge, Splice,                            // COMMAND/LFO, Amp
+    Transwave,                                                                   // COMMAND/Wave (eps~)
     Count
 };
 const char *waveCmdName(WaveCmd c);              // "truncate", "crossfade" ...
@@ -44,6 +45,10 @@ struct WaveArgs {
     int toWs = 0;            // copy parameters, copy / add data, mix, merge, splice: the other one
     int balance = 0;         // mix, merge: -127 all source .. 0 equal .. 127 all destination
     bool clipPrevent = false;  // add data: scale the sum so that it does not clip
+    int twFrames = 32;       // transwave: the waves, 8..64
+    int twCycle = 1;         // transwave: one wave 0 128, 1 256, 2 512 samples
+    int twMode = 1;          // transwave: 0 RAW (a real cycle of each frame), 1 SPECTRAL (FFT),
+                             // 2 MORPH (the loops of the layer's wavesamples, interpolated)
 };
 double scaleDepthDb(int depth);
 

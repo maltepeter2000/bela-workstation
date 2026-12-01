@@ -107,7 +107,10 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    SMPL: Seite SAMPLE und Pegel, nochmal: Aufnahme, nochmal: Stopp, dann Grundton spielen.
    CMD: die Befehle des zuletzt gedrückten Bereichs (wie COMMAND + Seitentaste am EPS), das
    Bereichspad blinkt: INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER, WAVE, AMP,
-   LFO; nach FX / FX EDIT die Effektbefehle. FILTER, PITCH, ENV: keine, CMD dunkel. Befehl
+   LFO; nach FX / FX EDIT die Effektbefehle. CMD/WAVE hat zusätzlich TRANSWAVE: das WS wird
+   eine Transwave (Encoder 2 TW MODE: RAW echte Schwingungen, SPECTRAL per FFT geglättet,
+   MORPH die Loops von bis zu fünf WS im Layer ineinander gerechnet; 3 TW WAVES 8-64; 4 WAVE LEN 128/256/
+   512), Loop auf der ersten Welle, Wave Mod TRANSWAV vom WHEEL, danach KEEP = OLD NEW. FILTER, PITCH, ENV: keine, CMD dunkel. Befehl
    mit Encoder 1, CMD 2x: ausführen; danach Encoder 1 alt/neu, CMD (grün) behält.
    Display: kleine Zeile (Seite, Layer, WS), zwei große Zeilen, gewählte Option unterstrichen.
 10. Laden läuft im Hintergrund: der Klang wechselt, sobald das Instrument eingelesen ist.

@@ -47,9 +47,33 @@ bool lk_balance(const t_eps* x) {
     return c == eps::WaveCmd::Mix || c == eps::WaveCmd::Merge || c == eps::WaveCmd::Splice;
 }
 
-LkRange lk_cmd_range(const t_eps* x, std::string n) {
+// The argument a COMMAND cell sets for the command chosen: opt by command, rate as the balance
+// of mix / merge / splice, and for MAKE TRANSWAVE range = mode, depth = waves, zone = wave length.
+std::string lk_xkey(const t_eps* x, std::string n) {
     if (n == "opt") n = lk_opt_key(x);
     if (n == "rate" && lk_balance(x)) n = "balance";
+    if (static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::Transwave) {
+        if (n == "range") return "twmode";
+        if (n == "depth") return "frames";
+        if (n == "zone") return "cycle";
+    }
+    return n;
+}
+const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
+    if (c.kind != 'x') return c.longName;
+    const std::string k = lk_xkey(x, c.target);
+    if (k == "twmode") return "TW MODE";
+    if (k == "frames") return "TW WAVES";
+    if (k == "cycle") return "WAVE LEN";
+    if (k == "balance") return "BALANCE";
+    return c.longName;
+}
+
+LkRange lk_cmd_range(const t_eps* x, std::string n) {
+    n = lk_xkey(x, n);
+    if (n == "twmode") return {0, 2};
+    if (n == "frames") return {8, 64};
+    if (n == "cycle") return {0, 2};
     if (n == "balance") return {-127, 127};
     if (n == "cmd") return {0, static_cast<int>(eps::WaveCmd::Count) - 1};
     if (n == "range") return {0, 3};
@@ -78,8 +102,11 @@ int lk_rec_value(const t_eps* x, const std::string& n) {
 
 int lk_cmd_value(const t_eps* x, std::string n) {
     const eps::WaveArgs& A = x->wave->args;
-    if (n == "opt") n = lk_opt_key(x);
-    if ((n == "rate" && lk_balance(x)) || n == "balance") return A.balance;
+    n = lk_xkey(x, n);
+    if (n == "twmode") return A.twMode;
+    if (n == "frames") return A.twFrames;
+    if (n == "cycle") return A.twCycle;
+    if (n == "balance") return A.balance;
     if (n == "cmd") return x->wave->cmd;
     if (n == "range") return static_cast<int>(A.range);
     if (n == "depth") return A.depth;
@@ -161,7 +188,7 @@ const std::vector<LkCmd>& lk_cmds(int area) {
     static const std::vector<LkCmd> kLayer = {w(W::NewLayer), w(W::CopyLayer), w(W::DeleteLayer)};
     static const std::vector<LkCmd> kWave = {w(W::NewWs), w(W::CopyWs), w(W::DeleteWs), w(W::Truncate),
         w(W::CrossFade), w(W::ReverseXFade), w(W::EnsembleXFade), w(W::BowtieXFade), w(W::BidirXFade),
-        w(W::LoopLonger), w(W::SynthLoop), w(W::ConvertRate), w(W::CopyParams)};
+        w(W::LoopLonger), w(W::SynthLoop), w(W::ConvertRate), w(W::CopyParams), w(W::Transwave)};
     static const std::vector<LkCmd> kLfo = {w(W::Clear), w(W::CopyData), w(W::Replicate), w(W::Reverse),
         w(W::Invert), w(W::AddData), w(W::Scale)};
     static const std::vector<LkCmd> kAmp = {w(W::Normalize), w(W::Smooth), w(W::Mix), w(W::Merge),
@@ -283,10 +310,11 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             return v ? std::to_string(v) : "OFF";
         }
         case 'x': {
-            std::string n = c.target;
-            if (n == "opt") n = lk_opt_key(x);
-            if (n == "rate" && lk_balance(x)) n = "balance";
+            const std::string n = lk_xkey(x, c.target);
             const int v = lk_cmd_value(x, n);
+            if (n == "twmode") { names = true; return v == 2 ? "MORPH" : v ? "SPECTRAL" : "RAW"; }
+            if (n == "cycle") return std::to_string(128 << v);
+            if (n == "frames") return std::to_string(v);
             if (n == "balance") return v == 0 ? "EQUAL" : (v < 0 ? "SRC " : "DEST ") + std::to_string(std::abs(v));
             names = n == "cmd" || n == "range" || n == "smooth" || n == "data";
             if (n == "data") return v ? "WITH DATA" : "PARAMS";
@@ -336,8 +364,7 @@ void lk_cell_set(t_eps* x, const eps::PageCell& c, int v) {
         case 'r': std::snprintf(b, sizeof b, "rec %s %d", c.target, lk_from127(lk_rec_range(c.target), v)); break;
         case 'f': std::snprintf(b, sizeof b, "fxcell %s %d", c.target, v); break;
         case 'x': {
-            std::string n = !std::strcmp(c.target, "opt") ? lk_opt_key(x) : c.target;
-            if (n == "rate" && lk_balance(x)) n = "balance";
+            const std::string n = lk_xkey(x, c.target);
             if (n.empty()) return;
             if (n == "cmd") {                        // the area's list
                 const auto& l = lk_cmds(x->lk->cmdArea);
@@ -481,7 +508,7 @@ bool lk_shown(t_eps* x, const char* name, const std::string& label, const std::s
     const eps::Page& p = x->lk->current();
     for (const eps::PageCell& c : p.cell)
         if (c.kind && !std::strcmp(c.target, name)) {
-            lng = c.longName;
+            lng = lk_xlabel(x, c);
             lk_cell_text(x, c, names);
         }
     if (pic > 0) {
@@ -875,8 +902,8 @@ bool lk_encoder(t_eps* x, int cc, int v) {
         }
         bool names = false;
         const std::string t = lk_up(lk_cell_text(x, c, names), 10);
-        if (!lk_drawing(x)) out_display_text(x, c.longName, t);
-        else lk_screen(x, 10, lk_context(x), c.longName, t, names ? 0 : -1, names ? int(t.size()) : 0);
+        if (!lk_drawing(x)) out_display_text(x, lk_xlabel(x, c), t);
+        else lk_screen(x, 10, lk_context(x), lk_xlabel(x, c), t, names ? 0 : -1, names ? int(t.size()) : 0);
         x->fbSent[cell] = lk_cell_get(x, c);
         return true;
     }
@@ -909,8 +936,8 @@ bool lk_encoder(t_eps* x, int cc, int v) {
     if (c.kind == 'r' || c.kind == 'x') {          // their commands draw no screen of their own
         bool names = false;
         const std::string t = lk_up(lk_cell_text(x, c, names), 10);
-        if (!lk_drawing(x)) out_display_text(x, c.longName, t);
-        else lk_screen(x, 10, lk_context(x), c.longName, t, names ? 0 : -1, names ? int(t.size()) : 0);
+        if (!lk_drawing(x)) out_display_text(x, lk_xlabel(x, c), t);
+        else lk_screen(x, 10, lk_context(x), lk_xlabel(x, c), t, names ? 0 : -1, names ? int(t.size()) : 0);
     }
     x->fbSent[cell] = lk_cell_get(x, c);           // not echoed: the encoder is there already
     return true;
