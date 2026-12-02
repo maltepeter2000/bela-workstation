@@ -261,16 +261,37 @@ bool makeTranswave(const Instrument &in, int layer, WaveSample &w, std::vector<i
     const int K = 4;                                            // periods per analysis window
     if (double(n) < P * (a.twMode ? K : 1) + 2) { err = "SAMPLE TOO SHORT"; return false; }
     std::vector<double> phase0;                                 // SPECTRAL: the first frame's phases for all
-    const double span = double(n) - P * (a.twMode ? K : 1) - 2;
+    // the frames over the part that sounds: from the first to the last 10 ms above a quarter
+    // of the loudest (no silent start, no fading tail)
+    const long need = long(P * (a.twMode ? K : 1)) + 2;
+    long lo = 0, hi = n - need;
+    {
+        const long win = std::max(16L, long(rate * 0.01));
+        std::vector<double> e;
+        for (long i = 0; i + win <= n; i += win) {
+            double q = 0;
+            for (long j = 0; j < win; ++j) q += double(src[i + j]) * src[i + j];
+            e.push_back(q);
+        }
+        const double top = e.empty() ? 0 : *std::max_element(e.begin(), e.end());
+        long first = -1, last = -1;
+        for (size_t k = 0; k < e.size(); ++k)
+            if (e[k] >= top * 0.0625) { if (first < 0) first = long(k); last = long(k); }   // -12 dB
+        if (first >= 0) {
+            lo = std::min(first * win, hi);
+            hi = std::max(lo, std::min(hi, (last + 1) * win - need));
+        }
+    }
+    const double span = double(hi - lo);
     for (int f = 0; f < frames; ++f) {
-        double at = span * double(f) / double(frames - 1);
+        double at = double(lo) + span * double(f) / double(frames - 1);
         double *cyc = &out[size_t(f) * size_t(C)];
         if (!a.twMode) {
             // RAW: the cycle from the next rising zero crossing, stretched to C samples
             long z = long(at);
             for (long k = 0; k < long(P) && z + 1 < n; ++k, ++z)
                 if (src[z] <= 0 && src[z + 1] > 0) break;
-            at = std::min(double(z), span);
+            at = std::min(double(z), double(hi));
             for (int i = 0; i < C; ++i) cyc[i] = sampleAt(src, n, at + P * double(i) / double(C));
         } else {
             // SPECTRAL: K periods stretched to K*C samples (harmonic h on bin K*h), Hann window,
@@ -303,6 +324,13 @@ bool makeTranswave(const Instrument &in, int layer, WaveSample &w, std::vector<i
         mean /= C;
         for (int i = 0; i < C; ++i) cyc[i] -= mean;
     }
+    }
+    // every wave to the same loudness (the timbre changes, not the level)
+    for (int f = 0; f < frames; ++f) {
+        double *cyc = &out[size_t(f) * size_t(C)], q = 0;
+        for (int i = 0; i < C; ++i) q += cyc[i] * cyc[i];
+        const double rms = std::sqrt(q / C);
+        if (rms > 1e-6) for (int i = 0; i < C; ++i) cyc[i] /= rms;
     }
     double peak = 1e-9;
     for (double v : out) peak = std::max(peak, std::abs(v));
