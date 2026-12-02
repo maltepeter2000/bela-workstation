@@ -758,6 +758,7 @@ void Sampler::updateWaveMod(int v) {
     int64_t acc29 = int64_t(cv.accum >> 2);
     write(st, en);
     if (acc29 < oldSt29) return;          // still before the loop (attack part)
+    if (type == 6 && s_.transwaveAtLoopEnd) return;   // on into the new wave at the loop's end
     acc29 += delta << 9;
     if (acc29 < int64_t(st)) acc29 = st;
     if (acc29 > int64_t(en)) acc29 = st;

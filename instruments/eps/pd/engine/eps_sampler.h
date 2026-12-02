@@ -53,6 +53,9 @@ public:
         // so far all sound one octave below their stored root key when the
         // root is read as a MIDI note; set -12/0 after checking the EPS.
         int pitchOffset = 0;
+        // TRANSWAV: the window jumps and the playback goes on where it is, into the new wave at
+        // the end of the one it plays (no click); false: it jumps at once, keeping the phase.
+        bool transwaveAtLoopEnd = false;
     };
 
     // Performance offsets over the loaded instrument (the controls of eps~).
