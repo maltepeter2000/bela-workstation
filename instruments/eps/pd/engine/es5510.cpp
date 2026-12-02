@@ -57,7 +57,7 @@ ES5510::ES5510() : dram_(kDramWords, 0) { reset(); }
 
 void ES5510::reset() {
     pc_ = 0;
-    std::fill(std::begin(gpr_), std::end(gpr_), 0);
+    std::fill(gpr_, gpr_ + 0xc0, 0);
     std::fill(std::begin(instr_), std::end(instr_), 0);
     for (int i = 0; i < 160; ++i) decode(i);
     std::fill(dram_.begin(), dram_.end(), int16_t(0));
@@ -282,6 +282,46 @@ void ES5510::decode(int i) {
     d.bReg = uint8_t(in >> 24);
     d.op = uint8_t(in >> 12) & 0x0f;
     d.twoOperands = kOperands[d.op] != 1;
+    // GPRs, serial ports and constants are read from regs_; writes go there for GPRs, to the
+    // sink for the constants and for 255; the serial ports and the rest the slow way
+    auto rslot = [](uint8_t r) -> int16_t { return r < 0xc0 || (r >= 234 && r <= 241) || r >= 252 ? int16_t(r) : int16_t(-1); };
+    auto wslot = [](uint8_t r) -> int16_t { return r < 0xc0 ? int16_t(r) : (r >= 252 ? int16_t(kSink) : int16_t(-1)); };
+    d.rA = rslot(d.aReg); d.rB = rslot(d.bReg); d.rC = rslot(d.cReg); d.rD = rslot(d.dReg);
+    d.wA = wslot(d.aReg); d.wC = wslot(d.cReg);
+    d.load = d.cycle != Write;
+    dirty_ = true;
+}
+
+// A read of the RAM lands in DIL two instructions later and stays there until the next read;
+// it is only needed if an instruction takes DIL (as an operand or register 244) while it is
+// there. The program runs from 0 to END every frame, so that is known before it runs; the
+// pipeline goes on across the end of the frame into the next one.
+void ES5510::analyse() {
+    dirty_ = false;
+    int len = 160;
+    for (int i = 0; i < 160; ++i) if (dec_[i].op == kEnd) { len = i + 1; break; }
+    for (int i = 0; i < 160; ++i) dec_[i].load = false;
+    for (int j = 0; j < len; ++j) {
+        const Dec &d = dec_[j];
+        const bool uses = d.macSrc == SrcDelay || (d.op != kEnd && d.aluSrc == SrcDelay) ||
+                          d.aReg == 244 || d.bReg == 244 || d.cReg == 244 || d.dReg == 244;
+        if (!uses) continue;
+        for (int k = j - 2; k > j - 2 - len; --k) {
+            const int kk = ((k % len) + len) % len;
+            if (dec_[kk].cycle != Write) { dec_[kk].load = true; break; }
+        }
+    }
+    // beyond END (not run while the program is as it is): as before
+    for (int i = len; i < 160; ++i) dec_[i].load = dec_[i].cycle != Write;
+}
+
+void ES5510::setSerialRegs() {
+    static constexpr uint8_t kSerIndex[8] = {1, 0, 3, 2, 5, 4, 7, 6};   // 234..241: SER0R SER0L ...
+    for (int k = 0; k < 8; ++k) regs_[234 + k] = int32_t(ser_[kSerIndex[k]]) * 256;
+    regs_[252] = 0x00ffffff;
+    regs_[253] = 0x00800000;
+    regs_[254] = 0x007fffff;
+    regs_[255] = 0;
 }
 
 void ES5510::endOfProgram() {
@@ -304,7 +344,10 @@ void ES5510::runFrame() {
         hostControl_ |= 0x04;
         pc_ = 0;
     }
+    if (dirty_) analyse();
+    setSerialRegs();
     static constexpr uint8_t kWrite = Write, kRead = Read;
+    int32_t *const regs = regs_;
     int16_t *const dram = dram_.data();
     const int dmask = dramMask_;
     int32_t *const gpr = gpr_;
@@ -348,7 +391,12 @@ void ES5510::runFrame() {
     };
     auto wr = [&](uint8_t reg, int32_t v) {
         if (reg < 0xc0) { gpr[reg] = v & 0x00ffffff; return; }
-        if (reg >= 234 && reg <= 241) { ser[kSerIndex[reg - 234]] = int16_t((v & 0x00ffffff) >> 8); return; }
+        if (reg >= 234 && reg <= 241) {          // the port, and what the program reads back
+            const int16_t s = int16_t((v & 0x00ffffff) >> 8);
+            ser[kSerIndex[reg - 234]] = s;
+            regs[reg] = int32_t(s) * 256;
+            return;
+        }
         if (reg == 255) return;                  // no register
         if (reg == 242 || reg == 243) {          // MACL, MACH
             const int64_t w = v & 0x00ffffff;
@@ -361,9 +409,10 @@ void ES5510::runFrame() {
         writeReg(reg, v);
         load();
     };
-    // the common case (a GPR) inline, the rest through rd / wr
-#define RD(r) ((r) < 0xc0 ? gpr[r] : rd(r))
-#define WR(r, v) do { if ((r) < 0xc0) gpr[r] = (v) & 0x00ffffff; else wr((r), (v)); } while (0)
+    // the common case (a GPR, a serial port, a constant: a slot of regs_) inline, the rest
+    // through rd / wr
+#define RD(s, r) ((s) >= 0 ? regs[s] : rd(r))
+#define WR(s, r, v) do { if ((s) >= 0) regs[s] = (v) & 0x00ffffff; else wr((r), (v)); } while (0)
     for (int n = 0; n < 160; ++n) {
         const unsigned ipc = pc % 160;
         const Dec &in = dec_[ipc];
@@ -371,12 +420,13 @@ void ES5510::runFrame() {
         r2 = r1;
         r1 = r0;
         // RAM cycle N-2 (a read): the data lands in DIL
-        if (r2.cycle != kWrite) dil = r2.io ? 0 : dram[r2.address & dmask];
-        // start of RAM cycle N
+        if (r2.load) dil = r2.io ? 0 : dram[r2.address & dmask];
+        // start of RAM cycle N (the address only where it is read or written)
         r0.cycle = in.cycle;
+        r0.load = in.load;
         r0.io = in.access == Io;
         const int32_t offset = gpr[ipc];
-        switch (in.access) {
+        if (in.load || in.cycle == Write) switch (in.access) {
         case Delay: {   // (base + offset) modulo the delay length; mostly one subtraction
             const uint32_t mod = uint32_t(dlength >> memshift) + 1;
             uint32_t a = uint32_t((dbase & memmask) >> memshift) + uint32_t((offset & memmask) >> memshift);
@@ -407,15 +457,15 @@ void ES5510::runFrame() {
             mov = result < -(int64_t(1) << 47) || result >= (int64_t(1) << 47);
             machl = result;
             const int32_t t = mov ? (machl < 0 ? 0x00800000 : 0x007fffff) : int32_t((result >> 24) & 0xffffff);
-            if (pv->macDst & SrcReg) WR(pv->cReg, t);
+            if (pv->macDst & SrcReg) WR(pv->wC, pv->cReg, t);
             if (pv->macDst & SrcDelay) writeDol(t);
         }
         // start the multiplier cycle N
-        const int32_t mc = in.macSrc == SrcReg ? RD(in.cReg) : int32_t(dil) * 256;
-        const int32_t md = RD(in.dReg);
+        const int32_t mc = in.macSrc == SrcReg ? RD(in.rC, in.cReg) : int32_t(dil) * 256;
+        const int32_t md = RD(in.rD, in.dReg);
         // write the ALU result of N-1
         if (pp.aluWrite && pv->op != kCmp) {
-            if (pv->aluDst & SrcReg) WR(pv->aReg, aluResult);
+            if (pv->aluDst & SrcReg) WR(pv->wA, pv->aReg, aluResult);
             if (pv->aluDst & SrcDelay) writeDol(aluResult);
         }
         // start the ALU cycle N
@@ -430,10 +480,10 @@ void ES5510::runFrame() {
             pc = pc_;
             dbase = dbase_;
         } else if (!in.twoOperands) {
-            pp.b = in.aluSrc == SrcReg ? RD(in.bReg) : int32_t(dil) * 256;
+            pp.b = in.aluSrc == SrcReg ? RD(in.rB, in.bReg) : int32_t(dil) * 256;
         } else {
-            pp.a = in.aluSrc == SrcReg ? RD(in.aReg) : int32_t(dil) * 256;
-            pp.b = RD(in.bReg);
+            pp.a = in.aluSrc == SrcReg ? RD(in.rA, in.aReg) : int32_t(dil) * 256;
+            pp.b = RD(in.rB, in.bReg);
         }
         // RAM cycle N-1: a write puts the front of the DOL FIFO out, a write or dump ejects it
         if (r1.cycle != kRead) {

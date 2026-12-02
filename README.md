@@ -21,6 +21,8 @@ instruments/          one folder per instrument, each with its own history
 effects/
   vrs23/              vrs23~   Dynacord VRS 23 echo / reverb, Pd vanilla
   sverb/              sverb~   Signalsmith reverb (FDN), send effect, mono or stereo in
+  epsfx/              epsfx~   the EPS-16 PLUS effects (ROM and effect files) on their own,
+                               with the ROM and OS of your EPS (not included)
 common/tools/         shared generators: ctlayer.py (controller layer), ctpads.py (pads and
                       their colours), ctnav.py (pad translator), lkdisplay.py (Launchkey
                       display), instobj.py (the instrument objects <x>.i~), helpdraw.py
@@ -102,6 +104,7 @@ The instruments were moved here with their full commit history on 20 Nov 2026:
 | `instruments/juno`, `instruments/d50` | maltepeter2000/pico-vintage-synths | main, 7a916f8 |
 | `effects/vrs23` | vrs23-pd.zip, 1 Nov 2026 | (not in a repository before) |
 | `effects/sverb` | new, 23 Nov 2026 (reverb from Signalsmith-Audio/basics, MIT) | |
+| `effects/epsfx` | new, 2 Dec 2026 (the effect engine of `instruments/eps`) | |
 
 `git log --follow <file>` shows a file's history across the move. `m1~` stays in
 pico-vintage-synths.

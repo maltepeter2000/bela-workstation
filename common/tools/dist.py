@@ -24,7 +24,7 @@ REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 WT = os.path.join(REPO, "build", "pd-branch")
 BRANCH = "pd"
 INSTRUMENTS = ["juno", "d50", "cz4", "pdoly8", "tx81z", "eps"]
-EFFECTS = ["sverb"]                     # built effects: effects/<name>/bin/macos like the instruments
+EFFECTS = ["sverb", "epsfx"]                   # built effects: effects/<name>/bin/macos like the instruments
 SKIP = {"test", "LIESMICH.txt", "LIESMICH-juno.txt", "LIESMICH-eps.txt", "README.md", "cz4test.pd"}
 SKIP_SUFFIX = ("user-bank.txt", "user-bank.syx", ".nvram")
 
