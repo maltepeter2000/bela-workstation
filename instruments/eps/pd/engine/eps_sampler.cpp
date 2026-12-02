@@ -697,7 +697,8 @@ void Sampler::setPolyPressure(int note, float value) {
 // Measured on the original OS: the travel is RANGE * amount/128 * value * 127/128
 // samples (RANGE 2^(21-n), 6 = 32K); transwave takes floor(amount/128 * value *
 // waves) whole waves of the remaining sample, independent of RANGE. Where the window moves as a whole, the playback position
-// moves with it so the phase inside the wave is kept.
+// moves with it so the phase inside the wave is kept; transwave instead changes the
+// wave when the playing one reaches its end.
 void Sampler::updateWaveMod(int v) {
     Slot &sl = slots_[v];
     const int type = sl.waveModType;
@@ -756,9 +757,16 @@ void Sampler::updateWaveMod(int v) {
     const uint32_t en = (sl.base + sl.loopEnd + uint32_t(target)) << 9;
     const int64_t oldSt29 = int64_t(sl.base + sl.loopStart + uint32_t(target - delta)) << 9;
     int64_t acc29 = int64_t(cv.accum >> 2);
+    if (type == 6) {
+        // Transwave: the wave that plays runs to its end, then the playback goes
+        // on at the start of the new one (no jump inside a wave, no click).
+        // Before the loop (attack part) the window moves at once.
+        if (cv.accum < cv.start && !cv.next) write(st, en);
+        else chip_.setLoopAtEnd(v, st, en);
+        return;
+    }
     write(st, en);
     if (acc29 < oldSt29) return;          // still before the loop (attack part)
-    if (type == 6 && s_.transwaveAtLoopEnd) return;   // on into the new wave at the loop's end
     acc29 += delta << 9;
     if (acc29 < int64_t(st)) acc29 = st;
     if (acc29 > int64_t(en)) acc29 = st;

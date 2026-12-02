@@ -44,6 +44,10 @@ struct Voice {
     uint32_t k1 = 0, k2 = 0;           // 16-bit, low nibble zero
     uint32_t lvol = 0x80, rvol = 0x80; // 8-bit: 4-bit exponent, 4-bit mantissa
     int32_t o1n1 = 0, o2n1 = 0, o2n2 = 0, o3n1 = 0, o3n2 = 0, o4n1 = 0;
+    // Host extension (not on the chip): a loop window taken over when the
+    // playback next reaches the loop's end (transwave), see setLoopAtEnd().
+    uint32_t nextStart = 0, nextEnd = 0;
+    bool next = false;
 };
 
 class ES5505 {
@@ -66,6 +70,10 @@ public:
     // i.e. sample index << 9), frequency in FC format (ratio * 1024).
     void setAddresses(int voice, uint32_t start29, uint32_t end29, uint32_t accum29);
     void setFrequency(int voice, uint16_t fc);
+    // The voice keeps its loop until the playback reaches its end, then goes on
+    // at the start of this one (same chip format as setAddresses). Any write
+    // of STRT/END before that cancels it.
+    void setLoopAtEnd(int voice, uint32_t start29, uint32_t end29);
 
     int activeVoices() const { return activeVoices_ + 1; }
     const Voice &voice(int v) const { return voices_[v]; }

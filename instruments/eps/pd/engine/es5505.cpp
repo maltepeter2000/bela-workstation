@@ -77,10 +77,10 @@ void ES5505::writeReg(int vi, Reg reg, uint16_t data) {
     switch (reg) {
         case CR:     v.control = uint16_t(0xf000 | (data & 0x0fff)); break;
         case FC:     v.freqcount = uint32_t(data & 0xfffe) << 1; break;
-        case STRT_H: v.start = (v.start & ~(0x1fff0000u << kAddrShift)) | (uint32_t(data & 0x1fff) << 16 << kAddrShift); break;
-        case STRT_L: v.start = (v.start & ~(0xffe0u << kAddrShift)) | (uint32_t(data & 0xffe0) << kAddrShift); break;
-        case END_H:  v.end = (v.end & ~(0x1fff0000u << kAddrShift)) | (uint32_t(data & 0x1fff) << 16 << kAddrShift); break;
-        case END_L:  v.end = (v.end & ~(0xffe0u << kAddrShift)) | (uint32_t(data & 0xffe0) << kAddrShift); break;
+        case STRT_H: v.next = false; v.start = (v.start & ~(0x1fff0000u << kAddrShift)) | (uint32_t(data & 0x1fff) << 16 << kAddrShift); break;
+        case STRT_L: v.next = false; v.start = (v.start & ~(0xffe0u << kAddrShift)) | (uint32_t(data & 0xffe0) << kAddrShift); break;
+        case END_H:  v.next = false; v.end = (v.end & ~(0x1fff0000u << kAddrShift)) | (uint32_t(data & 0x1fff) << 16 << kAddrShift); break;
+        case END_L:  v.next = false; v.end = (v.end & ~(0xffe0u << kAddrShift)) | (uint32_t(data & 0xffe0) << kAddrShift); break;
         case K2:     v.k2 = data & 0xfff0; break;
         case K1:     v.k1 = data & 0xfff0; break;
         case LVOL:   v.lvol = data >> 8; break;
@@ -105,6 +105,15 @@ void ES5505::setAddresses(int vi, uint32_t start29, uint32_t end29, uint32_t acc
 }
 
 void ES5505::setFrequency(int vi, uint16_t fc) { writeReg(vi, FC, fc); }
+
+void ES5505::setLoopAtEnd(int vi, uint32_t start29, uint32_t end29) {
+    if (vi < 0 || vi >= kVoices) return;
+    Voice &v = voices_[vi];
+    // The same truncation as the STRT/END registers.
+    v.nextStart = ((start29 & 0x1fffffe0u) << kAddrShift) & kAccMask;
+    v.nextEnd = ((end29 & 0x1fffffe0u) << kAddrShift) & kAccMask;
+    v.next = true;
+}
 
 void ES5505::applyFilters(Voice &v, int32_t &s) {
     s = lowpass(s, int32_t(v.k1), v.o1n1);
@@ -146,8 +155,15 @@ void ES5505::checkEndForward(Voice &v, uint32_t &accum) {
     switch (v.control & (kLpe | kBle)) {
         case 0:
         case kBle: v.control |= kStop0; break;                       // BLE ignored without LPE
-        case kLpe: accum = (v.start + (accum - v.end)) & kAccMask; break;
-        default:   accum = (v.end - (accum - v.end)) & kAccMask; v.control ^= kDir; break;
+        case kLpe:
+            if (v.next) { const uint32_t over = accum - v.end; v.start = v.nextStart; v.end = v.nextEnd; v.next = false; accum = (v.start + over) & kAccMask; }
+            else accum = (v.start + (accum - v.end)) & kAccMask;
+            break;
+        default:
+            if (v.next) { const uint32_t over = accum - v.end; v.start = v.nextStart; v.end = v.nextEnd; v.next = false; accum = (v.end - over) & kAccMask; }
+            else accum = (v.end - (accum - v.end)) & kAccMask;
+            v.control ^= kDir;
+            break;
     }
 }
 
@@ -157,8 +173,15 @@ void ES5505::checkEndReverse(Voice &v, uint32_t &accum) {
     switch (v.control & (kLpe | kBle)) {
         case 0:
         case kBle: v.control |= kStop0; break;
-        case kLpe: accum = (v.end - (v.start - accum)) & kAccMask; break;
-        default:   accum = (v.start + (v.start - accum)) & kAccMask; v.control ^= kDir; break;
+        case kLpe:
+            if (v.next) { const uint32_t over = v.start - accum; v.start = v.nextStart; v.end = v.nextEnd; v.next = false; accum = (v.end - over) & kAccMask; }
+            else accum = (v.end - (v.start - accum)) & kAccMask;
+            break;
+        default:
+            if (v.next) { const uint32_t over = v.start - accum; v.start = v.nextStart; v.end = v.nextEnd; v.next = false; accum = (v.start + over) & kAccMask; }
+            else accum = (v.start + (v.start - accum)) & kAccMask;
+            v.control ^= kDir;
+            break;
     }
 }
 

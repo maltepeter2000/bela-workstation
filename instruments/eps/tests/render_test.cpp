@@ -101,13 +101,42 @@ static int sounding(const eps::Sampler &s) {
 }
 
 static void run(eps::Sampler &s, int frames) {
-    float l[64], r[64];
+    float l[128], r[128];
     for (int i = 0; i < frames; i += 64) s.process(l, r, 64);
 }
 
 // Each feature of the OS side on its own, read back from the chip registers.
 static int s_vol(const eps::Sampler &s) { int v = sounding(s); return v < 0 ? 0 : int(s.chipForDebug().voice(v).lvol); }
+// The chip takes a new loop window over at the end of the playing loop (transwave).
+static void loop_at_end_test() {
+    static int16_t mem[4096] = {};
+    otis::ES5505 c;
+    c.setMemory(0, mem, 4096);
+    c.writeReg(0, otis::ACT, 0);
+    c.writeReg(0, otis::CR, otis::kLpe);
+    c.setFrequency(0, 1024);                       // one sample per frame
+    c.setAddresses(0, 100u << 9, 200u << 9, 150u << 9);
+    c.setLoopAtEnd(0, 1000u << 9, 1100u << 9);
+    float l[128], r[128];
+    auto pos = [&] { return double(c.voice(0).accum) / 2048.0; };
+    std::fill(l, l + 128, 0.f); std::fill(r, r + 128, 0.f);
+    c.renderAdd(l, r, 40);
+    printf("  loop at end: after 40 frames at %.1f (start %u)\n", pos(), c.voice(0).start >> 11);
+    CHECK(pos() > 185 && pos() < 195 && (c.voice(0).start >> 11) == 100);   // still the old wave
+    c.renderAdd(l, r, 20);
+    printf("  loop at end: after 60 frames at %.1f (start %u end %u)\n", pos(), c.voice(0).start >> 11, c.voice(0).end >> 11);
+    CHECK(pos() > 1005 && pos() < 1015 && (c.voice(0).start >> 11) == 1000 && (c.voice(0).end >> 11) == 1100);
+    c.renderAdd(l, r, 100);
+    CHECK(pos() >= 1000 && pos() <= 1100);         // loops in the new window
+    // a direct write cancels a pending window
+    c.setLoopAtEnd(0, 2000u << 9, 2100u << 9);
+    c.setAddresses(0, 300u << 9, 400u << 9, 350u << 9);
+    c.renderAdd(l, r, 80);
+    CHECK(pos() >= 300 && pos() <= 400);
+}
+
 static void modulation_tests(const eps::Instrument &base) {
+    loop_at_end_test();
     eps::Sampler::Settings set;
     set.sampleRate = SR;
     std::string err;
