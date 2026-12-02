@@ -23,7 +23,7 @@ LkRange lk_rec_range(const std::string& n) {
     if (n == "rate") return {0, 6};
     if (n == "thresh") return {0, 19};
     if (n == "pre") return {0, 127};
-    if (n == "input") return {0, 3};
+    if (n == "input") return {0, 4};
     if (n == "dest") return {0, 5};
     if (n == "chopsens") return {1, 10};
     if (n == "choplimit") return {2, 32};
@@ -333,7 +333,7 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
         case 'r': {
             const std::string n = c.target;
             const int v = lk_rec_value(x, n);
-            static const char* const kIn[4] = {"INLET", "IN 1", "IN 2", "IN 1+2"};
+            static const char* const kIn[5] = {"INLET", "IN 1", "IN 2", "IN 1+2", "RESAMPLE"};
             names = n != "thresh" && n != "pre" && n != "chopsens" && n != "choplimit";
             if (n == "chopsens" || n == "choplimit") return std::to_string(v);
             if (n == "rate") return rate_text(rec_rate_hz(*x->rec));

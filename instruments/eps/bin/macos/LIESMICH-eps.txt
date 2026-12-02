@@ -79,7 +79,8 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    CHOP: die Aufnahme wird an den Transienten geschnitten (Encoder 5 CHOP SENS 1-10, Encoder 6
    CHOP LIMIT 2-32 Stücke), ab dem Root Key liegt auf jedem Halbton das nächste Stück, alle aus
    demselben Sample mit eigenem Start und Ende, ohne Loop. REPLACE CHOP löscht vorher die
-   Kopien im Layer und ihr Original. Encoder 8 IN FILTER: das Eingangsfilter an (Standard,
+   Kopien im Layer und ihr Original. Encoder 4 INPUT RESAMPLE nimmt den eigenen Main Out auf
+   (L+R mono, alle Tracks darauf, mit Effekt; ohne Monitor). Encoder 8 IN FILTER: das Eingangsfilter an (Standard,
    gegen Aliasing) oder aus (Aliasing gewollt, klingt bei niedriger Rate rauer). Speichern wie unter 6.
 8. Befehle (COMMAND-Leiste): die Wave-, LFO- und Amp-Befehle des EPS für das gewählte WS
    (truncate, crossfade-Varianten, convert_rate, normalize, fades, volume_smooth, scale /

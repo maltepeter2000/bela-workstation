@@ -624,7 +624,8 @@ struct Recorder {
     int chopSens = 5;             // CHOP: 1 (only big rises) .. 10 (small ones too)
     int chopLimit = 16;           // CHOP: the most pieces, 2 .. 32
     bool chopNewLayer = false;    // CHOP into a new layer (rec chopnewlayer 1, for the next recording)
-    int input = 1;                // eps.i~: Pd's audio input 0 none, 1 in 1, 2 in 2, 3 both
+    int input = 1;                // eps.i~: Pd's audio input 0 none, 1 in 1, 2 in 2, 3 both;
+                                  // 4 RESAMPLE: eps~'s own main out (L+R, with the effect)
     bool monitor = false;         // hear the input (on / off, independent of level and recording)
     bool filter = true;           // the input filter (anti-aliasing at the sample rate); off: aliasing
     std::vector<float> mon;       // the input of one block (it may share its buffer with an output)
@@ -2058,7 +2059,7 @@ void out_recset(t_eps* x) {
     SETSYMBOL(&a[0], gensym("filter"));
     SETFLOAT(&a[1], R.filter ? 1 : 0);
     outlet_anything(x->info, gensym("recset"), 2, a);
-    static const char* const kInputs[4] = {"inlet", "in_1", "in_2", "in_1+2"};
+    static const char* const kInputs[5] = {"inlet", "in_1", "in_2", "in_1+2", "resample"};
     SETSYMBOL(&a[0], gensym("input"));
     SETFLOAT(&a[1], R.input);
     SETSYMBOL(&a[2], gensym(kInputs[R.input]));
@@ -2288,7 +2289,7 @@ void rec_command(t_eps* x, int argc, t_atom* argv) {
     } else if (w == "choplimit") {
         R.chopLimit = std::clamp(n, 2, 32);
     } else if (w == "input") {
-        R.input = std::clamp(n, 0, 3);
+        R.input = std::clamp(n, 0, 4);
     } else if (w == "monitor") {
         R.monitor = n != 0;
     } else if (w == "filter") {
@@ -4064,9 +4065,10 @@ t_int* eps_perform(t_int* w) {
     const int n = static_cast<int>(w[5]);
     Recorder& R = *x->rec;
     const t_sample* in = reinterpret_cast<t_sample*>(w[2]);
-    const bool mon = R.monitor && static_cast<int>(R.mon.size()) >= n;   // on / off, whatever the state
+    const bool resample = R.input == 4;   // RESAMPLE: the main out is recorded (below), never monitored
+    const bool mon = !resample && R.monitor && static_cast<int>(R.mon.size()) >= n;   // on / off, whatever the state
     if (mon) std::copy(in, in + n, R.mon.begin());
-    record_block(R, in, n);
+    if (!resample) record_block(R, in, n);
     t_eps::Fx& F = *x->fx;
     // every location (each its own chip) by its TRACK settings: panned, onto the effect's
     // channels (bus as the wavesamples say or as chosen, dry when FX is off) or a DAC pair
@@ -4153,6 +4155,10 @@ t_int* eps_perform(t_int* w) {
     }
     if (mon)
         for (int i = 0; i < n; ++i) { l[i] += R.mon[size_t(i)]; r[i] += R.mon[size_t(i)]; }
+    if (resample && static_cast<int>(R.mon.size()) >= n) {   // the main out, mono, into the recorder
+        for (int i = 0; i < n; ++i) R.mon[size_t(i)] = 0.5f * (l[i] + r[i]);
+        record_block(R, R.mon.data(), n);
+    }
     return w + 6;
 }
 

@@ -171,7 +171,7 @@ def sample_band(c, y):
     c.add(f"#X obj {x0 + 336} {y + 20} hradio 15 1 0 4 {D}0-rdest {D}0-destv empty 0 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 0;")
     c.add(f"#X symbolatom {x0 + 400} {y + 20} 11 0 0 0 - {D}0-destnv -;")
     c.add(f"#X text {x0 + 480} {y + 20} input;")
-    c.add(f"#X obj {x0 + 514} {y + 20} hradio 15 1 0 4 {D}0-rinput {D}0-inputv empty 0 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 1;")
+    c.add(f"#X obj {x0 + 514} {y + 20} hradio 12 1 0 5 {D}0-rinput {D}0-inputv empty 0 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 1;")
     c.add(f"#X symbolatom {x0 + 576} {y + 20} 6 0 0 0 - {D}0-inputnv -;")
     c.add(f"#X obj {x0} {y + 46} tgl 15 0 {D}0-rlevel {D}0-rlevelv level 19 8 0 10 {S.WIDGET} {S.INK} {S.INK} 0 1;")
     bng(c, x0 + 60, y + 46, "rstart", "rec")

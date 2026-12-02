@@ -231,7 +231,8 @@ messages) works as SAMPLE on the EPS-16 PLUS, without a waveform display:
   REPLACE WS k), another pad cancels. CHOP (`placeChop`, `findChops`): energy rises of 5 ms frames
   (CHOP SENS 1-10 = 21..3 dB over the 15 ms before, 50 ms apart, the strongest CHOP LIMIT - 1 kept,
   back to a zero crossing), one key per piece from the root key, copies of the first with their
-  own start and end; REPLACE CHOP deletes the layer's copies and their originals first. IN FILTER
+  own start and end; REPLACE CHOP deletes the layer's copies and their originals first. INPUT RESAMPLE (`rec input 4`) records
+  eps~'s own main out (L+R mixed to mono, all tracks on it, with the effect; never monitored). IN FILTER
   (encoder 8, `rec filter 0/1`): the input filter, on by default (cutoff 0.45 of the sample rate, the
   most a filter can keep out); off, the recording is converted without one and aliases on purpose; `rec learn root|lo|hi`
   (root key / low key / high key in the editor) and the cells `w_keylo` / `w_keyhi` change the
