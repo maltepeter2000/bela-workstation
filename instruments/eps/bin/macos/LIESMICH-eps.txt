@@ -98,6 +98,7 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    46 SAVE: "SAVE TO?", zum Ordner navigieren, SAVE nochmal speichert dort (anderes Pad: nein).
    SEL halten + OPEN: "DELETE?", SEL bestätigt (anderes Pad: nein), 48 SEL, 51 MODE.
    Encoder: CC-Seite 1 = P1, Seite 2 = P2.
+   Das Launchkey-Display hält die Anzeige, bis sich etwas ändert (lkhold 0: nach 2 s weg).
    Pads leuchten voll, der gezeigte Bereich pulsiert (lkdim 1: gedimmt wie früher).
    EDIT: oben INST LAYER WAVE PITCH FILTER AMP LFO ENV1, unten ENV2 ENV3 L> FX FX-EDIT CMD
    SMPL MODE. Bereichspad: erste Seite, nochmal: nächste, nach der letzten HOME (Presetname,

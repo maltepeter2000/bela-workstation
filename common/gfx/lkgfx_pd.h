@@ -7,7 +7,8 @@
  * (a whole picture at once does not reach the Launchkey from Pd on macOS). [lkdisplay] passes
  * them to the MIDI out. "lkgfx 0" in the instrument (lkg_pd_on) switches the pictures off, the
  * text line comes back. lkg_pd_gap(p, ms): one message every ms instead (Bela: its MIDI out drops
- * bytes when they come faster than the Launchkey takes them). */
+ * bytes when they come faster than the Launchkey takes them). lkg_pd_hold(p, 1): the picture
+ * stays until the next one (the Launchkey drops it 2 s after its last "show"). */
 #ifndef LKGFX_PD_H_INCLUDED
 #define LKGFX_PD_H_INCLUDED
 #include "m_pd.h"
@@ -28,6 +29,8 @@ typedef struct {
     double last;                    /* logical time of the last picture sent */
     int on, kind;                   /* kind: the instrument's picture, 0 none */
     double gap;                     /* > 0: ms between two messages, else LKG_PD_PER_MS a ms */
+    int hold;                       /* keep the picture up: "show" again every second */
+    t_clock *kclk;
     char title[96];
     unsigned char q[LKG_PD_QMAX][LKG_MSG_MAX];
     int qlen[LKG_PD_QMAX], qn, qi;
@@ -54,6 +57,18 @@ static inline void lkg_pd_qtick(lkg_pd_t *p)
     else p->qn = p->qi = 0;
 }
 
+/* hold: the Launchkey drops a picture 2 s after its last "show"; again every second */
+static inline void lkg_pd_keep(lkg_pd_t *p)
+{
+    if (!p->hold || !p->on || !p->kind) return;
+    if (p->qn) { clock_delay(p->kclk, 200.0); return; }
+    static const unsigned char show[6] = {0xF0, 0x7D, 0x4C, 0x4B, 0x03, 0xF7};
+    lkg_pd_qsend(p, show, 6);
+    p->last = clock_getlogicaltime();
+    lkg_pd_qtick(p);
+    clock_delay(p->kclk, 1000.0);
+}
+
 static inline void lkg_pd_tick(lkg_pd_t *p)
 {
     if (p->qn) { clock_delay(p->clk, 10.0); return; }   /* the last picture is still going out */
@@ -65,6 +80,7 @@ static inline void lkg_pd_tick(lkg_pd_t *p)
     lkg_flush(&p->g, all, lkg_pd_qsend, p);
     p->last = clock_getlogicaltime();
     lkg_pd_qtick(p);
+    if (p->hold) clock_delay(p->kclk, 1000.0);
 }
 
 static inline void lkg_pd_init(lkg_pd_t *p, t_outlet *out, lkg_draw_fn draw, void *owner)
@@ -75,6 +91,7 @@ static inline void lkg_pd_init(lkg_pd_t *p, t_outlet *out, lkg_draw_fn draw, voi
     p->owner = owner;
     p->clk = clock_new(p, (t_method)lkg_pd_tick);
     p->qclk = clock_new(p, (t_method)lkg_pd_qtick);
+    p->kclk = clock_new(p, (t_method)lkg_pd_keep);
     p->on = 1;
     p->last = -1e9;
 }
@@ -83,11 +100,13 @@ static inline void lkg_pd_free(lkg_pd_t *p)
 {
     if (p->clk) clock_free(p->clk);
     if (p->qclk) clock_free(p->qclk);
-    p->clk = p->qclk = 0;
+    if (p->kclk) clock_free(p->kclk);
+    p->clk = p->qclk = p->kclk = 0;
 }
 
 static inline void lkg_pd_on(lkg_pd_t *p, int on) { p->on = on != 0; }
 static inline void lkg_pd_gap(lkg_pd_t *p, double ms) { p->gap = ms > 0 ? ms : 0; }
+static inline void lkg_pd_hold(lkg_pd_t *p, int on) { p->hold = on != 0; if (!p->hold) clock_unset(p->kclk); }
 
 /* A picture of the kind (> 0) with the title "label value" (a trailing ".0" dropped).
  * Returns 0 when the pictures are off or kind is 0: then the text line is the instrument's job. */

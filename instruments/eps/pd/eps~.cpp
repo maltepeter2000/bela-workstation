@@ -2925,6 +2925,9 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         x->lk->full = n == 0;
         lk_refresh(x, true);
         return;
+    } else if (is("lkhold")) {                       // 1 (default): the screen stays, 0: it goes after 2 s
+        lkg_pd_hold(x->gfx, n != 0);
+        return;
     } else if (is("lkgfxgap")) {                     // ms between the picture's messages (Bela)
         lkg_pd_gap(x->gfx, atom_getfloat(argv));
         return;
@@ -3876,6 +3879,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     }
     x->gfx = new lkg_pd_t();
     lkg_pd_init(x->gfx, x->info, gfx_draw, x);
+    lkg_pd_hold(x->gfx, 1);                          // the screen stays until the next one
     x->touchedOffset = 0;
     x->lk = new eps::Surface();
     x->lkOn = false;

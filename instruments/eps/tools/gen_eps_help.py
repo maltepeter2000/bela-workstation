@@ -257,6 +257,8 @@ MESSAGES = [
     "lkgfx 0/1: the Launchkey pictures off / on (default on).",
     "lkdim 0/1: pads all bright, the area shown pulsing (0,",
     "  default) or dimmed with the one shown bright (1).",
+    "lkhold 1/0: the Launchkey screen stays until the next one",
+    "  (default) / goes after 2 s.",
     "lkgfxgap ms: ms between the picture's SysEx pieces (0: two",
     "  a ms, the default. Bela: 3, its MIDI out drops faster).",
     "env copy / env paste: the selected envelope of the selected",
