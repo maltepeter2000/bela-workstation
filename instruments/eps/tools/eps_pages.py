@@ -14,6 +14,7 @@ A cell: (short name for the legend, <= 4; long name for the display, <= 10; targ
   k:<command>   turned: that wavesample command chosen on the COMMAND page (CMD twice runs it)
   a:<message>   turned: the message is sent (copy and paste the envelope)
   f:<k>         parameter k of the effect page shown (fxcell k)
+  q:<k>         EDIT PITCH TABLE: src (the key), note (the note it plays), frac (1/64 semitone)
   -             not there yet (shown as --)        None       empty
 usage: python3 tools/eps_pages.py   (writes pd/engine/eps_pages.h)
 """
@@ -113,6 +114,8 @@ PAGES = [
                             None, None, None, None, None, None]),
     ("E22", "FX CMD", 12, [("CMD", "FX COMMAND", "y:cmd"), None, None, None, None, None, None, None]),
     ("E0", "HOME", 13, [("WS", "WAVESAMPLE", "s:ws"), None, None, None, None, None, None, None]),
+    ("E23", "PITCH TBL", 14, [("KEY", "SOURCE KEY", "q:src"), ("NOTE", "PLAYBACK", "q:note"),
+                              ("FINE", "FINE CENTS", "q:frac"), None, None, None, None, None]),
 ]
 
 # The EDIT areas: 0-6 the top row of pads 36-42, 7 ENV (pads 43, 44, 45: ENV1, ENV2, ENV3);
@@ -122,9 +125,10 @@ PAGES = [
 # the effect page shown); 11 FX TYPE (pad 47: OFF ROM DISK INST; y:sel the ROM effect or the
 # folder, y:file the file); 12 FX CMD (y:cmd LOAD, COPY TO BANK, COPY TO INST, SAVE BANK
 # EFFECT, DELETE INST EFFECT; CMD twice runs it); 13 HOME: the patch name with L and WS
-# (s:ws the wavesample of the layer).
+# (s:ws the wavesample of the layer). 14 PTABLE: EDIT PITCH TABLE (CMD after PITCH): a key played
+# is the source key, the encoders set the note it plays.
 AREAS = ["INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "SAMPLE", "COMMAND",
-         "EFFECT", "FX TYPE", "FX CMD", "HOME"]
+         "EFFECT", "FX TYPE", "FX CMD", "HOME", "PTABLE"]
 
 # The pads (notes 36-51 on the pad channel): name for the legend (<= 5)
 # 51 (bottom right) is MODE in both layers: PLAY <-> EDIT, blue in PLAY, purple in EDIT
@@ -138,7 +142,7 @@ REC = {"rate", "thresh", "pre", "input", "dest", "monitor", "chopsens", "choplim
 CMD = {"cmd", "range", "depth", "zone", "sstart", "send", "rate", "opt"}
 
 # checks
-assert len(AREAS) == 14
+assert len(AREAS) == 15
 for pid, title, area, cells in PAGES:
     assert len(cells) == 8 and len(title) <= 10, pid
     assert area < 0 or area < len(AREAS)
@@ -151,7 +155,8 @@ for pid, title, area, cells in PAGES:
         assert tg == "-" or (k == "c" and n in T.CONTROLS) or (k == "e" and n in E.P) or \
             (k == "r" and n in REC) or (k == "x" and n in CMD) or (k in "ka" and n) or \
             (k == "f" and n.isdigit()) or (k == "y" and n in ("sel", "file", "cmd")) or \
-            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd")), c
+            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd")) or \
+            (k == "q" and n in ("src", "note", "frac")), c
 for a in range(len(AREAS)):
     assert any(p[2] == a for p in PAGES), AREAS[a]
 for _p in list(PADS_PLAY.values()) + list(PADS_EDIT.values()):
@@ -168,7 +173,7 @@ def write_header(path):
          "// (short name, long name, target kind, target); kind c control, e edit parameter,",
          "// r rec setting, x cmd argument, k a command to choose, a a message to send, f an",
          "// effect parameter, y the effect's type, file and command, s the wavesample, t the",
-         "// track (location), '-' not",
+         "// track (location), q the pitch table being edited, '-' not",
          "// there yet, 0 empty.",
          "#pragma once",
          "namespace eps {",
@@ -197,7 +202,8 @@ def write_header(path):
     L.append(f"constexpr int kAreaCount = {len(AREAS)};")
     L.append(f"constexpr int kAreaSample = {AREAS.index('SAMPLE')}, kAreaCommand = {AREAS.index('COMMAND')}, "
              f"kAreaEffect = {AREAS.index('EFFECT')}, kAreaFxType = {AREAS.index('FX TYPE')}, "
-             f"kAreaFxCmd = {AREAS.index('FX CMD')}, kAreaHome = {AREAS.index('HOME')};")
+             f"kAreaFxCmd = {AREAS.index('FX CMD')}, kAreaHome = {AREAS.index('HOME')}, "
+             f"kAreaPTable = {AREAS.index('PTABLE')};")
     for nm, tab in (("kPadsPlay", PADS_PLAY), ("kPadsEdit", PADS_EDIT)):
         L.append(f"static const char *const {nm}[16] = {{" +
                  ", ".join(f'"{tab.get(36 + i, "")}"' for i in range(16)) + "};")

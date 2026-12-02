@@ -33,7 +33,19 @@ your instruments into a folder `eps/` beside your patch.
 - **Loads in the background**: a file is read and the instrument built in a thread of its own;
   the scheduler swaps it in when it is ready, so the audio goes on.
 
-Not yet there: pitch tables (format unknown, no instrument with one yet).
+Pitch tables (`eps_ptable`; measured on OS 1.30): eight per instrument, offsets at header byte
+68, 224-byte blocks (length, table number x 16, two list words, name, 88 keys: bits 15:9 the
+MIDI note, 8:3 1/64 semitone). A layer plays STANDARD (0), NO PITCH (1, every key C4) or table
+1-8 (2-9); a table the instrument lacks plays STANDARD. The original OS loads tables built by
+eps~ and plays them exactly. Commands (`ptable ...`; Launchkey: CMD after PITCH): EDIT PITCH TABLE
+(the layer's or a new one; page E23: a key played is the source key, encoder 2 the note it plays,
+3 the fine tuning in 1/64 semitone), COPY PITCH TABLE (to the instrument of another track),
+DELETE PITCH TABLE, EXTRAPOLATE (keys LO..HI are the pattern, HI the period above LO), and eps~'s
+own: MAKE EQUAL (STEPS equal divisions of an INTERVAL, the ROOT KEY keeps its note), MAKE SCALE
+(DEGREES, each an interval over the root, the last the period), LOAD SCALA (.scl from the library
+folder SCALES, a .kbm of the same name beside it maps the keys), RESTORE TABLE (the tables before
+the last change; again: back). The intervals: the Huygens-Fokker list of interval names that
+Scala uses (52 of them, comma to 4/1, with 5/2, 3/1 and 4/1 added).
 
 **Effects** (ES5510 / ESP) run as on the EPS-16 PLUS, with the user's ROM and OS (not part of
 eps~): the two ROM dumps (`*.u27` lower = odd bytes, `*.u28` upper = even bytes, or one

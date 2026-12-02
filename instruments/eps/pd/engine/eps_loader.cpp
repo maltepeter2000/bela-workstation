@@ -4,6 +4,8 @@
 #endif
 #include "eps_loader.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -338,6 +340,24 @@ const char *Instrument::modelName() const {
     return "EPS";
 }
 
+void PitchTable::standard() {
+    for (int k = 0; k < 88; ++k) key[k] = uint16_t((21 + k) << 9);
+}
+
+void PitchTable::set(int k, double note) {
+    if (k < 0 || k >= 88) return;
+    long v = std::lround(note * 64.0);
+    v = std::max(0L, std::min(v, 127L * 64 + 63));
+    key[k] = uint16_t((v >> 6) << 9 | (v & 63) << 3);
+}
+
+double Instrument::pitchOfKey(const Layer &l, int k) const {
+    if (l.pitchTable == 1) return 60.0;                          // NO PITCH: the middle C
+    const int t = l.pitchTable - 2;
+    if (t >= 0 && t < 8 && pitchTables[t].used && k >= 21 && k <= 108) return pitchTables[t].note(k - 21);
+    return double(k);
+}
+
 bool parseInstrument(const uint8_t *data, size_t size, const std::string &fallbackName,
                      Instrument &out, std::string &err) {
     out = Instrument();
@@ -383,6 +403,16 @@ bool parseInstrument(const uint8_t *data, size_t size, const std::string &fallba
         if (!ws.pcm.empty() && (off % 2) == 0) ws.imageWord = (off + kWaveSampleHeader) / 2;
         out.waveSamples[i] = std::move(ws);
     }
+    // Pitch tables: name (12 characters, one per word) at +10, the 88 keys at +34.
+    for (int i = 0; i < 8; ++i) {
+        const uint32_t off = encoded24(data + 68 + 4 * i);
+        if (!off || off + 34 + 176 > size) continue;
+        PitchTable &t = out.pitchTables[i];
+        t.used = true;
+        for (int k = 0; k < 12; ++k) t.name += char(data[off + 10 + 2 * k] >= 32 && data[off + 10 + 2 * k] < 127 ? data[off + 10 + 2 * k] : ' ');
+        t.name = trimRight(t.name);
+        for (int k = 0; k < 88; ++k) t.key[k] = be16(data + off + 34 + 2 * k);
+    }
     // The whole instrument as the EPS holds it in sample memory: headers, layers
     // and PCM in file order, 16-bit words (measured on the original OS).
     out.image.resize(size / 2);
@@ -392,7 +422,7 @@ bool parseInstrument(const uint8_t *data, size_t size, const std::string &fallba
 
 bool encodeInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::string &err) {
     // another effect (its size differs): the file laid out anew, the rest copied from the old
-    if (inst.effectSet) return buildInstrument(inst, out, err);
+    if (inst.effectSet || inst.pitchTablesSet) return buildInstrument(inst, out, err);
     if (inst.image.size() * 2 < 644) { err = "no file data to write"; return false; }
     out.resize(inst.image.size() * 2);
     for (size_t i = 0; i < inst.image.size(); ++i) {
@@ -937,7 +967,7 @@ bool buildInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::str
         std::memcpy(out.data() + 4, addr, 4);
         out[650] = 0x10;
     }
-    std::memset(out.data() + 100, 0, 548);              // offset tables and effect
+    std::memset(out.data() + 68, 0, 580);               // offset tables (pitch tables, layers, WS) and effect
     std::string name = in.name;
     {
         Codec h(out.data(), out.size());
@@ -998,10 +1028,17 @@ bool buildInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::str
     }
     for (auto &kv : in.waveSamples)
         if (!writeWs(kv.first)) return false;
-    // Pitch tables: copied as they are.
-    for (int i = 0; i < 8 && haveOld; ++i) {
-        const uint32_t o = encoded24(old.data() + 612 + 4 * i);
-        if (o && oldBlock(o, len)) putEncoded24(out.data() + 612 + 4 * i, append(old.data() + o, len));
+    // Pitch tables: 224-byte blocks (length, table number x 16, two list words the OS sets
+    // when it loads, the name, the 88 keys; accepted by the original OS 1.30).
+    for (int i = 0; i < 8; ++i) {
+        const PitchTable &t = in.pitchTables[i];
+        if (!t.used) continue;
+        uint8_t b[224] = {};
+        putEpsLong(b, 224);
+        b[4] = uint8_t(i * 16);
+        for (int k = 0; k < 12; ++k) b[10 + 2 * k] = uint8_t(k < int(t.name.size()) ? t.name[size_t(k)] : ' ');
+        for (int k = 0; k < 88; ++k) { b[34 + 2 * k] = uint8_t(t.key[k] >> 8); b[35 + 2 * k] = uint8_t(t.key[k]); }
+        putEncoded24(out.data() + 68 + 4 * i, append(b, sizeof b));
     }
     out.resize((out.size() + kBlock - 1) / kBlock * kBlock, 0);
     putEpsLong(out.data(), uint32_t(out.size()));

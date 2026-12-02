@@ -15,7 +15,7 @@
 // Still approximations (marked CALIBRATE in the .cpp): soft/hard velocity
 // interpolation, the envelope modes 1 and 2, amp/pan modulation amounts,
 // crossfade curves, glide, the sources 12-15.
-// Missing: pitch tables (format unknown), effects (ES5510).
+// Pitch tables: STANDARD, NO PITCH and the instrument's tables (Instrument::pitchOfKey).
 
 #pragma once
 
@@ -107,6 +107,8 @@ public:
     // For the editor: the playing instrument, changed in place. Takes effect at the
     // next note; filter, amp, pan, LFO and wave modulation also for sounding notes.
     Instrument &editInstrument() { return inst_; }
+    // The key the instrument sees for a MIDI note (its transposition and eps~'s added).
+    int keyOf(int note) const { return note + inst_.transpose + off_.transpose; }
     int patch() const { return patch_; }
     void process(float *left, float *right, int frames);   // overwrites buffers
     // The four output channels of the chip apart (overwrites ch[0..7]): the wavesample's
@@ -143,6 +145,7 @@ private:
         bool active = false;
         int note = -1;
         int key = 60;              // note + transposition: the key the instrument sees
+        float pitchKey = 60.f;     // the note it plays: the key through the layer's pitch table
         int layer = -1;
         float vel = 0.f;           // 0..1
         // LFO and noise

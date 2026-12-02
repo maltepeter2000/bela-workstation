@@ -27,7 +27,7 @@ static const EditParam kEditParams[] = {
     {"l_inxx", "In **", 'm', 0, 1, "off|on", 3},
     {"l_keyup", "Key up", 'm', 0, 1, "off|on", 4},
     {"l_stlink", "Stereo link", 'l', 0, 1, "off|on", -1},
-    {"l_ptable", "Pitch table", 'l', 0, 1, "n", -1},
+    {"l_ptable", "Pitch table", 'l', 0, 9, "STAND|NO PITCH|TABLE 1|TABLE 2|TABLE 3|TABLE 4|TABLE 5|TABLE 6|TABLE 7|TABLE 8", -1},
     {"w_sst", "Smp start", 'p', 0, 127, "n", 0},
     {"w_sstf", "fine", 'f', 0, 127, "n", 0},
     {"w_send", "Smp end", 'p', 0, 127, "n", 1},

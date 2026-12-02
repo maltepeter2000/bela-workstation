@@ -73,6 +73,7 @@
 #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
 #include <algorithm>
+#include <map>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -102,6 +103,7 @@ extern "C" {
 #include "eps_record.h"
 #include "eps_wave.h"
 #include "eps_envtpl.h"
+#include "eps_ptable.h"
 #include "eps_surface.h"
 #include "eps_fx.h"
 #include "eps_bank.h"
@@ -653,6 +655,26 @@ struct LkScreen {
 // effect, one loader, one surface for all. The selected one lives in t_eps (sampler, entry,
 // value ...); the others here.
 constexpr int kParts = 8;
+// The pitch table commands: their settings and the tables before the last change (RESTORE).
+struct PTab {
+    int src = 60;                        // EDIT PITCH TABLE: the source key
+    int lo = 60, hi = 72;                // EXTRAPOLATE: the pattern (hi plays the period above lo)
+    int track = 1;                       // COPY: into the instrument of this track
+    int steps = 12;                      // MAKE EQUAL: steps of the interval
+    int interval = eps::intervalIndex(2, 1);
+    int root = 60;                       // MAKE EQUAL / SCALE / SCALA: the key that keeps its note
+    std::vector<int> deg;                // MAKE SCALE: the interval of each degree over the root
+    int degPick = 0;                     // the degree shown (0 = degree 1)
+    int file = 0;                        // LOAD SCALA: the file in the library folder SCALES
+    bool has = false;                    // RESTORE: the tables and the layers' values before
+    eps::PitchTable before[8];
+    std::vector<int> beforeLayers;
+    PTab() {
+        static const int kJust[12][2] = {{16, 15}, {9, 8}, {6, 5}, {5, 4}, {4, 3}, {45, 32}, {3, 2}, {8, 5}, {5, 3}, {9, 5}, {15, 8}, {2, 1}};
+        for (const auto& j : kJust) deg.push_back(eps::intervalIndex(j[0], j[1]));
+    }
+};
+
 struct Part {
     eps::Sampler* sampler = nullptr;     // (not the selected one's: that is t_eps::sampler)
     LibEntry entry;
@@ -748,6 +770,7 @@ struct t_eps {
     eps::Envelope* envUndo;              // the envelope before the last TEMPLATE (RESTORE ENV)
     int envUndoWs, envUndoEnv;           // whose it was
     int envTpl;                          // the template chosen (g_envTemplates)
+    struct PTab* ptab;                   // pitch table commands (CMD after PITCH, page E23)
     struct Fx {                          // the effect of the instrument (eps_fx)
         eps::FxMachine m;
         int generation = -1;             // of the ROM / OS files it has
@@ -2491,7 +2514,297 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
 // ---- the Launchkey surface -----------------------------------------------------------
 
 std::string part_name(t_eps* x, int k);
+struct PtRange { int lo, hi; };
+// ---- pitch tables (CMD after PITCH, page E23) ---------------------------------------------
+
+std::string pt_note_name(int n) {
+    static const char* const k[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    return std::string(k[((n % 12) + 12) % 12]) + std::to_string(n / 12 - 1);
+}
+
+// The Scala files: *.scl in the library folder SCALES (any case), sorted; a .kbm of the same
+// name beside one is its keyboard mapping.
+std::vector<std::string> g_scala;
+std::string g_scalaDir = "\x01";          // the library they were read from
+void pt_scan_scala() {
+    g_scalaDir = g_lib_dir;
+    g_scala.clear();
+#ifndef _WIN32
+    if (g_lib_dir.empty()) return;
+    std::string folder;
+    if (DIR* d = opendir(g_lib_dir.c_str())) {
+        while (dirent* e = readdir(d))
+            if (lower(e->d_name) == "scales") folder = e->d_name;
+        closedir(d);
+    }
+    if (folder.empty()) return;
+    if (DIR* d = opendir(join(g_lib_dir, folder).c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string n = lower(e->d_name);
+            if (n.size() > 4 && n.compare(n.size() - 4, 4, ".scl") == 0) g_scala.push_back(join(folder, e->d_name));
+        }
+        closedir(d);
+    }
+    std::sort(g_scala.begin(), g_scala.end(), [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+#endif
+}
+void pt_scala_check() { if (g_scalaDir != g_lib_dir) pt_scan_scala(); }
+std::string pt_scala_name(int k) {
+    if (k < 0 || k >= int(g_scala.size())) return "NO SCALA FILES";
+    std::string n = g_scala[size_t(k)];
+    const size_t sl = n.find_last_of('/');
+    if (sl != std::string::npos) n = n.substr(sl + 1);
+    return n.size() > 4 ? n.substr(0, n.size() - 4) : n;
+}
+
+// The table the selected layer plays (null: none) and the note of a key in it.
+const eps::PitchTable* pt_table(t_eps* x) {
+    if (!x->sampler) return nullptr;
+    const eps::Instrument& in = x->sampler->instrument();
+    const int t = eps::layerPitchTable(in, x->editor->layer);
+    return t >= 0 ? &in.pitchTables[t] : nullptr;
+}
+double pt_note_of(t_eps* x, int key) {
+    const eps::PitchTable* t = pt_table(x);
+    return t && key >= 21 && key <= 108 ? t->note(key - 21) : double(key);
+}
+
+// The commands of the CMD page after PITCH (in the order of lk_cmds(3)) and the arguments
+// each one shows on encoders 2-5 (the cells range, depth, zone, sstart).
+enum { kPtEdit, kPtCopy, kPtDelete, kPtExtra, kPtEqual, kPtScale, kPtScala, kPtRestore };
+const char* pt_arg(int cmd, const std::string& cell) {
+    static const char* const kArgs[8][4] = {
+        {"", "", "", ""}, {"pttrack", "", "", ""}, {"", "", "", ""}, {"ptlo", "pthi", "", ""},
+        {"ptsteps", "ptint", "ptroot", ""}, {"ptdegs", "ptdeg", "ptdegint", "ptroot"},
+        {"ptfile", "ptroot", "", ""}, {"", "", "", ""}};
+    static const char* const kCells[4] = {"range", "depth", "zone", "sstart"};
+    if (cmd < 0 || cmd > 7) return "";
+    for (int i = 0; i < 4; ++i)
+        if (cell == kCells[i]) return kArgs[cmd][i];
+    return "";
+}
+PtRange pt_range(const std::string& k) {
+    const int ints = int(eps::intervalList().size());
+    if (k == "pttrack") return {1, 8};
+    if (k == "ptsteps") return {1, 88};
+    if (k == "ptint" || k == "ptdegint") return {0, ints - 1};
+    if (k == "ptdegs") return {1, 24};
+    if (k == "ptfile") { pt_scala_check(); return {0, std::max(0, int(g_scala.size()) - 1)}; }
+    if (k == "src" || k == "note" || k == "ptlo" || k == "pthi" || k == "ptroot") return {21, 108};
+    if (k == "ptdeg") return {1, 24};
+    if (k == "frac") return {0, 63};
+    return {0, 0};
+}
+int pt_value(t_eps* x, const std::string& k) {
+    const PTab& P = *x->ptab;
+    if (k == "pttrack") return P.track;
+    if (k == "ptlo") return P.lo;
+    if (k == "pthi") return P.hi;
+    if (k == "ptsteps") return P.steps;
+    if (k == "ptint") return P.interval;
+    if (k == "ptroot") return P.root;
+    if (k == "ptdegs") return int(P.deg.size());
+    if (k == "ptdeg") return P.degPick + 1;
+    if (k == "ptdegint") return P.deg[size_t(std::clamp(P.degPick, 0, int(P.deg.size()) - 1))];
+    if (k == "ptfile") return P.file;
+    if (k == "src") return P.src;
+    const double n = pt_note_of(x, P.src);
+    if (k == "note") return int(std::floor(n + 1e-9));
+    if (k == "frac") return int(std::lround((n - std::floor(n + 1e-9)) * 64.0)) & 63;
+    return 0;
+}
+std::string pt_text(t_eps* x, const std::string& k, bool& names) {
+    const int v = pt_value(x, k);
+    names = false;
+    if (k == "pttrack") return "TRACK " + std::to_string(v);
+    if (k == "ptlo" || k == "pthi" || k == "ptroot" || k == "src" || k == "note") return pt_note_name(v);
+    if (k == "ptint" || k == "ptdegint") { names = true; return eps::intervalText(v); }
+    if (k == "ptdeg") {
+        const int iv = x->ptab->deg[size_t(std::clamp(v - 1, 0, int(x->ptab->deg.size()) - 1))];
+        const auto& L = eps::intervalList();
+        return std::to_string(v) + ": " + (iv >= 0 && iv < int(L.size()) ? std::to_string(L[size_t(iv)].num) + "/" + std::to_string(L[size_t(iv)].den) : "--");
+    }
+    if (k == "ptfile") { names = true; return pt_scala_name(v); }
+    if (k == "frac") return std::to_string(int(std::lround(v * 100.0 / 64.0))) + " CENTS";
+    return std::to_string(v);
+}
+
 #include "eps_lk.inc"
+
+// ptable ...: the pitch table commands for the selected layer (see the help).
+void pt_keep(t_eps* x) {                         // the tables before a change, for RESTORE
+    PTab& P = *x->ptab;
+    const eps::Instrument& in = x->sampler->instrument();
+    for (int i = 0; i < 8; ++i) P.before[i] = in.pitchTables[i];
+    P.beforeLayers.clear();
+    for (const eps::Layer& l : in.layers) P.beforeLayers.push_back(l.pitchTable);
+    P.has = true;
+}
+void pt_changed(t_eps* x) {
+    x->sampler->editInstrument().pitchTablesSet = true;
+    out_edump(x, "l");
+}
+void pt_show_key(t_eps* x) {
+    const PTab& P = *x->ptab;
+    const double n = pt_note_of(x, P.src);
+    const int c = int(std::lround((n - std::floor(n + 1e-9)) * 64.0)) & 63;
+    out_display(x, "KEY " + pt_note_name(P.src), "= " + pt_note_name(int(std::floor(n + 1e-9))) + " " +
+                std::to_string(int(std::lround(c * 100.0 / 64.0))) + " CENTS");
+}
+// The layer's table, made if there is none (false: NO MORE PITCH TABLES, shown).
+eps::PitchTable* pt_need(t_eps* x) {
+    eps::Instrument& in = x->sampler->editInstrument();
+    int t = -1;
+    std::string err;
+    if (!eps::createPitchTable(in, x->editor->layer, t, err)) { out_display(x, "PITCH TABLE", err); return nullptr; }
+    return &in.pitchTables[t];
+}
+void ptable_command(t_eps* x, int argc, t_atom* argv) {
+    if (argc < 1 || argv[0].a_type != A_SYMBOL || !x->sampler) return;
+    PTab& P = *x->ptab;
+    const std::string w = atom_getsymbol(argv)->s_name;
+    auto num = [&](int i, int def) { return argc > i ? static_cast<int>(atom_getfloat(argv + i)) : def; };
+    const int ints = int(eps::intervalList().size());
+    std::string err;
+    wave_settle(x);
+    eps::Instrument& in = x->sampler->editInstrument();
+    if (w == "src") { P.src = std::clamp(num(1, P.src), 21, 108); pt_show_key(x); return; }
+    if (w == "track") { P.track = std::clamp(num(1, 1), 1, kParts); return; }
+    if (w == "lo") { P.lo = std::clamp(num(1, P.lo), 21, 108); return; }
+    if (w == "hi") { P.hi = std::clamp(num(1, P.hi), 21, 108); return; }
+    if (w == "steps") { P.steps = std::clamp(num(1, 12), 1, 88); return; }
+    if (w == "interval") { P.interval = std::clamp(num(1, P.interval), 0, ints - 1); out_display(x, "INTERVAL", eps::intervalText(P.interval)); return; }
+    if (w == "root") { P.root = std::clamp(num(1, 60), 21, 108); return; }
+    if (w == "degrees") {                        // the degrees of the scale (new ones: the octave)
+        const int n = std::clamp(num(1, 12), 1, 24);
+        P.deg.resize(size_t(n), eps::intervalIndex(2, 1));
+        P.degPick = std::min(P.degPick, n - 1);
+        return;
+    }
+    if (w == "degree") {                         // degree k (1..n) [interval]: show it, or set it
+        P.degPick = std::clamp(num(1, 1), 1, int(P.deg.size())) - 1;
+        if (argc > 2) P.deg[size_t(P.degPick)] = std::clamp(num(2, 0), 0, ints - 1);
+        out_display(x, "DEGREE " + std::to_string(P.degPick + 1), eps::intervalText(P.deg[size_t(P.degPick)]));
+        return;
+    }
+    if (w == "file") {
+        pt_scala_check();
+        P.file = std::clamp(num(1, 0), 0, std::max(0, int(g_scala.size()) - 1));
+        out_display(x, "SCALA", pt_scala_name(P.file));
+        return;
+    }
+    if (w == "files") {                          // the Scala files: ptfiles k name ...
+        pt_scan_scala();
+        for (size_t i = 0; i < g_scala.size(); ++i) {
+            t_atom a[2];
+            SETFLOAT(&a[0], float(i));
+            SETSYMBOL(&a[1], gensym(pt_scala_name(int(i)).c_str()));
+            outlet_anything(x->info, gensym("ptfile"), 2, a);
+        }
+        return;
+    }
+    if (w == "edit") {                           // EDIT PITCH TABLE: the layer's, or a new one
+        const bool had = eps::layerPitchTable(in, x->editor->layer) >= 0;
+        if (!had) pt_keep(x);
+        if (!pt_need(x)) return;
+        if (!had) pt_changed(x);
+        if (x->lk) lk_do(x, x->lk->setPage(eps::kAreas[eps::kAreaPTable].first));
+        pt_show_key(x);
+        return;
+    }
+    if (w == "note" || w == "frac" || w == "key") {   // the source key plays: note, 1/64 semitone
+        eps::PitchTable* t = pt_table(x) ? pt_need(x) : nullptr;
+        if (!t) { out_display(x, "PITCH TABLE", "NO EDIT PITCH TABLE"); return; }
+        if (w == "key") P.src = std::clamp(num(1, P.src), 21, 108);
+        const double n = t->note(P.src - 21);
+        int note = int(std::floor(n + 1e-9)), frac = int(std::lround((n - note) * 64.0)) & 63;
+        if (w == "note") note = std::clamp(num(1, note), 21, 108);
+        if (w == "frac") frac = std::clamp(num(1, frac), 0, 63);
+        if (w == "key") { note = std::clamp(num(2, note), 0, 127); frac = std::clamp(num(3, 0) * 64 / 100, 0, 63); }
+        t->set(P.src - 21, note + frac / 64.0);
+        pt_changed(x);
+        pt_show_key(x);
+        return;
+    }
+    if (w == "delete") {
+        pt_keep(x);
+        if (!eps::deletePitchTable(in, x->editor->layer, err)) { P.has = false; out_display(x, "PITCH TABLE", err); return; }
+        pt_changed(x);
+        out_display(x, "PITCH TABLE", "DELETED");
+        return;
+    }
+    if (w == "copy") {                           // into the instrument of another track
+        const int k = std::clamp(num(1, P.track), 1, kParts) - 1;
+        eps::Sampler* to = k == x->sel ? x->sampler : x->parts[k].sampler;
+        if (!to) { out_display(x, "COPY PITCH TABLE", "NO INSTRUMENT ON TRACK " + std::to_string(k + 1)); return; }
+        int t = -1;
+        eps::Instrument& dst = to->editInstrument();
+        if (!eps::copyPitchTable(in, x->editor->layer, dst, t, err)) { out_display(x, "COPY PITCH TABLE", err); return; }
+        out_display(x, "PITCH TABLE " + std::to_string(t + 1), "CREATED ON TRACK " + std::to_string(k + 1));
+        return;
+    }
+    if (w == "restore") {                        // the tables before the last change (again: back)
+        if (!P.has) { out_display(x, "PITCH TABLE", "NOTHING TO RESTORE"); return; }
+        for (int i = 0; i < 8; ++i) std::swap(P.before[i], in.pitchTables[i]);
+        for (size_t l = 0; l < in.layers.size() && l < P.beforeLayers.size(); ++l)
+            std::swap(P.beforeLayers[l], in.layers[l].pitchTable);
+        pt_changed(x);
+        out_display(x, "PITCH TABLE", "RESTORED");
+        return;
+    }
+    // the commands that make the whole table: the layer's (made if it has none)
+    if (w != "extrapolate" && w != "equal" && w != "scale" && w != "scala") {
+        pd_error(x, "eps~: ptable: unknown %s", w.c_str());
+        return;
+    }
+    if (w == "extrapolate" && argc > 2) { P.lo = std::clamp(num(1, P.lo), 21, 108); P.hi = std::clamp(num(2, P.hi), 21, 108); }
+    if (w == "equal" && argc > 1) {
+        P.steps = std::clamp(num(1, P.steps), 1, 88);
+        if (argc > 2) P.interval = std::clamp(num(2, P.interval), 0, ints - 1);
+        if (argc > 3) P.root = std::clamp(num(3, P.root), 21, 108);
+    }
+    if ((w == "scale") && argc > 1) P.root = std::clamp(num(1, P.root), 21, 108);
+    if (w == "scala" && argc > 1) { P.file = num(1, P.file); if (argc > 2) P.root = std::clamp(num(2, P.root), 21, 108); }
+    std::string scl, kbm, label;
+    if (w == "scala") {
+        pt_scala_check();
+        if (P.file < 0 || P.file >= int(g_scala.size())) { out_display(x, "LOAD SCALA", "NO SCALA FILES"); return; }
+        const std::string path = join(g_lib_dir, g_scala[size_t(P.file)]);
+        const std::vector<uint8_t> a = read_whole(path), b = read_whole(path.substr(0, path.size() - 4) + ".kbm");
+        scl.assign(a.begin(), a.end());
+        kbm.assign(b.begin(), b.end());
+        std::vector<double> dg;
+        std::string desc;
+        if (!eps::parseScala(scl, dg, desc, err)) { out_display(x, "LOAD SCALA", err); return; }
+    }
+    pt_keep(x);
+    eps::PitchTable* t = pt_need(x);
+    if (!t) { P.has = false; return; }
+    eps::PitchTable keep = *t;
+    bool ok = true;
+    if (w == "extrapolate") {
+        ok = eps::extrapolatePitchTable(*t, P.lo, P.hi, err);
+        label = "EXTRAPOLATED";
+    } else if (w == "equal") {
+        const auto& L = eps::intervalList();
+        eps::equalPitchTable(*t, P.steps, L[size_t(std::clamp(P.interval, 0, ints - 1))].cents(), P.root);
+        label = std::to_string(P.steps) + " OF " + std::to_string(L[size_t(P.interval)].num) + "/" + std::to_string(L[size_t(P.interval)].den);
+        t->name = eps::ensoniqName(std::to_string(P.steps) + " EQ " + std::to_string(L[size_t(P.interval)].num) + "/" + std::to_string(L[size_t(P.interval)].den));
+    } else if (w == "scale") {
+        std::vector<double> dg;
+        for (int i : P.deg) dg.push_back(eps::intervalList()[size_t(std::clamp(i, 0, ints - 1))].cents());
+        eps::scalePitchTable(*t, dg, P.root);
+        label = std::to_string(P.deg.size()) + " DEGREES";
+        t->name = "SCALE " + std::to_string(P.deg.size());
+    } else {
+        ok = eps::scalaPitchTable(*t, scl, kbm, P.root, err);
+        label = pt_scala_name(P.file) + (kbm.empty() ? "" : " +KBM");
+        t->name = eps::ensoniqName(pt_scala_name(P.file));
+    }
+    if (!ok) { *t = keep; P.has = false; out_display(x, "PITCH TABLE", err); return; }
+    pt_changed(x);
+    out_display(x, "PITCH TABLE", label);
+}
 
 // ---- SysEx with a real EPS ---------------------------------------------------------
 
@@ -3012,6 +3325,9 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         return;
     } else if (is("cmd")) {
         wave_command(x, argc, argv);
+        return;
+    } else if (is("ptable")) {
+        ptable_command(x, argc, argv);
         return;
     } else if (is("sxcancel")) {
         if (x->sysex) x->sysex->cancel();
@@ -3545,6 +3861,11 @@ void eps_note(t_eps* x, t_float note, t_float velocity) {
     }
     if (velocity > 0 && rec_key(x, n)) return;
     if (!x->sampler) return;
+    if (velocity > 0 && x->lkOn && x->lk->area() == eps::kAreaPTable) {   // EDIT PITCH TABLE: the source key
+        x->ptab->src = std::clamp(x->sampler->keyOf(n), 21, 108);
+        pt_show_key(x);
+        lk_refresh(x, false);
+    }
     if (velocity > 0) x->sampler->noteOn(n, std::clamp(static_cast<int>(velocity), 1, 127));
     else x->sampler->noteOff(n);
     if (velocity > 0) follow_note(x, n);
@@ -3935,6 +4256,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->envUndo = nullptr;
     x->envUndoWs = x->envUndoEnv = -1;
     x->envTpl = 0;
+    x->ptab = new PTab();
     x->libhome = new std::string();
     x->libarg = new std::string();
 
@@ -3967,6 +4289,7 @@ void eps_free(t_eps* x) {
     delete x->scr;
     delete x->envbuf;
     delete x->envUndo;
+    delete x->ptab;
     delete x->libhome;
     delete x->libarg;
     delete x->sysex;

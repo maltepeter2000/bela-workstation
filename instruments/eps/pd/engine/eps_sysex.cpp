@@ -380,7 +380,7 @@ bool SysexLink::fetchInstrument(int inst, double now) {
         };
         // Pitch tables: asked through a layer that uses them (layer value 2-9 = table 1-8).
         std::vector<uint32_t> ptOff;
-        for (int i = 0; i < 8; ++i) ptOff.push_back(enc24(img_.data() + 612 + 4 * i));
+        for (int i = 0; i < 8; ++i) ptOff.push_back(enc24(img_.data() + 68 + 4 * i));
         auto queuePt = [this, inst, ptOff, grow]() {
             const std::vector<uint32_t> &lOff = layerOff_;
             std::vector<bool> done(8, false);

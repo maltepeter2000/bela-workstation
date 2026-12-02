@@ -14,7 +14,8 @@
 //         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO
 //         ENV1-3, after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the
 //         command, CMD twice runs it. ENV: TEMPLATE (encoder 2 the template), RESTORE, COPY,
-//         PASTE. FILTER, PITCH: none, CMD dark.
+//         PASTE. PITCH: the pitch table commands (EDIT: page E23, a key played is the source
+//         key). FILTER: none, CMD dark.
 //   EDIT  pads: 36-42 the areas INST LAYER WAVE PITCH FILTER AMP LFO, 43 ENV1
 //               44 ENV2 45 ENV3 46 L> 47 FX 48 FX EDIT 49 CMD 50 SMPL 51 MODE
 //         An area pad: its first page, again: the next, after the last: HOME (the patch name
@@ -88,7 +89,7 @@ public:
     int area() const { return kPages[page].area; }
 
 private:
-    int lastPlay_ = 0, lastEdit_ = kPageCount - 1;   // EDIT starts at HOME
+    int lastPlay_ = 0, lastEdit_ = kAreas[kAreaHome].first;   // EDIT starts at HOME
     double initArm_ = -1e9, saveArm_ = -1e9, cmdArm_ = -1e9;
 public:
     bool saveTo = false;     // PLAY: SAVE pressed, SAVE TO? (navigate, SAVE again: save there)

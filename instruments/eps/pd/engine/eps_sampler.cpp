@@ -381,8 +381,11 @@ void Sampler::startVoice(const WaveSample &ws, int note, int velocity, bool held
         default: st = a29(lStart); en = a29(lEnd); acc = a29(sStart); ctrl |= otis::kLpe; break;
     }
 
-    // Pitch: sample rate relative to the chip rate, plus key offset.
-    const double semis = double(key - ws.rootNote + s_.pitchOffset) + double(ws.fineTune) / 128.0;
+    // Pitch: sample rate relative to the chip rate, plus key offset; the key through the
+    // layer's pitch table (STANDARD: itself, NO PITCH: C4, a table: its note, 1/64 semitone).
+    const double pk = layer >= 0 && layer < int(inst_.layers.size()) ? inst_.pitchOfKey(inst_.layers[size_t(layer)], key) : double(key);
+    sl.pitchKey = float(pk);
+    const double semis = pk - double(ws.rootNote) + double(s_.pitchOffset) + double(ws.fineTune) / 128.0;
     sl.baseRatio = double(owner->sampleRate) / s_.sampleRate * std::pow(2.0, semis / 12.0);
 
     // Filter: static cutoff + key tracking; envelopes and modulation in updateControl.
@@ -544,9 +547,9 @@ float Sampler::source(const Slot &sl, int src) const {
         case kSrcVel1:   return sl.vel;
         case kSrcVel2:   return velCurve(sl.vel, kVel3);
         case kSrcKbd:    return clampf(float(sl.key) / 127.f, 0.f, 1.f);
-        // PITCH: the key through the (standard) pitch table plus the bend, in keys
-        // (measured: like KBD, bend adds).
-        case kSrcPitch:  return clampf((float(sl.key) + bend_ * bendRange_) / 127.f, -1.f, 1.f);
+        // PITCH: the key through the layer's pitch table plus the bend, in keys
+        // (measured with STANDARD: like KBD, bend adds).
+        case kSrcPitch:  return clampf((sl.pitchKey + bend_ * bendRange_) / 127.f, -1.f, 1.f);
         case kSrcPress:  return pressureOf(sl);
         case kSrcWhlPr:  return clampf(0.5f * (mod_[kSrcWheel] + pressureOf(sl)), 0.f, 1.f);
         case kSrcOff:    return 0.f;

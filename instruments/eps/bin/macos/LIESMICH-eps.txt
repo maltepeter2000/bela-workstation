@@ -118,7 +118,14 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    (Encoder 2: die 14 Hüllkurven des EPS aus dem ROM in der Library, dann eigene: PLUCK FILTER,
    DOUBLE HIT, SWELL DIP, DELAY SWELL, REVERSE, STEP GATE, WOBBLE, TW CYCLE und zufällige RND SOFT /
    FAST / REPEAT / DRIFT, jedes Ausführen würfelt neu), RESTORE ENV (zurück, nochmal: wieder vor),
-   COPY ENV, PASTE ENV. FILTER, PITCH: keine, CMD dunkel. Befehl
+   COPY ENV, PASTE ENV. CMD nach PITCH: Pitch Tables wie am EPS: EDIT PITCH TABLE (Seite
+   E23: gespielte Taste = Quelltaste, Encoder 2 die Note, die sie spielt, Encoder 3 fein in
+   1/64 Halbton), COPY PITCH TABLE (Encoder 2: in das Instrument eines Tracks), DELETE,
+   EXTRAPOLATE (Encoder 2/3 SOURCE LO/HI); dazu MAKE EQUAL (Encoder 2 STEPS, 3 INTERVAL aus der
+   Scala-Intervallliste, 4 ROOT KEY), MAKE SCALE (2 DEGREES, 3 DEGREE, 4 sein Intervall, 5 ROOT
+   KEY), LOAD SCALA (Encoder 2 die .scl-Datei aus dem Library-Ordner SCALES, eine .kbm mit
+   gleichem Namen daneben legt die Tasten fest; 3 ROOT KEY), RESTORE TABLE. Layer-Parameter
+   Pitch table: STAND, NO PITCH, TABLE 1-8. FILTER: keine Befehle, CMD dunkel. Befehl
    mit Encoder 1, CMD 2x: ausführen; danach Encoder 1 alt/neu, CMD (grün) behält.
    Display: kleine Zeile (Seite, Layer, WS), zwei große Zeilen, gewählte Option unterstrichen.
 10. Laden läuft im Hintergrund: der Klang wechselt, sobald das Instrument eingelesen ist.

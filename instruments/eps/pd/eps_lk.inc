@@ -51,6 +51,8 @@ bool lk_balance(const t_eps* x) {
 // of mix / merge / splice, and for MAKE TRANSWAVE range = mode, depth = waves, zone = wave length.
 std::string lk_xkey(const t_eps* x, std::string n) {
     if (x->lk->cmdArea == 7) return n == "range" ? "envtpl" : n;   // ENV: encoder 2 the template
+    if (x->lk->cmdArea == 3)                                         // PITCH: by command
+        return n == "cmd" || n.rfind("pt", 0) == 0 ? n : std::string(pt_arg(x->lk->cmdPick, n));
     if (n == "opt") n = lk_opt_key(x);
     if (n == "rate" && lk_balance(x)) n = "balance";
     if (static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::Transwave) {
@@ -64,6 +66,16 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
     if (c.kind != 'x') return c.longName;
     const std::string k = lk_xkey(x, c.target);
     if (k == "envtpl") return "TEMPLATE";
+    if (k == "pttrack") return "TO TRACK";
+    if (k == "ptlo") return "SOURCE LO";
+    if (k == "pthi") return "SOURCE HI";
+    if (k == "ptsteps") return "STEPS";
+    if (k == "ptint") return "INTERVAL";
+    if (k == "ptroot") return "ROOT KEY";
+    if (k == "ptdegs") return "DEGREES";
+    if (k == "ptdeg") return "DEGREE";
+    if (k == "ptdegint") return "DEG INTERV";
+    if (k == "ptfile") return "SCALA FILE";
     if (k == "twmode") return "TW MODE";
     if (k == "frames") return "TW WAVES";
     if (k == "cycle") return "WAVE LEN";
@@ -74,6 +86,7 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
 LkRange lk_cmd_range(const t_eps* x, std::string n) {
     n = lk_xkey(x, n);
     if (n == "envtpl") return {0, std::max(0, int(g_envTemplates.size()) - 1)};
+    if (n.rfind("pt", 0) == 0) { const PtRange r = pt_range(n); return {r.lo, r.hi}; }
     if (n == "twmode") return {0, 2};
     if (n == "frames") return {8, 64};
     if (n == "cycle") return {0, 2};
@@ -108,6 +121,7 @@ int lk_cmd_value(const t_eps* x, std::string n) {
     const eps::WaveArgs& A = x->wave->args;
     n = lk_xkey(x, n);
     if (n == "envtpl") return x->envTpl;
+    if (n.rfind("pt", 0) == 0) return pt_value(const_cast<t_eps*>(x), n);
     if (n == "twmode") return A.twMode;
     if (n == "frames") return A.twFrames;
     if (n == "cycle") return A.twCycle;
@@ -164,6 +178,9 @@ std::string lk_fx_short(const std::string& name) {
 bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
     if (c.kind == 'f') return lk_fx_param(x, c) >= 0;
     if (c.kind == 'e') return x->sampler && eps::Editor::find(c.target) >= 0;
+    if (c.kind == 'q') return x->sampler != nullptr;
+    if (c.kind == 'x' && x->lk->cmdArea == 3)        // PITCH: the command and its arguments
+        return !std::strcmp(c.target, "cmd") || *pt_arg(x->lk->cmdPick, c.target);
     if (c.kind == 'x' && x->lk->cmdArea == 7)        // ENV: only the command and the template
         return !std::strcmp(c.target, "cmd") || (!std::strcmp(c.target, "range") && !g_envTemplates.empty());
     if (c.kind == 'x' && !std::strcmp(c.target, "opt")) return *lk_opt_key(x) != 0;
@@ -200,6 +217,11 @@ const std::vector<LkCmd>& lk_cmds(int area) {
         w(W::Invert), w(W::AddData), w(W::Scale)};
     static const std::vector<LkCmd> kAmp = {w(W::Normalize), w(W::Smooth), w(W::Mix), w(W::Merge),
         w(W::Splice), w(W::FadeIn), w(W::FadeOut)};
+    // in the order of kPtEdit ... kPtRestore (eps~.cpp)
+    static const std::vector<LkCmd> kPitch = {{"EDIT PITCH TABLE", -1, "ptable edit"}, {"COPY PITCH TABLE", -1, "ptable copy"},
+                                              {"DELETE PITCH TABLE", -1, "ptable delete"}, {"EXTRAPOLATE TABLE", -1, "ptable extrapolate"},
+                                              {"MAKE EQUAL", -1, "ptable equal"}, {"MAKE SCALE", -1, "ptable scale"},
+                                              {"LOAD SCALA", -1, "ptable scala"}, {"RESTORE TABLE", -1, "ptable restore"}};
     static const std::vector<LkCmd> kEnv = {{"TEMPLATE", -1, "env template"}, {"RESTORE ENV", -1, "env restore"},
                                             {"COPY ENV", -1, "env copy"}, {"PASTE ENV", -1, "env paste"}};
     static const std::vector<LkCmd> kNone;
@@ -207,6 +229,7 @@ const std::vector<LkCmd>& lk_cmds(int area) {
         case 0: return kInst;
         case 1: return kLayer;
         case 2: return kWave;
+        case 3: return kPitch;
         case 5: return kAmp;
         case 6: return kLfo;
         case 7: return kEnv;
@@ -259,6 +282,7 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
             fx_folder_span(pick, first, num);
             return lk_n127(pick - first, num);
         }
+        case 'q': { const PtRange r = pt_range(c.target); return lk_to127({r.lo, r.hi}, pt_value(x, c.target)); }
         default: return 0;
     }
 }
@@ -322,6 +346,7 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
         case 'x': {
             const std::string n = lk_xkey(x, c.target);
             const int v = lk_cmd_value(x, n);
+            if (n.rfind("pt", 0) == 0) return pt_text(x, n, names);
             if (n == "envtpl") {
                 names = true;
                 return v >= 0 && v < int(g_envTemplates.size()) ? g_envTemplates[size_t(v)].name : "--";
@@ -355,6 +380,7 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             if (n == "zone" || n == "sstart" || n == "send") return std::to_string(v) + "%";
             return std::to_string(v);
         }
+        case 'q': return pt_text(x, c.target, names);
         default: return "";
     }
 }
@@ -391,7 +417,20 @@ void lk_cell_set(t_eps* x, const eps::PageCell& c, int v) {
                 std::snprintf(b, sizeof b, "cmd %d", l[size_t(x->lk->cmdPick)].wave);
             }
             else if (n == "envtpl") std::snprintf(b, sizeof b, "env pick %d", lk_from127(lk_cmd_range(x, n), v));
+            else if (n.rfind("pt", 0) == 0) {          // ptable <setting> v (a degree: its interval)
+                static const std::map<std::string, std::string> kMsg = {
+                    {"pttrack", "track"}, {"ptlo", "lo"}, {"pthi", "hi"}, {"ptsteps", "steps"}, {"ptint", "interval"},
+                    {"ptroot", "root"}, {"ptdegs", "degrees"}, {"ptdeg", "degree"}, {"ptfile", "file"}};
+                const int val = lk_from127(lk_cmd_range(x, n), v);
+                if (n == "ptdegint") std::snprintf(b, sizeof b, "ptable degree %d %d", x->ptab->degPick + 1, val);
+                else std::snprintf(b, sizeof b, "ptable %s %d", kMsg.at(n).c_str(), val);
+            }
             else std::snprintf(b, sizeof b, "cmd %s %d", n.c_str(), lk_from127(lk_cmd_range(x, n), v));
+            break;
+        }
+        case 'q': {
+            const PtRange r = pt_range(c.target);
+            std::snprintf(b, sizeof b, "ptable %s %d", c.target, lk_from127({r.lo, r.hi}, v));
             break;
         }
         default: return;
@@ -420,7 +459,7 @@ std::string lk_context(t_eps* x) {
         std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
     } else if (x->sampler) {
         const int pos = x->editor->wsPosition(x->sampler->instrument());
-        if (p.area == eps::kAreaCommand && x->lk->cmdArea < 7)
+        if (p.area == eps::kAreaCommand && x->lk->cmdArea <= 7)
             std::snprintf(b, sizeof b, "CMD/%s L%d WS%d", kAreaCmdNames[x->lk->cmdArea], x->editor->layer + 1, pos);
         else if (p.area == 0 && x->lk->page == eps::kAreas[0].first + 1)
             std::snprintf(b, sizeof b, "%s TRACK %d", p.id, x->sel + 1);
@@ -481,6 +520,12 @@ void lk_show_page(t_eps* x) {
         std::string a, b;
         lk_split(x->sampler ? x->sampler->instrument().name : std::string("NO INSTRUMENT"), a, b);
         lk_screen(x, 10, lk_context(x), a, b);
+        return;
+    }
+    if (ar == eps::kAreaPTable) {                   // EDIT PITCH TABLE: KEY C4 = C4 0 CENTS
+        bool nm;
+        lk_screen(x, 10, "E23 PLAY A KEY", "KEY " + pt_note_name(x->ptab->src),
+                  "= " + pt_text(x, "note", nm) + " " + std::to_string(int(std::lround(pt_value(x, "frac") * 100.0 / 64.0))) + "C");
         return;
     }
     if (ar == eps::kAreaFxCmd) {                    // the effect command chosen

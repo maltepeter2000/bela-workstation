@@ -243,7 +243,7 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
 }
 
 bool Surface::hasCommands(int area) {
-    return area == 0 || area == 1 || area == 2 || area == 5 || area == 6 || area == 7;   // INST LAYER WAVE AMP LFO ENV
+    return area == 0 || area == 1 || area == 2 || area == 3 || area == 5 || area == 6 || area == 7;   // all but FILTER
 }
 
 bool Surface::armed(double now) const {
@@ -280,6 +280,7 @@ void Surface::colours(const Status &st, double now, int out[16]) const {
     if (a == kAreaCommand && cmdArea < 7) out[cmdArea] = kAreaColour[cmdArea] + kFlash;   // its commands
     for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? on : kDim);
     if (a == kAreaCommand && cmdArea == 7) out[7 + st.env] = kAreaColour[7] + kFlash;   // ENV's commands
+    if (a == kAreaPTable) out[3] = kAreaColour[3] + kFlash;                                // EDIT PITCH TABLE
     out[10] = kDim + kYellow;                        // L>
     if (st.fxSystem) {
         out[11] = a == kAreaFxType ? kGreen + on : kDim + kGreen;

@@ -272,6 +272,20 @@ MESSAGES = [
     "  FAST REPEAT DRIFT). env template [k]: it replaces the",
     "  selected envelope (RND: new values each time). env",
     "  restore: the envelope before it (again: back).",
+    "ptable edit: the selected layer's pitch table (a new one if it",
+    "  has none). ptable src k / note n / frac f (0-63, 1/64",
+    "  semitone): key k plays note n + f/64. ptable key k n cents.",
+    "ptable copy [track], ptable delete, ptable restore (the",
+    "  tables before the last change, again: back).",
+    "ptable extrapolate [lo hi]: keys lo..hi repeat over the",
+    "  keyboard, hi a period above lo.",
+    "ptable equal [steps interval root]: equal steps of an",
+    "  interval (list index; ptable interval k shows it).",
+    "ptable degrees n, ptable degree k [interval], ptable scale",
+    "  [root]: a scale of n degrees over the root, the last the",
+    "  period. ptable files: the .scl files in the library",
+    "  folder SCALES (ptfile k name). ptable scala [k root]:",
+    "  that file (with its .kbm, if there is one).",
     "lk 0/1: the Launchkey surface off / on (eps.i~: on).",
     "lk edit [0/1], lk mode: EDIT / PLAY. lk page <P1 .. E22, E0>.",
     "fxtype show / step: the FX pad (OFF ROM DISK INST).",
@@ -473,7 +487,8 @@ ABOUT = [
     "modulation types and range, the pitch, "
     "filter and key amounts, the mod sources 0-11. Still approximations: the soft/hard "
     "velocity levels, amp and pan modulation amounts, crossfade curves, glide (every mode is "
-    "mono with glide). Not there: pitch tables. The controls of "
+    "mono with glide). Pitch tables: STANDARD, NO PITCH and eight tables per instrument, "
+    "as the original OS stores and plays them (measured). The controls of "
     "eps~ are offsets over the instrument, 0 plays it as stored.",
     "Effects: the instrument's effect runs as on the EPS-16 PLUS, with the ROM and OS of your "
     "EPS: put the two ROM dumps (U27 lower, U28 upper, 64 KB each, names ending .u27 / .u28, "

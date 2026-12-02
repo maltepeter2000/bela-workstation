@@ -154,6 +154,18 @@ struct Layer {
     }
 };
 
+// A pitch table (External Command Specification 7.4; measured on the original OS 1.30): the
+// pitch every key A0..C8 plays, bits 15:9 the MIDI note, bits 8:3 1/64 semitone. A layer plays
+// it with its pitch table value 2..9 (table 1..8); 0 STANDARD, 1 NO PITCH (every key C4).
+struct PitchTable {
+    bool used = false;
+    std::string name;
+    uint16_t key[88] = {};
+    void standard();                       // every key its own note
+    double note(int k) const { return double(key[k] >> 9) + double((key[k] >> 3) & 63) / 64.0; }
+    void set(int k, double note);           // rounded to 1/64 semitone, A0..C8+
+};
+
 struct Instrument {
     std::string name;
     int instrumentId = 0;      // see kIdEps*
@@ -173,6 +185,12 @@ struct Instrument {
     // values changed in size; empty = no effect. Not set: the file's effect as it is.
     std::vector<uint8_t> effect;
     bool effectSet = false;
+    // The instrument's pitch tables (header offsets at byte 68, 8 of them; 224-byte blocks).
+    // pitchTablesSet: changed, so saving lays the file out anew with them.
+    PitchTable pitchTables[8];
+    bool pitchTablesSet = false;
+    // The note a key plays in a layer (key = MIDI note): through its pitch table.
+    double pitchOfKey(const Layer &l, int key) const;
 
     // Resolve copy references: returns the wavesample that owns the PCM.
     const WaveSample *pcmOwner(const WaveSample &ws) const;

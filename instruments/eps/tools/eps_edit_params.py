@@ -56,7 +56,9 @@ PARAMS = [
     ("l_inxx", "In **", "m", "3", 0, 1, ONOFF, "the layer plays in patch **"),
     ("l_keyup", "Key up", "m", "4", 0, 1, ONOFF, "the layer sounds on key up"),
     ("l_stlink", "Stereo link", "l", "L.stereoLink", 0, 1, ONOFF, "stereo link"),
-    ("l_ptable", "Pitch table", "l", "L.pitchTable", 0, 1, "n", "pitch table (not played by eps~)"),
+    ("l_ptable", "Pitch table", "l", "L.pitchTable", 0, 9, "STAND|NO PITCH|TABLE 1|TABLE 2|TABLE 3|TABLE 4|TABLE 5|TABLE 6|TABLE 7|TABLE 8",
+     "pitch table: STANDARD, NO PITCH (every key plays C4) or one of the instrument's tables (measured: a "
+     "table the instrument does not have plays STANDARD)"),
     # wavesample: points
     ("w_sst", "Smp start", "p", "0", 0, 127, "n", "sample start, coarse"),
     ("w_sstf", "fine", "f", "0", 0, 127, "n", "sample start, fine"),

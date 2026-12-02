@@ -3,7 +3,7 @@
 // (short name, long name, target kind, target); kind c control, e edit parameter,
 // r rec setting, x cmd argument, k a command to choose, a a message to send, f an
 // effect parameter, y the effect's type, file and command, s the wavesample, t the
-// track (location), '-' not
+// track (location), q the pitch table being edited, '-' not
 // there yet, 0 empty.
 #pragma once
 namespace eps {
@@ -36,8 +36,9 @@ static const Page kPages[] = {
     {"E21", "FX TYPE", 11, {{"SEL", "FX SELECT", 'y', "sel"}, {"FILE", "FX FILE", 'y', "file"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E22", "FX CMD", 12, {{"CMD", "FX COMMAND", 'y', "cmd"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E0", "HOME", 13, {{"WS", "WAVESAMPLE", 's', "ws"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
+    {"E23", "PITCH TBL", 14, {{"KEY", "SOURCE KEY", 'q', "src"}, {"NOTE", "PLAYBACK", 'q', "note"}, {"FINE", "FINE CENTS", 'q', "frac"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
 };
-constexpr int kPageCount = 26;
+constexpr int kPageCount = 27;
 struct Area { const char *name; int first, count; };
 static const Area kAreas[] = {
     {"INST", 2, 2},
@@ -54,9 +55,10 @@ static const Area kAreas[] = {
     {"FX TYPE", 23, 1},
     {"FX CMD", 24, 1},
     {"HOME", 25, 1},
+    {"PTABLE", 26, 1},
 };
-constexpr int kAreaCount = 14;
-constexpr int kAreaSample = 8, kAreaCommand = 9, kAreaEffect = 10, kAreaFxType = 11, kAreaFxCmd = 12, kAreaHome = 13;
+constexpr int kAreaCount = 15;
+constexpr int kAreaSample = 8, kAreaCommand = 9, kAreaEffect = 10, kAreaFxType = 11, kAreaFxCmd = 12, kAreaHome = 13, kAreaPTable = 14;
 static const char *const kPadsPlay[16] = {">", "TRK>", "INIT", "PAT>", "", "SMPL", "OPEN", "", "<", "<TRK", "SAVE", "PAT<", "SEL", "", "EXIT", "MODE"};
 static const char *const kPadsEdit[16] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV1", "ENV2", "ENV3", "L>", "FX", "FX ED", "CMD", "SMPL", "MODE"};
 } // namespace eps
