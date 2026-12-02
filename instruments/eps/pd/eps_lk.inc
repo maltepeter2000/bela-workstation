@@ -50,6 +50,7 @@ bool lk_balance(const t_eps* x) {
 // The argument a COMMAND cell sets for the command chosen: opt by command, rate as the balance
 // of mix / merge / splice, and for MAKE TRANSWAVE range = mode, depth = waves, zone = wave length.
 std::string lk_xkey(const t_eps* x, std::string n) {
+    if (x->lk->cmdArea == 7) return n == "range" ? "envtpl" : n;   // ENV: encoder 2 the template
     if (n == "opt") n = lk_opt_key(x);
     if (n == "rate" && lk_balance(x)) n = "balance";
     if (static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::Transwave) {
@@ -62,6 +63,7 @@ std::string lk_xkey(const t_eps* x, std::string n) {
 const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
     if (c.kind != 'x') return c.longName;
     const std::string k = lk_xkey(x, c.target);
+    if (k == "envtpl") return "TEMPLATE";
     if (k == "twmode") return "TW MODE";
     if (k == "frames") return "TW WAVES";
     if (k == "cycle") return "WAVE LEN";
@@ -71,6 +73,7 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
 
 LkRange lk_cmd_range(const t_eps* x, std::string n) {
     n = lk_xkey(x, n);
+    if (n == "envtpl") return {0, std::max(0, int(g_envTemplates.size()) - 1)};
     if (n == "twmode") return {0, 2};
     if (n == "frames") return {8, 64};
     if (n == "cycle") return {0, 2};
@@ -97,12 +100,14 @@ int lk_rec_value(const t_eps* x, const std::string& n) {
     if (n == "dest") return R.dest;
     if (n == "chopsens") return R.chopSens;
     if (n == "choplimit") return R.chopLimit;
+    if (n == "filter") return R.filter ? 1 : 0;
     return R.monitor ? 1 : 0;
 }
 
 int lk_cmd_value(const t_eps* x, std::string n) {
     const eps::WaveArgs& A = x->wave->args;
     n = lk_xkey(x, n);
+    if (n == "envtpl") return x->envTpl;
     if (n == "twmode") return A.twMode;
     if (n == "frames") return A.twFrames;
     if (n == "cycle") return A.twCycle;
@@ -159,6 +164,8 @@ std::string lk_fx_short(const std::string& name) {
 bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
     if (c.kind == 'f') return lk_fx_param(x, c) >= 0;
     if (c.kind == 'e') return x->sampler && eps::Editor::find(c.target) >= 0;
+    if (c.kind == 'x' && x->lk->cmdArea == 7)        // ENV: only the command and the template
+        return !std::strcmp(c.target, "cmd") || (!std::strcmp(c.target, "range") && !g_envTemplates.empty());
     if (c.kind == 'x' && !std::strcmp(c.target, "opt")) return *lk_opt_key(x) != 0;
     if (c.kind == 's') return x->sampler && !x->editor->layerWaveSamples(x->sampler->instrument()).empty();
     if (c.kind == 't') return true;
@@ -193,6 +200,8 @@ const std::vector<LkCmd>& lk_cmds(int area) {
         w(W::Invert), w(W::AddData), w(W::Scale)};
     static const std::vector<LkCmd> kAmp = {w(W::Normalize), w(W::Smooth), w(W::Mix), w(W::Merge),
         w(W::Splice), w(W::FadeIn), w(W::FadeOut)};
+    static const std::vector<LkCmd> kEnv = {{"TEMPLATE", -1, "env template"}, {"RESTORE ENV", -1, "env restore"},
+                                            {"COPY ENV", -1, "env copy"}, {"PASTE ENV", -1, "env paste"}};
     static const std::vector<LkCmd> kNone;
     switch (area) {
         case 0: return kInst;
@@ -200,6 +209,7 @@ const std::vector<LkCmd>& lk_cmds(int area) {
         case 2: return kWave;
         case 5: return kAmp;
         case 6: return kLfo;
+        case 7: return kEnv;
         default: return kNone;
     }
 }
@@ -207,7 +217,7 @@ const LkCmd* lk_cmd_now(const t_eps* x) {
     const auto& l = lk_cmds(x->lk->cmdArea);
     return l.empty() ? nullptr : &l[size_t(std::clamp(x->lk->cmdPick, 0, int(l.size()) - 1))];
 }
-const char* const kAreaCmdNames[7] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO"};
+const char* const kAreaCmdNames[8] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV"};
 
 int lk_n127(int k, int n) { return n <= 1 ? 0 : std::clamp(k * 127 / (n - 1), 0, 127); }
 int lk_k127(int v, int n) { return n <= 0 ? 0 : std::clamp(v * n / 128, 0, n - 1); }
@@ -305,13 +315,17 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             if (n == "rate") return rate_text(rec_rate_hz(*x->rec));
             if (n == "input") return kIn[v];
             if (n == "dest") return kDestNames[v];
-            if (n == "monitor") return v ? "ON" : "OFF";
+            if (n == "monitor" || n == "filter") return v ? "ON" : "OFF";
             if (n == "pre") return std::to_string(v) + "MS";
             return v ? std::to_string(v) : "OFF";
         }
         case 'x': {
             const std::string n = lk_xkey(x, c.target);
             const int v = lk_cmd_value(x, n);
+            if (n == "envtpl") {
+                names = true;
+                return v >= 0 && v < int(g_envTemplates.size()) ? g_envTemplates[size_t(v)].name : "--";
+            }
             if (n == "twmode") { names = true; return v == 2 ? "MORPH" : v ? "SPECTRAL" : "RAW"; }
             if (n == "cycle") return std::to_string(128 << v);
             if (n == "frames") return std::to_string(v);
@@ -376,6 +390,7 @@ void lk_cell_set(t_eps* x, const eps::PageCell& c, int v) {
                 if (l[size_t(x->lk->cmdPick)].wave < 0) return;
                 std::snprintf(b, sizeof b, "cmd %d", l[size_t(x->lk->cmdPick)].wave);
             }
+            else if (n == "envtpl") std::snprintf(b, sizeof b, "env pick %d", lk_from127(lk_cmd_range(x, n), v));
             else std::snprintf(b, sizeof b, "cmd %s %d", n.c_str(), lk_from127(lk_cmd_range(x, n), v));
             break;
         }

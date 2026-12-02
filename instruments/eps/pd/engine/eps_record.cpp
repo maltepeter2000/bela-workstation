@@ -37,10 +37,22 @@ void setPoints(WaveSample &w, uint32_t n, bool keepLoop) {
 
 } // namespace
 
-std::vector<int16_t> resampleRecording(const std::vector<float> &in, double from, double to) {
+std::vector<int16_t> resampleRecording(const std::vector<float> &in, double from, double to, bool filter) {
     std::vector<int16_t> out;
     if (in.empty() || from <= 0 || to <= 0) return out;
     const double ratio = from / to;                         // input samples per output sample
+    if (!filter) {
+        const size_t n = size_t(std::floor(double(in.size() - 1) / ratio)) + 1;
+        out.resize(n);
+        for (size_t j = 0; j < n; ++j) {
+            const double c = double(j) * ratio;
+            const size_t k = size_t(c);
+            const double f = c - double(k);
+            const double v = k + 1 < in.size() ? in[k] * (1.0 - f) + in[k + 1] * f : in[k];
+            out[j] = int16_t(std::lround(std::clamp(v, -1.0, 32767.0 / 32768.0) * 32768.0));
+        }
+        return out;
+    }
     const double fc = 0.45 * std::min(1.0, to / from);      // cutoff, cycles per input sample
     const int half = int(std::ceil(16.0 / (2.0 * fc)));     // 16 zero crossings each side
     const size_t n = size_t(std::floor(double(in.size()) / ratio));

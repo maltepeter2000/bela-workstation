@@ -101,6 +101,7 @@ extern "C" {
 #include "eps_sysex.h"
 #include "eps_record.h"
 #include "eps_wave.h"
+#include "eps_envtpl.h"
 #include "eps_surface.h"
 #include "eps_fx.h"
 #include "eps_bank.h"
@@ -248,6 +249,8 @@ struct FxSource {
     uint32_t offset = 0, size = 0;       // R
 };
 std::vector<FxSource> g_fxRomList, g_fxFileList;
+// the envelope templates: the ROM's (if the ROM is in the library), then eps~'s own
+std::vector<eps::EnvTemplate> g_envTemplates = eps::ownEnvTemplates();
 std::vector<std::string> g_bankFiles;  // bank EFEs (type 23) in the library (paths in it)
 std::vector<std::string> g_dirs;       // the folders in the library ("WAVEBOY/SONIQDEM")
 
@@ -326,6 +329,8 @@ void fx_read_system(const std::string& dir) {
         f.size = e.size;
         g_fxRomList.push_back(f);
     }
+    g_envTemplates = eps::romEnvTemplates(g_fxRom);
+    for (const eps::EnvTemplate& t : eps::ownEnvTemplates()) g_envTemplates.push_back(t);
     ++g_fxGeneration;
 }
 
@@ -619,6 +624,7 @@ struct Recorder {
     bool chopNewLayer = false;    // CHOP into a new layer (rec chopnewlayer 1, for the next recording)
     int input = 1;                // eps.i~: Pd's audio input 0 none, 1 in 1, 2 in 2, 3 both
     bool monitor = false;         // hear the input (on / off, independent of level and recording)
+    bool filter = true;           // the input filter (anti-aliasing at the sample rate); off: aliasing
     std::vector<float> mon;       // the input of one block (it may share its buffer with an output)
     int learn = 0;                // the next key sets 1 root, 2 low key, 3 high key
     bool asking = false;          // after a recording: PLAY LOW KEY, then PLAY HIGH KEY
@@ -739,6 +745,9 @@ struct t_eps {
     std::string* libhome;                // eps.i~: <patch folder>/eps (libhome)
     std::string* libarg;                 // eps.i~: argument 3 (libarg)
     eps::Envelope* envbuf;               // env copy / paste (null = nothing copied)
+    eps::Envelope* envUndo;              // the envelope before the last TEMPLATE (RESTORE ENV)
+    int envUndoWs, envUndoEnv;           // whose it was
+    int envTpl;                          // the template chosen (g_envTemplates)
     struct Fx {                          // the effect of the instrument (eps_fx)
         eps::FxMachine m;
         int generation = -1;             // of the ROM / OS files it has
@@ -2023,6 +2032,9 @@ void out_recset(t_eps* x) {
     SETSYMBOL(&a[0], gensym("monitor"));
     SETFLOAT(&a[1], R.monitor ? 1 : 0);
     outlet_anything(x->info, gensym("recset"), 2, a);
+    SETSYMBOL(&a[0], gensym("filter"));
+    SETFLOAT(&a[1], R.filter ? 1 : 0);
+    outlet_anything(x->info, gensym("recset"), 2, a);
     static const char* const kInputs[4] = {"inlet", "in_1", "in_2", "in_1+2"};
     SETSYMBOL(&a[0], gensym("input"));
     SETFLOAT(&a[1], R.input);
@@ -2173,10 +2185,10 @@ void rec_place(t_eps* x, int root) {
     const int layer = x->editor->layer, ws = x->editor->ws, idx = eps::kRecordRateIndex[R.rate];
     const double from = R.recSr, to = rec_rate_hz(R);
     const int sens = R.chopSens, limit = R.chopLimit;
-    const bool chopNewLayer = R.chopNewLayer;
+    const bool chopNewLayer = R.chopNewLayer, filter = R.filter;
     R.chopNewLayer = false;
-    R.job = [base, rec, res, dest, layer, ws, idx, from, to, root, sens, limit, chopNewLayer](eps::Instrument& out, std::string& err) {
-        const std::vector<int16_t> pcm = eps::resampleRecording(*rec, from, to);
+    R.job = [base, rec, res, dest, layer, ws, idx, from, to, root, sens, limit, chopNewLayer, filter](eps::Instrument& out, std::string& err) {
+        const std::vector<int16_t> pcm = eps::resampleRecording(*rec, from, to, filter);
         int layerOut = layer, n = 0, count = 0;
         if (dest == eps::RecordDest::NewChop || dest == eps::RecordDest::ReplaceChop) {
             const int into = chopNewLayer ? -1 : layer;
@@ -2256,6 +2268,8 @@ void rec_command(t_eps* x, int argc, t_atom* argv) {
         R.input = std::clamp(n, 0, 3);
     } else if (w == "monitor") {
         R.monitor = n != 0;
+    } else if (w == "filter") {
+        R.filter = n != 0;
     } else if (w == "level") {
         rec_level_mode(x, argc < 2 || n != 0);
         return;
@@ -2958,8 +2972,36 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             e = *x->envbuf;
             out_edump(x, "e");
             out_display(x, nm, "PASTED");
+        } else if (w == "pick") {                      // env pick k: the template TEMPLATE uses
+            if (g_envTemplates.empty()) return;
+            x->envTpl = std::clamp(argc > 1 ? static_cast<int>(atom_getfloat(argv + 1)) : 0, 0,
+                                   int(g_envTemplates.size()) - 1);
+            out_display(x, nm + " TEMPLATE", g_envTemplates[size_t(x->envTpl)].name);
+        } else if (w == "template") {                  // env template [k]: into the envelope (RND: new values)
+            if (g_envTemplates.empty()) return;
+            if (argc > 1) x->envTpl = std::clamp(static_cast<int>(atom_getfloat(argv + 1)), 0, int(g_envTemplates.size()) - 1);
+            const eps::EnvTemplate& t = g_envTemplates[size_t(x->envTpl)];
+            wave_settle(x);
+            if (!x->envUndo) x->envUndo = new eps::Envelope();
+            *x->envUndo = e;
+            x->envUndoWs = x->editor->ws;
+            x->envUndoEnv = x->editor->env;
+            static uint32_t draws = 0;
+            const uint32_t seed = static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count()) + ++draws;
+            e = eps::envFromTemplate(t, seed);
+            out_edump(x, "e");
+            out_display(x, nm, t.name);
+        } else if (w == "restore") {                   // back to the envelope before TEMPLATE
+            if (!x->envUndo || x->envUndoWs != x->editor->ws || x->envUndoEnv != x->editor->env) {
+                out_display(x, nm, "NOTHING TO RESTORE");
+                return;
+            }
+            wave_settle(x);
+            std::swap(e, *x->envUndo);
+            out_edump(x, "e");
+            out_display(x, nm, "RESTORED");
         } else {
-            pd_error(x, "eps~: env: copy or paste");
+            pd_error(x, "eps~: env: copy, paste, pick, template or restore");
         }
         return;
     } else if (is("padchannel")) {
@@ -3890,6 +3932,9 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->scr = new LkScreen();
     x->legendUntil = 0;
     x->envbuf = nullptr;
+    x->envUndo = nullptr;
+    x->envUndoWs = x->envUndoEnv = -1;
+    x->envTpl = 0;
     x->libhome = new std::string();
     x->libarg = new std::string();
 
@@ -3921,6 +3966,7 @@ void eps_free(t_eps* x) {
     delete x->lk;
     delete x->scr;
     delete x->envbuf;
+    delete x->envUndo;
     delete x->libhome;
     delete x->libarg;
     delete x->sysex;

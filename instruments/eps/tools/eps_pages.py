@@ -103,7 +103,7 @@ PAGES = [
     ("E18", "SAMPLE", 8, [("RATE", "RATE", "r:rate"), ("THRS", "THRESHOLD", "r:thresh"),
                           ("PRE", "PRE TRIG", "r:pre"), ("IN", "INPUT", "r:input"),
                           ("SENS", "CHOP SENS", "r:chopsens"), ("LIM", "CHOP LIMIT", "r:choplimit"),
-                          ("MON", "MONITOR", "r:monitor"), None]),
+                          ("MON", "MONITOR", "r:monitor"), ("FILT", "IN FILTER", "r:filter")]),
     ("E19", "COMMAND", 9, [("CMD", "COMMAND", "x:cmd"), ("RNG", "RANGE", "x:range"),
                            ("DPTH", "DEPTH", "x:depth"), ("ZONE", "FADE ZONE", "x:zone"),
                            ("SCL1", "SCALE STRT", "x:sstart"), ("SCL2", "SCALE END", "x:send"),
@@ -134,7 +134,7 @@ PADS_EDIT = {36 + k: AREAS[k] for k in range(7)}
 PADS_EDIT.update({43: "ENV1", 44: "ENV2", 45: "ENV3", 46: "L>", 47: "FX", 48: "FX ED",
                   49: "CMD", 50: "SMPL", 51: "MODE"})
 
-REC = {"rate", "thresh", "pre", "input", "dest", "monitor", "chopsens", "choplimit"}
+REC = {"rate", "thresh", "pre", "input", "dest", "monitor", "chopsens", "choplimit", "filter"}
 CMD = {"cmd", "range", "depth", "zone", "sstart", "send", "rate", "opt"}
 
 # checks

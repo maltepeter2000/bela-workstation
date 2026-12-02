@@ -79,7 +79,8 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    CHOP: die Aufnahme wird an den Transienten geschnitten (Encoder 5 CHOP SENS 1-10, Encoder 6
    CHOP LIMIT 2-32 Stücke), ab dem Root Key liegt auf jedem Halbton das nächste Stück, alle aus
    demselben Sample mit eigenem Start und Ende, ohne Loop. REPLACE CHOP löscht vorher die
-   Kopien im Layer und ihr Original. Speichern wie unter 6.
+   Kopien im Layer und ihr Original. Encoder 8 IN FILTER: das Eingangsfilter an (Standard,
+   gegen Aliasing) oder aus (Aliasing gewollt, klingt bei niedriger Rate rauer). Speichern wie unter 6.
 8. Befehle (COMMAND-Leiste): die Wave-, LFO- und Amp-Befehle des EPS für das gewählte WS
    (truncate, crossfade-Varianten, convert_rate, normalize, fades, volume_smooth, scale /
    reverse / invert / clear, new / copy / delete WS, new / copy / delete layer, copy_params:
@@ -113,7 +114,11 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    MORPH die Loops von bis zu fünf WS im Layer ineinander gerechnet; 3 TW WAVES 8-64; 4 WAVE LEN 128/256/
    512; bei MORPH fragt CMD SELECT WS 1-5: Encoder 1 wählt ein WS des Instruments, CMD fügt es
    hinzu, beim fünften oder mit CMD 2x wird gerechnet), Loop auf der ersten Welle, Wave Mod TRANSWAV vom WHEEL (der Wechsel kommt immer am
-   Ende der laufenden Welle, ohne Klick), danach KEEP = OLD NEW. FILTER, PITCH, ENV: keine, CMD dunkel. Befehl
+   Ende der laufenden Welle, ohne Klick), danach KEEP = OLD NEW. CMD nach ENV1-3: TEMPLATE
+   (Encoder 2: die 14 Hüllkurven des EPS aus dem ROM in der Library, dann eigene: PLUCK FILTER,
+   DOUBLE HIT, SWELL DIP, DELAY SWELL, REVERSE, STEP GATE, WOBBLE, TW CYCLE und zufällige RND SOFT /
+   FAST / REPEAT / DRIFT, jedes Ausführen würfelt neu), RESTORE ENV (zurück, nochmal: wieder vor),
+   COPY ENV, PASTE ENV. FILTER, PITCH: keine, CMD dunkel. Befehl
    mit Encoder 1, CMD 2x: ausführen; danach Encoder 1 alt/neu, CMD (grün) behält.
    Display: kleine Zeile (Seite, Layer, WS), zwei große Zeilen, gewählte Option unterstrichen.
 10. Laden läuft im Hintergrund: der Klang wechselt, sobald das Instrument eingelesen ist.

@@ -75,7 +75,15 @@ swaps them, so loading, editing, sampling and saving work on the selected one un
 Launchkey PLAY: 37 TRK> / 45 <TRK step the track. EDIT INST again: E1T TRACK (track, MIDI
 channel, volume, pan, output, effect on). CMD: the commands of the area pad pressed last
 (INST: SAVE INST, DELETE INST, SAVE BANK, DEL INST FX; LAYER, WAVE, AMP, LFO as the EPS's COMMAND
-pages; after FX / FX EDIT: FX CMD), the pad flashes; FILTER, PITCH, ENV have none.
+pages; ENV1-3: TEMPLATE, RESTORE ENV, COPY ENV, PASTE ENV; after FX / FX EDIT: FX CMD), the pad
+flashes; FILTER and PITCH have none.
+Envelope templates (`eps_envtpl`, `env pick k`, `env template [k]`, `env restore`; Launchkey: CMD after
+ENV1-3, encoder 2 the template, CMD twice): the 14 of the EPS (FULL ON ... REVERB) are read from the
+ROM in the library at start (nothing of them is in this repository; without the ROM they are not
+there), then eps~'s own: PLUCK FILTER, DOUBLE HIT, SWELL DIP, DELAY SWELL, REVERSE, STEP GATE, WOBBLE,
+TW CYCLE, and RND SOFT / FAST / REPEAT / DRIFT, new random values each time the command runs. The
+template replaces the whole envelope of the selected wavesample; RESTORE ENV swaps it with the one
+before (again: back), only as a command, nothing changes while playing.
 MAKE TRANSWAVE (`cmd transwave`, CMD/WAVE; `makeTranswave` in eps_wave): frames (8-64) waves of
 128/256/512 samples, RAW (a cycle at the autocorrelation period), SPECTRAL (4 periods, Hann, the
 harmonics' magnitudes with the first frame's phases) or MORPH (the loops of up to five
@@ -211,7 +219,9 @@ messages) works as SAMPLE on the EPS-16 PLUS, without a waveform display:
   REPLACE WS k), another pad cancels. CHOP (`placeChop`, `findChops`): energy rises of 5 ms frames
   (CHOP SENS 1-10 = 21..3 dB over the 15 ms before, 50 ms apart, the strongest CHOP LIMIT - 1 kept,
   back to a zero crossing), one key per piece from the root key, copies of the first with their
-  own start and end; REPLACE CHOP deletes the layer's copies and their originals first; `rec learn root|lo|hi`
+  own start and end; REPLACE CHOP deletes the layer's copies and their originals first. IN FILTER
+  (encoder 8, `rec filter 0/1`): the input filter, on by default (cutoff 0.45 of the sample rate, the
+  most a filter can keep out); off, the recording is converted without one and aliases on purpose; `rec learn root|lo|hi`
   (root key / low key / high key in the editor) and the cells `w_keylo` / `w_keyhi` change the
   key range in the layer's key map.
 

@@ -22,8 +22,10 @@ namespace eps {
 enum class RecordDest { NewWaveSample = 0, Replace = 1, NewLayer = 2, NewInstrument = 3, NewChop = 4, ReplaceChop = 5 };
 
 // The recording at an EPS sample rate: band-limited (windowed sinc, cutoff 0.45 of the
-// lower rate, as the EPS's input filter follows the sample rate) and 16 bit.
-std::vector<int16_t> resampleRecording(const std::vector<float> &in, double fromHz, double toHz);
+// lower rate, as the EPS's input filter follows the sample rate) and 16 bit. filter false:
+// no band limit (the input filter off), linear interpolation: what lies above half the new
+// rate folds back (aliasing, on purpose).
+std::vector<int16_t> resampleRecording(const std::vector<float> &in, double fromHz, double toHz, bool filter = true);
 
 // Put a recording (at the rate of rateIndex, see kRecordRateIndex) into the instrument.
 // layer: position in Instrument::layers, ws: the wavesample to replace. Returns the

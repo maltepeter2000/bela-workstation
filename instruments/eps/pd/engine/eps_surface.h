@@ -11,9 +11,10 @@
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
 //         encoders: CC page 1 = P1 PERFORM, CC page 2 = P2 PLAY (the controller layer's numbers)
 //   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on),
-//         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO,
-//         after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the command,
-//         CMD twice runs it. FILTER, PITCH, ENV1-3: none, CMD dark.
+//         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO
+//         ENV1-3, after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the
+//         command, CMD twice runs it. ENV: TEMPLATE (encoder 2 the template), RESTORE, COPY,
+//         PASTE. FILTER, PITCH: none, CMD dark.
 //   EDIT  pads: 36-42 the areas INST LAYER WAVE PITCH FILTER AMP LFO, 43 ENV1
 //               44 ENV2 45 ENV3 46 L> 47 FX 48 FX EDIT 49 CMD 50 SMPL 51 MODE
 //         An area pad: its first page, again: the next, after the last: HOME (the patch name

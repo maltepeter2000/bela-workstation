@@ -70,6 +70,19 @@ int main(int argc, char **argv) {
         long peak = 0;
         for (size_t i = 100; i + 100 < hi.size(); ++i) peak = std::max(peak, std::labs(hi[i]));
         CHECK(peak < 100);
+        // the input filter off: it folds back (17 kHz at 11.16 kHz -> 2 x 11.16 - 17 = 5.3 kHz)
+        const int lo = sampleRateOfIndex(56);
+        const auto al = resampleRecording(sine(17000, 48000, 0.5), 48000, lo, false);
+        long apeak = 0;
+        for (size_t i = 100; i + 100 < al.size(); ++i) apeak = std::max(apeak, std::labs(al[i]));
+        CHECK(apeak > 8000);
+        auto mag = [&](double hz) {                    // the strength of one frequency
+            double re = 0, im = 0;
+            for (size_t i = 0; i < al.size(); ++i) { re += al[i] * std::cos(2 * M_PI * hz * double(i) / lo); im += al[i] * std::sin(2 * M_PI * hz * double(i) / lo); }
+            return std::sqrt(re * re + im * im) / double(al.size());
+        };
+        CHECK(mag(2.0 * lo - 17000.0) > 20.0 * mag(3000.0));
+        CHECK(std::labs(long(al.size()) - lo / 2) <= 1);
     }
     // new instrument, then multisampling as on the EPS
     Instrument in;
