@@ -189,7 +189,9 @@ double sampleAt(const int16_t *d, long n, double x) {          // linear
 }
 
 // MORPH: the loops (one wave each) of the layer's wavesamples in key order (the first five), their harmonics
-// interpolated over the waves of the transwave (magnitudes, the first one's phases).
+// interpolated over the waves of the transwave: the magnitudes linearly, the phases along the way from one
+// wave's to the next (each harmonic as a vector, rescaled to the interpolated magnitude), so every source
+// wave comes out with its own shape and the waves between keep a natural peak (no buzz from mixed phases).
 bool morphCycles(const Instrument &in, int layer, const std::vector<int> &chosen, int C, int frames,
                  std::vector<double> &out, std::string &err) {
     std::vector<int> wss = chosen;
@@ -200,8 +202,8 @@ bool morphCycles(const Instrument &in, int layer, const std::vector<int> &chosen
     }
     if (wss.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
     if (wss.size() > 5) wss.resize(5);                     // up to five waves (the lowest keys)
-    std::vector<std::vector<double>> mags;
-    std::vector<double> ph0(size_t(C / 2), 0.0);
+    struct Spec { std::vector<double> re, im, mag; };
+    std::vector<Spec> specs;
     for (int ws : wss) {
         auto it = in.waveSamples.find(ws);
         if (it == in.waveSamples.end()) continue;
@@ -212,30 +214,39 @@ bool morphCycles(const Instrument &in, int layer, const std::vector<int> &chosen
         if (le - ls < 4) { ls = long(w.sampleStart); le = long(w.sampleEnd); }   // no loop: the whole
         le = std::min<long>(le, long(own->pcm.size()));
         if (le - ls < 4) continue;
-        std::vector<double> re(static_cast<size_t>(C)), im(static_cast<size_t>(C), 0.0);
+        Spec sp;
+        sp.re.assign(size_t(C), 0.0);
+        sp.im.assign(size_t(C), 0.0);
         for (int i = 0; i < C; ++i)
-            re[size_t(i)] = sampleAt(own->pcm.data() + ls, le - ls, double(le - ls) * double(i) / double(C));
-        fft(re, im, false);
-        std::vector<double> m(size_t(C / 2), 0.0);
-        for (int h = 1; h < C / 2; ++h) {
-            m[size_t(h)] = std::sqrt(re[size_t(h)] * re[size_t(h)] + im[size_t(h)] * im[size_t(h)]);
-            if (mags.empty()) ph0[size_t(h)] = std::atan2(im[size_t(h)], re[size_t(h)]);
-        }
-        mags.push_back(std::move(m));
+            sp.re[size_t(i)] = sampleAt(own->pcm.data() + ls, le - ls, double(le - ls) * double(i) / double(C));
+        fft(sp.re, sp.im, false);
+        sp.mag.assign(size_t(C / 2), 0.0);
+        for (int h = 1; h < C / 2; ++h)
+            sp.mag[size_t(h)] = std::sqrt(sp.re[size_t(h)] * sp.re[size_t(h)] + sp.im[size_t(h)] * sp.im[size_t(h)]);
+        specs.push_back(std::move(sp));
     }
-    if (mags.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
+    if (specs.size() < 2) { err = "2 WAVESAMPLES NEEDED"; return false; }
     out.assign(size_t(frames) * size_t(C), 0.0);
     for (int f = 0; f < frames; ++f) {
-        const double t = double(f) / double(frames - 1) * double(mags.size() - 1);
-        const size_t i = std::min(size_t(t), mags.size() - 2);
+        const double t = double(f) / double(frames - 1) * double(specs.size() - 1);
+        const size_t i = std::min(size_t(t), specs.size() - 2);
         const double fr = t - double(i);
+        const Spec &a = specs[i], &b = specs[i + 1];
         std::vector<double> cr(static_cast<size_t>(C), 0.0), ci(static_cast<size_t>(C), 0.0);
         for (int h = 1; h < C / 2; ++h) {
-            const double m = mags[i][size_t(h)] * (1.0 - fr) + mags[i + 1][size_t(h)] * fr;
-            cr[size_t(h)] = m * std::cos(ph0[size_t(h)]);
-            ci[size_t(h)] = m * std::sin(ph0[size_t(h)]);
-            cr[size_t(C - h)] = cr[size_t(h)];
-            ci[size_t(C - h)] = -ci[size_t(h)];
+            const size_t k = size_t(h);
+            const double m = a.mag[k] * (1.0 - fr) + b.mag[k] * fr;
+            double r = a.re[k] * (1.0 - fr) + b.re[k] * fr, q = a.im[k] * (1.0 - fr) + b.im[k] * fr;
+            double len = std::sqrt(r * r + q * q);
+            if (len < 1e-9 * (m + 1e-30)) {                 // opposite phases: the stronger one's
+                const Spec &s = a.mag[k] * (1.0 - fr) >= b.mag[k] * fr ? a : b;
+                r = s.re[k]; q = s.im[k]; len = std::sqrt(r * r + q * q);
+            }
+            if (len <= 0.0) continue;
+            cr[k] = r / len * m;
+            ci[k] = q / len * m;
+            cr[size_t(C) - k] = cr[k];
+            ci[size_t(C) - k] = -ci[k];
         }
         fft(cr, ci, true);
         for (int k = 0; k < C; ++k) out[size_t(f) * size_t(C) + size_t(k)] = cr[size_t(k)];

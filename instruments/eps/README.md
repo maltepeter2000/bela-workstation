@@ -79,7 +79,7 @@ pages; after FX / FX EDIT: FX CMD), the pad flashes; FILTER, PITCH, ENV have non
 MAKE TRANSWAVE (`cmd transwave`, CMD/WAVE; `makeTranswave` in eps_wave): frames (8-64) waves of
 128/256/512 samples, RAW (a cycle at the autocorrelation period), SPECTRAL (4 periods, Hann, the
 harmonics' magnitudes with the first frame's phases) or MORPH (the loops of up to five
-wavesamples, magnitudes interpolated; Launchkey: SELECT WS 1-5 with encoder 1 and CMD, the fifth
+wavesamples, every harmonic interpolated in strength and phase, so each source wave keeps its shape; Launchkey: SELECT WS 1-5 with encoder 1 and CMD, the fifth
 or CMD twice runs it; `cmd morphws a b ...`, else the layer's); loop on the first wave, wave mod TRANSWAV, source WHEEL,
 amount 127, root key and fine tune from the wave length.
 `trk pan|out|fx v [k]`: output 0 as the wavesamples' buses, 1-4 FX1 FX2 DRY AUX for all
