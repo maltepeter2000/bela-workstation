@@ -3861,7 +3861,7 @@ void eps_note(t_eps* x, t_float note, t_float velocity) {
     }
     if (velocity > 0 && rec_key(x, n)) return;
     if (!x->sampler) return;
-    if (velocity > 0 && x->lkOn && x->lk->area() == eps::kAreaPTable) {   // EDIT PITCH TABLE: the source key
+    if (velocity > 0 && x->lkOn && (x->lk->area() == eps::kAreaPTable || !std::strcmp(x->lk->current().id, "E8"))) {   // the source key
         x->ptab->src = std::clamp(x->sampler->keyOf(n), 21, 108);
         pt_show_key(x);
         lk_refresh(x, false);
