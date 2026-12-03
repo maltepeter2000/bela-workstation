@@ -1,5 +1,6 @@
 # Ensoniq data (instruments, disk images, OS) -- your own, never commit.
 eps/
+!bela/eps/
 *.efe
 *.EFE
 *.img
