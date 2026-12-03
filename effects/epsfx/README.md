@@ -18,7 +18,9 @@ param, source, asleep, status). Messages: `library`, `list`, `rom n`, `load n|na
 `step ±1`, `var n`, `var step ±1`, `param k v`, `param127 k v`, `params`, `mix 0-127` (127 =
 wet only, the default: a send effect), `bypass`, `idle`, `thread`, the mod sources `wheel
 pedal xctrl pressure volume bend sustain`, `write <file>` (the effect as it is, EFE type 24),
-`status`. See `pd/epsfx~-help.pd`.
+`status`. See `pd/epsfx~-help.pd`: as in sverb~ the reference clap (`vrs23-clap.wav`) plays
+through the effect every 2 s, with boxes for the effect, variation, mix, the mod sources and
+the parameters p0-p7 (0-127, with the name and value the effect reports).
 
 ## Efficiency
 

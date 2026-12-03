@@ -80,8 +80,8 @@ MESSAGES = [
 CREDITS = [
     "Credits: Modelled on the ES5510 emulation of MAME (Christian",
     "Brunschen, BSD-3) and the 68000 core Musashi (Karl Stenerud,",
-    "MIT); the effects and the OS are those of your EPS-16 PLUS.",
-    "With help by Claude.",
+    "MIT) - the effects and the OS are those of your EPS-16 PLUS.",
+    "With help by Claude. Reference: vrs23-clap.wav",
 ]
 
 def esc(s):
@@ -143,14 +143,91 @@ def section(p, y, title, lines, para=False):
 
 
 
+NPAR = 8                                   # parameter boxes p0..p7 (param <k> <value> reaches all)
+MAIN = [("rom", 1, 13, "rom"), ("effect", 1, 999, "load"), ("var", 0, 99, "var"), ("mix", 0, 127, "mix")]
+MODS = ["wheel", "pedal", "xctrl", "pressure"]
+UTIL = ["list", "step 1", "step -1", "var step 1", "params", "status", "bypass 1", "bypass 0", "unload"]
+PARAM_TEXT = [
+    "p0 .. p7: the parameters of the loaded effect, 0-127 over each one's own range (param127 "
+    "<k> <0-127>). After a load and after every change the boxes and the name and value "
+    "beside them follow what the effect reports. Effects with more than 8 parameters: param "
+    "<k> <value> in the effect's own unit reaches all of them. The variation is a parameter "
+    "too (var).",
+]
+MOD_TEXT = [
+    "wheel, pedal, xctrl, pressure: the mod sources the effect can use (as the keyboard of the "
+    "EPS sends them). Which parameter they move is part of the effect, e.g. the wheel on the "
+    "rotating speaker of a ROM effect.",
+]
+
+
+def show_subpatch(p, x, y):
+    """[pd show]: what outlet 2 reports goes into the boxes (effect, name, p0..p7, asleep)"""
+    L, C = [], []
+
+    def add(t):
+        L.append(t)
+        return len(L) - 1
+    r = add(f"#X obj 20 20 r {DOLLAR}0-{SHORT}-out;")
+    rt = add("#X obj 20 50 route effect param var asleep;")
+    C.append((r, 0, rt, 0))
+    ue = add("#X obj 20 80 unpack f s;")
+    C.append((rt, 0, ue, 0))
+    se = add(f"#X msg 20 110 set {DOLLAR}1;")
+    sn = add(f"#X msg 100 110 set {DOLLAR}1;")
+    C += [(ue, 0, se, 0), (ue, 1, sn, 0)]
+    oe = add(f"#X obj 20 140 s {DOLLAR}0-n-effect;")
+    C.append((se, 0, oe, 0))
+    on = add(f"#X obj 100 140 s {DOLLAR}0-name;")
+    C.append((sn, 0, on, 0))
+    sl = add(f"#X obj 600 80 s {DOLLAR}0-asleep;")
+    C.append((rt, 3, sl, 0))
+    rk = add("#X obj 200 80 route " + " ".join(str(k) for k in range(NPAR)) + ";")
+    C += [(rt, 1, rk, 0), (rt, 2, rk, 0)]
+    for k in range(NPAR):
+        x0 = 200 + k * 150
+        u = add(f"#X obj {x0} 120 unpack s f s f f;")
+        C.append((rk, k, u, 0))
+        pk = add(f"#X obj {x0} 150 pack f f f;")
+        C += [(u, 1, pk, 0), (u, 3, pk, 1), (u, 4, pk, 2)]
+        ex = add(f"#X obj {x0} 180 expr int(({DOLLAR}f1-{DOLLAR}f2)*127/max(1 {COMMA} {DOLLAR}f3-{DOLLAR}f2)+0.5);")
+        C.append((pk, 0, ex, 0))
+        m1 = add(f"#X msg {x0} 210 set {DOLLAR}1;")
+        C.append((ex, 0, m1, 0))
+        C.append((m1, 0, add(f"#X obj {x0} 240 s {DOLLAR}0-n-p{k};"), 0))
+        m2 = add(f"#X msg {x0} 270 set {DOLLAR}1;")
+        C.append((u, 0, m2, 0))
+        C.append((m2, 0, add(f"#X obj {x0} 300 s {DOLLAR}0-pn-{k};"), 0))
+        m3 = add(f"#X msg {x0 + 70} 270 set {DOLLAR}1;")
+        C.append((u, 2, m3, 0))
+        C.append((m3, 0, add(f"#X obj {x0 + 70} 330 s {DOLLAR}0-pt-{k};"), 0))
+    body = ["#N canvas 0 0 1450 380 show 0;"] + L + [f"#X connect {a} {o} {b} {i};" for a, o, b, i in C]
+    return p.add("\n".join(body) + f"\n#X restore {x} {y} pd show;")
+
+
+def controls_row(p, yy, items, bus):
+    """four number boxes (label above) -> message -> one [s] below them"""
+    snd = p.obj(CX + 410, yy + 50, f"s {bus}")
+    for c, (nm, lo, hi, msg) in enumerate(items):
+        a = p.add(f"#X floatatom {CX + c * 105} {yy} 4 {lo} {hi} 2 {nm} {DOLLAR}0-n-{nm} - 0;")
+        m = p.msg(CX + c * 105, yy + 24, f"{msg} {DOLLAR}1")
+        p.conn(a, 0, m, 0)
+        p.conn(m, 0, snd, 0)
+
+
 def build():
     y_title = YEL_Y + 16
     y_demo = 110
-    y_obj = y_demo + 150
-    y = y_obj + 220
+    y_main = y_demo + 140
+    y_par = y_main + 2 * 90
+    y_names = y_par + 28 + 2 * 90
+    y_ptext = y_names + 22 + 4 * 24 + 6
+    y_objs = y_ptext + LINE * nlines(PARAM_TEXT) + GAP + 24
+    y = y_objs + 320
     plan = []
     for args in [("epsfx~", ABOUT, True), ("Arguments", ARGS, False), ("Inlets", INLETS, False),
-                 ("Outlets", OUTLETS, False), ("Messages", MESSAGES, False)]:
+                 ("Outlets", OUTLETS, False), ("Messages", MESSAGES, False),
+                 ("Mod sources", MOD_TEXT, True)]:
         plan.append((args, y))
         y = section(None, y, *args)
     y_credits = y
@@ -163,42 +240,94 @@ def build():
     p.heading(CX, y_title, OBJ, 22)
     p.heading(CX, y_title + 36, SUBTITLE, 16)
 
-    # ---- messages to try ----
-    msgs = ["list", "rom 1", "rom 6", "step 1", "step -1", "var step 1", "params", "status",
-            "bypass 1", "bypass 0", "idle 0", "idle 1"]
-    # three rows of four, each row into its own [s] below it
-    for r in range(3):
-        snd = p.obj(CX + 400, y_demo + 46 * r + 22, f"s {BUS}")
-        for c in range(4):
-            m = p.msg(CX + c * 95, y_demo + 46 * r, msgs[4 * r + c])
-            p.conn(m, 0, snd, 0)
-    mx = p.add(f"#X floatatom {CX + 470} {y_demo} 4 0 127 2 mix - - 0;")
-    mm = p.msg(CX + 470, y_demo + 30, f"mix {DOLLAR}1")
-    ms = p.obj(CX + 470, y_demo + 56, f"s {BUS}")
-    p.conn(mx, 0, mm, 0)
-    p.conn(mm, 0, ms, 0)
+    # ---- demo row (as in sverb~ and vrs23~) ----
+    t = p.add(f"#X obj {CX} {y_demo} tgl 19 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 1;")
+    me = p.obj(CX, y_demo + 28, "metro 2000")
+    hb = p.add(f"#X obj {CX + 6} {y_demo + 56} bng 19 250 50 0 empty empty empty 17 7 0 10 #fcfcfc #000000 #000000;")
+    hs = p.obj(CX, y_demo + 86, f"s {DOLLAR}0-clap")
+    p.conn(t, 0, me, 0)
+    p.conn(me, 0, hb, 0)
+    p.conn(hb, 0, hs, 0)
+    p.comment(CX + 30, y_demo, ["<- clap every 2 s"])
+    p.comment(CX + 30, y_demo + 56, ["<- play the clap"])
+    us = p.obj(CX + 180, y_demo + 100, f"s {BUS}")
+    for i, u in enumerate(UTIL):
+        m = p.msg(CX + 180 + (i % 3) * 85, y_demo + (i // 3) * 30, u)
+        p.conn(m, 0, us, 0)
+    p.add(f"#X obj {CX + 450} {y_demo} tgl 19 0 empty {DOLLAR}0-asleep asleep 0 -10 0 12 #fcfcfc #000000 #000000 0 1;")
 
-    # ---- the object ----
-    yo = y_obj
-    p.comment(TX, yo, ["a test tone, or connect your send here:"])
-    ph = p.obj(CX, yo + 26, "phasor~ 110")
-    ex = p.obj(CX, yo + 52, "*~ 0.2")
-    tg = p.add(f"#X obj {CX + 120} {yo + 26} tgl 19 0 empty empty tone 22 10 0 12 #fcfcfc #000000 #000000 0 1;")
-    rb = p.obj(CX + 200, yo + 52, f"r {BUS}")
-    p.conn(ph, 0, ex, 0)
-    p.conn(tg, 0, ex, 1)
-    fx = p.obj(CX, yo + 90, f"{OBJ} eps-lib")
-    p.conn(ex, 0, fx, 0)
-    p.conn(ex, 0, fx, 1)
+    # ---- effect and mod sources ----
+    controls_row(p, y_main, MAIN, BUS)
+    p.add(f"#X symbolatom {CX + 410} {y_main} 12 0 0 2 effect {DOLLAR}0-name - 0;")
+    controls_row(p, y_main + 90, [(m, 0, 127, m) for m in MODS], BUS)
+
+    # ---- parameters of the effect ----
+    p.heading(CX, y_par, "Parameters of the effect", 14)
+    for row in range(2):
+        yy = y_par + 28 + row * 90
+        controls_row(p, yy, [(f"p{k}", 0, 127, f"param127 {k}") for k in range(row * 4, row * 4 + 4)], BUS)
+    p.comment(CX, y_names, ["name and value of p0 .. p3  |  p4 .. p7"])
+    for k in range(NPAR):
+        c, r = divmod(k, 4)
+        x0, yy = CX + c * 250, y_names + 22 + r * 24
+        p.add(f"#X symbolatom {x0} {yy} 14 0 0 0 - {DOLLAR}0-pn-{k} - 0;")
+        p.add(f"#X symbolatom {x0 + 125} {yy} 10 0 0 0 - {DOLLAR}0-pt-{k} - 0;")
+    p.comment(TX, y_ptext, PARAM_TEXT, para=True)
+
+    # ---- object area: the reference clap through epsfx~ ----
+    yo = y_objs
+    p.comment(CX + 200, yo, ["reference: vrs23-clap.wav"])
+    lb = p.obj(CX + 200, yo + 26, "loadbang")
+    f0 = p.obj(CX + 280, yo + 26, f"f {DOLLAR}0")
+    rd = p.msg(CX + 200, yo + 52, f"read -resize vrs23-clap.wav {DOLLAR}1-clap")
+    sf = p.obj(CX + 200, yo + 78, "soundfiler")
+    up = p.obj(CX + 280, yo + 104, "unpack f")
+    pk = p.obj(CX + 200, yo + 130, "pack f f")
+    ex = p.obj(CX + 200, yo + 156, f"expr {DOLLAR}f1 {SEMI} {DOLLAR}f1/{DOLLAR}f2*1000")
+    pk2 = p.obj(CX + 200, yo + 192, "pack f f")
+    p.obj(CX + 300, yo + 192, f"array define {DOLLAR}0-clap")
+    p.conn(lb, 0, f0, 0)
+    p.conn(f0, 0, rd, 0)
+    p.conn(rd, 0, sf, 0)
+    p.conn(sf, 0, pk, 0)
+    p.conn(sf, 1, up, 0)
+    p.conn(up, 0, pk, 1)
+    p.conn(pk, 0, ex, 0)
+    p.conn(ex, 0, pk2, 0)
+    p.conn(ex, 1, pk2, 1)
+
+    rh = p.obj(CX, yo, f"r {DOLLAR}0-clap")
+    li = p.obj(CX, yo + 26, "list")
+    vm = p.msg(CX, yo + 52, f"0 {COMMA} {DOLLAR}1 {DOLLAR}2")
+    vl = p.obj(CX, yo + 78, "vline~")
+    tr = p.obj(CX, yo + 104, f"tabread4~ {DOLLAR}0-clap")
+    p.conn(rh, 0, li, 0)
+    p.conn(pk2, 0, li, 1)
+    p.conn(li, 0, vm, 0)
+    p.conn(vm, 0, vl, 0)
+    p.conn(vl, 0, tr, 0)
+    rb = p.obj(CX + 140, yo + 104, f"r {BUS}")
+    fx = p.obj(CX, yo + 216, f"{OBJ} eps-lib")
+    p.conn(tr, 0, fx, 0)
+    p.conn(tr, 0, fx, 1)
     p.conn(rb, 0, fx, 0)
-    dac = p.obj(CX, yo + 130, "dac~")
-    p.conn(fx, 0, dac, 0)
-    p.conn(fx, 1, dac, 1)
-    pr = p.obj(CX + 200, yo + 130, f"print {SHORT}")
+    gl = p.obj(CX, yo + 250, "*~ 0.3")
+    gr = p.obj(CX + 60, yo + 250, "*~ 0.3")
+    dry = p.obj(CX + 120, yo + 250, "*~ 0.3")
+    p.conn(tr, 0, dry, 0)
+    dac = p.obj(CX, yo + 284, "dac~")
+    p.conn(fx, 0, gl, 0)
+    p.conn(fx, 1, gr, 0)
+    p.conn(gl, 0, dac, 0)
+    p.conn(gr, 0, dac, 1)
+    p.conn(dry, 0, dac, 0)
+    p.conn(dry, 0, dac, 1)
+    pr = p.obj(CX + 220, yo + 250, f"print {SHORT}")
+    so = p.obj(CX + 220, yo + 276, f"s {BUS}-out")
     p.conn(fx, 2, pr, 0)
-    p.comment(TX + 260, yo + 90, ["<- eps-lib: the library beside this patch"])
-    p.comment(TX, yo + 170, ["The test tone goes into both inputs of FX1. Outlet 2 tells",
-                             "the effect and its parameters (see the Pd window)."])
+    p.conn(fx, 2, so, 0)
+    show_subpatch(p, CX + 320, yo + 250)
+    p.comment(TX + 110, yo + 216, ["<- eps-lib: the library beside this patch"])
 
     for args, yy in plan:
         section(p, yy, *args)

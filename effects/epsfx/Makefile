@@ -48,7 +48,7 @@ mac-zig: $(SRC)
 	done
 	$(LIPO) -create $(MACDIR)/epsfx.aarch64 $(MACDIR)/epsfx.x86_64 -output '$(MACDIR)/epsfx~.pd_darwin'
 	rm -f $(MACDIR)/epsfx.aarch64 $(MACDIR)/epsfx.x86_64
-	cp 'pd/epsfx~-help.pd' $(MACDIR)/
+	cp 'pd/epsfx~-help.pd' pd/vrs23-clap.wav $(MACDIR)/
 
 # ---- Bela Gem (64-bit ARM, Cortex-A53), cross-built from Linux ------------------
 GEMDIR = ../../build/bela-gem
@@ -59,7 +59,7 @@ bela-gem: $(SRC)
 	done
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 $(FLAGS) -shared -s \
 	  -o '$(GEMDIR)/epsfx~.pd_linux' $(SRC) $(OBJ)/gem-m68kcpu.o $(OBJ)/gem-m68kops.o
-	cp 'pd/epsfx~-help.pd' $(GEMDIR)/
+	cp 'pd/epsfx~-help.pd' pd/vrs23-clap.wav $(GEMDIR)/
 
 gen:
 	python3 tools/gen_help.py
