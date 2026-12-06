@@ -854,7 +854,8 @@ void lk_plug_colours(t_eps* x, int col[16]) {
     for (int i = 0; i < 16; ++i) col[i] = 0;
     if (!d) return;
     const int row = std::clamp(x->parts[x->sel].prow, 0, d->rows - 1);
-    for (int i = 0; i < d->rows && i < 14; ++i) col[i] = base[i % 7] ? base[i % 7] : 21;
+    for (int i = 0; i < d->rows && i < 14; ++i)    // the plugin's own colour (tx81z: Stereoping layers)
+        col[i] = d->colour[i] ? 16 + d->colour[i] : base[i % 7] ? base[i % 7] : 21;
     col[row] = (col[row] & 31) | 64;                 // the row shown pulses
     col[14] = x->parts[x->sel].plugin == "pdoly8" ? 0 : base[13];
     col[15] = base[15];

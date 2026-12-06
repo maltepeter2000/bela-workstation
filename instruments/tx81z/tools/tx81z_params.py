@@ -94,23 +94,31 @@ def op(k, *shorts):
     return [f"{s}{k}" for s in shorts]
 
 
-# controller pages (row k = CC page k of tools/ctlayer.py): 10 pages of 8, page 11 of 4
+def ops(*shorts):
+    return [f"{s}{k}" for s in shorts for k in (1, 2, 3, 4)]
+
+
+# controller pages (row k = CC page k of tools/ctlayer.py): 10 pages of 8, page 11 of 4.
+# Order of the Stereoping Synth Controller 81Z: each of its three knob layers (red, green, blue)
+# = two rows; inside a row first the global values or the first parameter of OP1-4, then OP1-4.
 CC_ROWS = [
-    ("VOICE", ["alg", "fb", "out1", "out2", "out3", "out4", "trps", "rev"]),
-    ("OP1", op(1, "crs", "fin", "osw", "ar", "d1r", "d1l", "d2r", "rr")),
-    ("OP2", op(2, "crs", "fin", "osw", "ar", "d1r", "d1l", "d2r", "rr")),
-    ("OP3", op(3, "crs", "fin", "osw", "ar", "d1r", "d1l", "d2r", "rr")),
-    ("OP4", op(4, "crs", "fin", "osw", "ar", "d1r", "d1l", "d2r", "rr")),
-    ("DETUNE / VELOCITY", [f"det{k}" for k in (1, 2, 3, 4)] + [f"kvs{k}" for k in (1, 2, 3, 4)]),
-    ("LFO", ["lfw", "lfs", "lfd", "pmd", "amd", "pms", "ams", "sync"]),
-    ("SCALING", [f"rs{k}" for k in (1, 2, 3, 4)] + [f"ls{k}" for k in (1, 2, 3, 4)]),
-    ("FIXED / AM", [f"fix{k}" for k in (1, 2, 3, 4)] + [f"ame{k}" for k in (1, 2, 3, 4)]),
-    ("EG SHIFT / BIAS", [f"sh{k}" for k in (1, 2, 3, 4)] + [f"ebs{k}" for k in (1, 2, 3, 4)]),
-    ("CONTROLLERS", ["pbr", "port", "mwp", "mwa"]),
+    ("LEVEL / WAVE", ops("out", "osw")),
+    ("COARSE / FINE", ops("crs", "fin")),
+    ("LFO / ATTACK", ["lfw", "lfs", "amd", "pmd"] + ops("ar")),
+    ("DECAY 1 / D1 LEVEL", ops("d1r", "d1l")),
+    ("VOICE / VELOCITY", ["rev", "port", "alg", "fb"] + ops("kvs")),
+    ("DECAY 2 / RELEASE", ops("d2r", "rr")),
+    ("LFO+ / RATE SCALE", ["lfd", "sync", "trps", "pms"] + ops("rs")),
+    ("FIXED / LEVEL SCALE", ops("fix", "ls")),
+    ("DETUNE / AM", ops("det", "ame")),
+    ("EG SHIFT / BIAS", ops("sh", "ebs")),
+    ("MOD / WHEEL", ["ams", "pbr", "mwp", "mwa"]),
 ]
+# Launchkey pad colour of each CC row (EDIT on a tx81z track in epsp): the Stereoping layers
+ROW_COLOURS = ["red", "red", "green", "green", "blue", "blue"]
 # the rest: in the editor only (mouse)
 EXTRA_ROWS = [
-    ("FIXED RANGE / PLAY", [f"fixr{k}" for k in (1, 2, 3, 4)] + ["poly", "pmod", "pon", "sus"]),
+    ("FIXED RANGE / PLAY", ops("fixr") + ["poly", "pmod", "pon", "sus"]),
     ("BREATH / FOOT", ["bcp", "bca", "bcpb", "bceb", "fcp", "fca", "fcv", "chor"]),
 ]
 ALL_ROWS = CC_ROWS + EXTRA_ROWS
