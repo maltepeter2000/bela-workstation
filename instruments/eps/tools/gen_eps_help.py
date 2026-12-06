@@ -578,8 +578,9 @@ LAUNCHKEY = [
     "DRY AUX: all onto that bus, DAC 3-4 ...: past the effect onto Pd's DACs, as many pairs "
     "as Pd has), 6 effect on or off (off: dry), 7 FX1 send, 8 FX2 send (the whole track into "
     "that bus of the effect, in addition to its output: e.g. output DRY and the sends up). Pan "
-    "and output stay with the track, pan is saved in the bank, volume, sends and MIDI out "
-    "with the performance (later).",
+    "and output stay with the track and are saved in the bank (output: WS, FX1 FX2 DRY = BUS1-3, "
+    "AUX, as the EPS, a track with sends gets the bus of the larger send, a DAC pair WS), volume, "
+    "sends and MIDI out with the performance.",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
     "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
@@ -680,8 +681,9 @@ EPSP = [
     "encoders 1-8 its parameters (n <name> <0-127>, the display shows the value as the plugin "
     "reports it), pad 15 CMD: INIT pressed twice (juno, tx81z), pad 16 MODE: back to TRACK "
     "MODE. SAVE on a plugin track (SAVE twice): its sound into its own user bank, on the slot "
-    "chosen or stored last (juno junouser-bank.syx, tx81z txuser-bank.syx, as their user banks, "
-    "pdoly8 not yet), the user slots are listed after the presets (USER 11-78, USER 01-64).",
+    "chosen or stored last (juno junouser-bank.syx, tx81z txuser-bank.syx, pdoly8 "
+    "p8user-bank.txt beside epsp-slot), the user slots are listed after the presets (juno USER "
+    "11-78, tx81z and pdoly8 USER 01-64).",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "

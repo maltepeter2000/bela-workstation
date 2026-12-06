@@ -570,10 +570,11 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
         else {
             const std::vector<std::string>& ps = plug_presets(p);
             for (size_t i = 0; i < ps.size(); ++i) v.push_back({'Q', ps[i], "", p, int(i)});
-            // then its user bank (where SAVE stores): juno 7 x 8 slots as the Juno-60, tx81z 64
+            // then its user bank (where SAVE stores): juno 7 x 8 slots as the Juno-60, tx81z and
+            // pdoly8 64 (pdoly8: p8user in the slot, p8user-bank.txt)
             if (p == "juno")
                 for (int u = 0; u < 56; ++u) v.push_back({'Q', "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1), "", p, 1000 + u});
-            else if (p == "tx81z")
+            else if (p == "tx81z" || p == "pdoly8")
                 for (int u = 0; u < 64; ++u) v.push_back({'Q', std::string("USER ") + (u < 9 ? "0" : "") + std::to_string(u + 1), "", p, 1000 + u});
         }
         return v;
@@ -2037,7 +2038,7 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     for (int t = 0; t < kBankTracks; ++t) {
         x->parts[t].bank = b.track[t];
         x->parts[t].pan = std::clamp((b.track[t].pan - 0x80) / 2, -64, 63);
-        x->parts[t].out = 0;
+        x->parts[t].out = b.track[t].output >= 0 && b.track[t].output <= 4 ? b.track[t].output : 0;   // ROTATE: WS
         x->parts[t].fx = true;
         if (!b.track[t].valid) continue;
         int src = t;
@@ -2267,6 +2268,13 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
         }
         k.volume = std::clamp(int(std::lround(v[kC_volume] * 127.0 / 100.0)), 0, 127);
         k.pan = std::clamp(0x80 + 2 * x->parts[t].pan, 0, 0xFF);
+        {   // the output (bank: 0 WS, 1-3 BUS1-3 = FX1 FX2 DRY, 4 AUX, 5 ROTATE): the track's, a
+            // DAC pair as WS; with sends the bus of the larger one (the EPS knows no sends)
+            const Part& P = x->parts[t];
+            if (P.send1 || P.send2) k.output = P.send1 >= P.send2 ? 1 : 2;
+            else if (P.out >= 0 && P.out <= 4) k.output = P.out;
+            else if (k.output != 5) k.output = 0;
+        }
         b.track[t] = k;
     }
     fx_park(x);
@@ -3483,6 +3491,7 @@ void plug_preset(t_eps* x, int i) {
         P.name = p == "juno" ? "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1) : "USER " + std::to_string(u + 1);
         SETSYMBOL(&a[1], gensym("user"));
         SETFLOAT(&a[2], u);
+        if (p == "pdoly8") { sel = gensym("plugusr"); SETFLOAT(&a[1], u); na = 2; }
     } else if (p == "juno") { SETSYMBOL(&a[1], gensym("preset")); SETFLOAT(&a[2], i); }
     else if (p == "tx81z") {
         char b[2] = {i < 128 ? "ABCD"[i / 32] : 'I', 0};
@@ -4056,11 +4065,25 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         // a plugin track: its sound into its own user bank, on the slot chosen or stored last
         // (juno~ / tx81zn~ `save`: store, then the bank file); pdoly8: not yet
         Part& P = x->parts[x->sel];
-        if (P.plugin == "pdoly8") { out_display(x, "SAVE", "PDOLY8: NOT YET"); return; }
-        t_atom a[2];
-        SETFLOAT(&a[0], x->sel + 1);
-        SETSYMBOL(&a[1], gensym("save"));
-        outlet_anything(x->info, gensym("plugctl"), 2, a);
+        if (P.plugin == "pdoly8") {                  // p8user: store u, then the file
+            const int u = P.pidx >= 1000 ? P.pidx - 1000 : 0;
+            t_atom a[4];
+            SETFLOAT(&a[0], x->sel + 1);
+            SETSYMBOL(&a[1], gensym("store"));
+            SETFLOAT(&a[2], u);
+            outlet_anything(x->info, gensym("plugusr"), 3, a);
+            SETSYMBOL(&a[1], gensym("write"));
+            SETSYMBOL(&a[2], gensym("p8user-bank.txt"));
+            outlet_anything(x->info, gensym("plugwrite"), 3, a);
+            P.pidx = 1000 + u;
+            P.name = "USER " + std::to_string(u + 1);
+            out_part(x, x->sel);
+        } else {
+            t_atom a[2];
+            SETFLOAT(&a[0], x->sel + 1);
+            SETSYMBOL(&a[1], gensym("save"));
+            outlet_anything(x->info, gensym("plugctl"), 2, a);
+        }
         out_display(x, "SAVED", part_name(x, x->sel));
         x->lk->saveTo = false;
         x->lk->saveBank = false;
