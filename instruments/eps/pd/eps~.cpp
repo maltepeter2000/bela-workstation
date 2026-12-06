@@ -628,6 +628,7 @@ struct Recorder {
                                   // 4 RESAMPLE: eps~'s own main out (L+R, with the effect)
     bool monitor = false;         // hear the input (on / off, independent of level and recording)
     bool filter = true;           // the input filter (anti-aliasing at the sample rate); off: aliasing
+    int rsOut = 0;                // RESAMPLE (input 4): 0 (L+R)/2, 1 left, 2 right (RESAMPLE WITH EFFECT)
     std::vector<float> mon;       // the input of one block (it may share its buffer with an output)
     int learn = 0;                // the next key sets 1 root, 2 low key, 3 high key
     bool asking = false;          // after a recording: PLAY LOW KEY, then PLAY HIGH KEY
@@ -752,7 +753,15 @@ struct t_eps {
         eps::WaveArgs args;
         eps::Sampler* other = nullptr;   // the one not playing: old while NEW plays, or new
         bool showingOld = false;
+        // RESAMPLE WITH EFFECT, while it plays and records: phase 1 the key held, 2 the tail
+        struct Rs {
+            int phase = 0;               // 0 idle
+            int key = 60, root = 60, layer = 0, src = 0, target = 0, rateIndex = 0;
+            double heldMs = 0, totalMs = 0;
+            int input = 1, thresh = 0, pre = 15, dest = 0;   // the recorder's settings before
+        } rs;
     }* wave;
+    t_clock* rsclock;                    // RESAMPLE WITH EFFECT: key up, then the end
     int jobkind;                         // what the loader's job is: 1 recording, 2 wave command
     lkg_pd_t* gfx;                       // Launchkey pictures: 1 envelope, 2 filter, 3 LFO
     int touchedOffset;                   // the envelope picture: 1 att / dec / rel, 2 fatt ... turned
@@ -2242,6 +2251,7 @@ void rec_place(t_eps* x, int root) {
 // A key played: the root key after a recording, or a key the editor waits for.
 bool rec_key(t_eps* x, int note) {
     Recorder& R = *x->rec;
+    if (x->wave->rs.phase) return true;          // RESAMPLE WITH EFFECT plays the key itself
     if (R.state == Recorder::RootKey) {
         rec_place(x, note);
         return true;
@@ -2371,6 +2381,11 @@ void out_waveset(t_eps* x) {
     one("frames", A.twFrames, "");
     one("cycle", A.twCycle, std::to_string(128 << A.twCycle));
     one("twmode", A.twMode, A.twMode == 2 ? "morph" : A.twMode ? "spectral" : "raw");
+    one("rskey", A.rsKey, A.rsKey <= 20 ? "root_key" : std::to_string(A.rsKey));
+    char t[16];
+    std::snprintf(t, sizeof t, "%.1fs", A.rsTime / 10.0);
+    one("rstime", A.rsTime, t);
+    one("rsout", A.rsOut, A.rsOut == 1 ? "left" : A.rsOut == 2 ? "right" : "L+R");
 }
 
 void trash_sampler(t_eps* x, eps::Sampler* s) {
@@ -2403,12 +2418,15 @@ void wave_settle(t_eps* x) {
     out_wavestate(x, "idle", "");
 }
 
+void rs_start(t_eps* x);
+
 void wave_run(t_eps* x) {
     t_eps::Wave& W = *x->wave;
     Recorder& R = *x->rec;
     if (!x->sampler) { pd_error(x, "eps~: cmd: no instrument"); return; }
-    if (R.waiting || x->loader->state.load() != 0) { pd_error(x, "eps~: cmd: busy"); return; }
+    if (R.waiting || x->loader->state.load() != 0 || W.rs.phase) { pd_error(x, "eps~: cmd: busy"); return; }
     if (R.state != Recorder::Off && R.state != Recorder::Level) { pd_error(x, "eps~: cmd: the recorder is busy"); return; }
+    if (static_cast<eps::WaveCmd>(W.cmd) == eps::WaveCmd::ResampleFx) { rs_start(x); return; }
     wave_settle(x);
     auto base = std::make_shared<eps::Instrument>(x->sampler->instrument());
     auto res = std::make_shared<Recorder::Result>();
@@ -2431,6 +2449,148 @@ void wave_run(t_eps* x) {
     out_wavestate(x, "busy", eps::waveCmdName(cmd));
     out_display(x, eps::waveCmdName(cmd), "DATA BEING PROCESSED");
     clock_delay(x->poll, 5);
+}
+
+
+// ---- RESAMPLE WITH EFFECT (COMMAND/Wave, as on the EPS-16 PLUS) ------------------------------
+// The selected wavesample plays on one key (only it, whatever the key ranges), its output with
+// the effect is recorded for the time set (key up when its data has played once), from the
+// left, the right or both outputs; the recording replaces the target wavesample (the selected
+// one, or WS n set with "cmd ws n": on the EPS a wavesample of the same instrument, NEW WS makes
+// one), root key = the key played (C4 when the layer plays NO PITCH), the rate of the source.
+// Then KEEP=OLD NEW as after every command. Keys are ignored meanwhile, CANCEL stops it.
+// The layer (position) whose keys play wavesample ws, else `fallback`.
+int layerOf(const eps::Instrument& in, int ws, int fallback) {
+    if (fallback >= 0 && fallback < int(in.layers.size()))
+        for (uint8_t k : in.layers[size_t(fallback)].keyMap) if (k == ws) return fallback;
+    for (size_t l = 0; l < in.layers.size(); ++l)
+        for (uint8_t k : in.layers[l].keyMap) if (k == ws) return int(l);
+    return fallback;
+}
+
+void rs_restore(t_eps* x) {
+    Recorder& R = *x->rec;
+    const auto& S = x->wave->rs;
+    R.input = S.input;
+    R.thresh = S.thresh;
+    R.level = rec_level(R.thresh);
+    R.pre = S.pre;
+    R.dest = S.dest;
+    R.rsOut = 0;
+}
+
+void rs_end(t_eps* x, bool place) {
+    t_eps::Wave& W = *x->wave;
+    Recorder& R = *x->rec;
+    auto& S = W.rs;
+    if (!S.phase) return;
+    clock_unset(x->rsclock);
+    if (x->sampler) x->sampler->noteOff(S.key);
+    S.phase = 0;
+    const bool recorded = R.state == Recorder::Recording && R.len >= 16;
+    R.buf.resize(recorded ? R.len : 0);
+    R.ring.clear();
+    R.state = Recorder::Off;
+    rs_restore(x);
+    const char* name = eps::waveCmdName(eps::WaveCmd::ResampleFx);
+    if (!place || !recorded || !x->sampler) {
+        R.buf.clear();
+        out_recstate(x, place ? "nothing_recorded" : "cancelled");
+        out_wavestate(x, "idle", place ? "NOTHING_RECORDED" : "CANCELLED");
+        out_display(x, name, place ? "NOTHING RECORDED" : "CANCELLED");
+        return;
+    }
+    out_recstate(x, "-");
+    auto base = std::make_shared<eps::Instrument>(x->sampler->instrument());
+    auto rec = std::make_shared<std::vector<float>>(std::move(R.buf));
+    R.buf.clear();
+    auto res = std::make_shared<Recorder::Result>();
+    R.result = res;
+    const int layer = S.layer, target = S.target, idx = S.rateIndex, root = S.root;
+    const double from = R.recSr, to = eps::sampleRateOfIndex(idx);
+    const bool filter = R.filter;
+    R.job = [base, rec, res, layer, target, idx, from, to, root, filter](eps::Instrument& out, std::string& err) {
+        const std::vector<int16_t> pcm = eps::resampleRecording(*rec, from, to, filter);
+        int layerOut = layer;
+        const int n = eps::placeRecording(*base, eps::RecordDest::Replace, layer, target, pcm, idx, root, layerOut, err);
+        if (!n) return false;
+        std::vector<uint8_t> file;
+        if (!eps::buildInstrument(*base, file, err)) return false;
+        if (!eps::parseInstrument(file.data(), file.size(), base->name, out, err)) return false;
+        res->layer = layerOut;
+        res->ws = n;
+        return true;
+    };
+    x->jobkind = 2;
+    R.waiting = true;
+    out_wavestate(x, "busy", name);
+    out_display(x, name, "DATA BEING PROCESSED");
+    clock_delay(x->poll, 5);
+}
+
+void rs_tick(t_eps* x) {
+    auto& S = x->wave->rs;
+    if (S.phase == 1) {                          // the data has played once: key up, the tail
+        if (x->sampler) x->sampler->noteOff(S.key);
+        S.phase = 2;
+        clock_delay(x->rsclock, std::max(1.0, S.totalMs - S.heldMs));
+        return;
+    }
+    if (S.phase == 2) rs_end(x, true);
+}
+
+void rs_start(t_eps* x) {
+    t_eps::Wave& W = *x->wave;
+    Recorder& R = *x->rec;
+    const eps::WaveArgs& A = W.args;
+    auto& S = W.rs;
+    const char* name = eps::waveCmdName(eps::WaveCmd::ResampleFx);
+    const eps::Instrument& in = x->sampler->instrument();
+    const int layer = x->editor->layer, src = x->editor->ws;
+    auto it = in.waveSamples.find(src);
+    if (layer < 0 || layer >= int(in.layers.size()) || it == in.waveSamples.end()) {
+        out_display(x, name, "SELECT A WAVESAMPLE");
+        pd_error(x, "eps~: resample_fx: no wavesample selected");
+        return;
+    }
+    const int target = A.toWs > 0 ? A.toWs : src;
+    if (!in.waveSamples.count(target)) {
+        out_display(x, name, "NO WS " + std::to_string(target));
+        pd_error(x, "eps~: resample_fx: no wavesample %d (NEW WS makes one)", target);
+        return;
+    }
+    const eps::WaveSample& w = it->second;
+    const eps::WaveSample& data = w.copyOfWaveSample && in.waveSamples.count(w.copyOfWaveSample)
+                                      ? in.waveSamples.at(w.copyOfWaveSample) : w;
+    S.key = A.rsKey > 20 ? A.rsKey : w.rootNote;
+    S.layer = layerOf(in, target, layer);
+    S.root = in.layers[size_t(S.layer)].pitchTable == 1 ? 60 : S.key;          // NO PITCH: C4
+    S.src = src;
+    S.target = target;
+    S.rateIndex = data.sampleRateIndex;
+    S.totalMs = A.rsTime * 100.0;
+    // the data once at the pitch of the key (as the sampler plays it: root and sample rate)
+    const double rate = data.sampleRate ? data.sampleRate : eps::sampleRateOfIndex(data.sampleRateIndex);
+    const double len = w.sampleEnd > w.sampleStart ? double(w.sampleEnd - w.sampleStart) : 0.0;
+    const double ms = rate > 0 ? 1000.0 * len / rate / std::pow(2.0, (S.key - w.rootNote) / 12.0) : S.totalMs;
+    S.heldMs = std::clamp(ms, 1.0, S.totalMs);
+    S.input = R.input;
+    S.thresh = R.thresh;
+    S.pre = R.pre;
+    S.dest = R.dest;
+    R.input = 4;
+    R.thresh = 0;
+    R.pre = 0;
+    R.rsOut = A.rsOut;
+    wave_settle(x);
+    x->sampler->allNotesOff();
+    rec_start(x);
+    if (R.state != Recorder::Recording) { rs_restore(x); return; }
+    S.phase = 1;
+    x->sampler->noteOnWs(S.key, 127, layer, src);
+    clock_delay(x->rsclock, S.heldMs);
+    out_wavestate(x, "busy", name);
+    out_display(x, name, "RESAMPLING");
 }
 
 void wave_command(t_eps* x, int argc, t_atom* argv) {
@@ -2478,6 +2638,12 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
         for (int i = 1; i < argc && A.morphWs.size() < 5; ++i) A.morphWs.push_back(static_cast<int>(atom_getfloat(argv + i)));
     } else if (w == "twmode") {
         A.twMode = std::clamp(n, 0, 2);
+    } else if (w == "rskey") {
+        A.rsKey = std::clamp(n, 20, 108);
+    } else if (w == "rstime") {
+        A.rsTime = std::clamp(n, 1, 300);
+    } else if (w == "rsout") {
+        A.rsOut = std::clamp(n, 0, 2);
     } else if (w == "smooth") {
         A.smooth = std::clamp(n, 0, 4);
     } else if (w == "layer") {
@@ -2497,6 +2663,7 @@ void wave_command(t_eps* x, int argc, t_atom* argv) {
         }
         return;
     } else if (w == "keep" || w == "cancel") {
+        if (w == "cancel" && W.rs.phase) { rs_end(x, false); return; }
         if (!W.other) return;
         if (W.showingOld == (w == "keep")) wave_swap(x);     // keep: NEW plays, cancel: OLD
         const bool kept = w == "keep";
@@ -4156,7 +4323,9 @@ t_int* eps_perform(t_int* w) {
     if (mon)
         for (int i = 0; i < n; ++i) { l[i] += R.mon[size_t(i)]; r[i] += R.mon[size_t(i)]; }
     if (resample && static_cast<int>(R.mon.size()) >= n) {   // the main out, mono, into the recorder
-        for (int i = 0; i < n; ++i) R.mon[size_t(i)] = 0.5f * (l[i] + r[i]);
+        if (R.rsOut == 1) std::copy(l, l + n, R.mon.begin());
+        else if (R.rsOut == 2) std::copy(r, r + n, R.mon.begin());
+        else for (int i = 0; i < n; ++i) R.mon[size_t(i)] = 0.5f * (l[i] + r[i]);
         record_block(R, R.mon.data(), n);
     }
     return w + 6;
@@ -4228,6 +4397,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     clock_delay(x->fxclock, 13);
     x->sxclock = clock_new(x, reinterpret_cast<t_method>(eps_sx_tick));
     x->recclock = clock_new(x, reinterpret_cast<t_method>(eps_rec_tick));
+    x->rsclock = clock_new(x, reinterpret_cast<t_method>(rs_tick));
     x->epsch = 1;
     x->sxpct = -1;
     x->sysex = new eps::SysexLink([x](const std::vector<uint8_t>& p) {
@@ -4288,6 +4458,7 @@ void eps_free(t_eps* x) {
     delete x->fx;
     clock_free(x->sxclock);
     clock_free(x->recclock);
+    clock_free(x->rsclock);
     lkg_pd_free(x->gfx);
     delete x->gfx;
     clock_free(x->lkclock);

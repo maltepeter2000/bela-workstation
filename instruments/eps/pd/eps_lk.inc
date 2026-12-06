@@ -37,7 +37,7 @@ const char* lk_opt_key(const t_eps* x) {
     if (c == eps::WaveCmd::CopyWs) return "layer";
     if (c == eps::WaveCmd::CopyLayer) return "data";
     if (c == eps::WaveCmd::CopyParams || c == eps::WaveCmd::CopyData || c == eps::WaveCmd::AddData ||
-        c == eps::WaveCmd::Mix || c == eps::WaveCmd::Merge || c == eps::WaveCmd::Splice) return "ws";
+        c == eps::WaveCmd::ResampleFx || c == eps::WaveCmd::Mix || c == eps::WaveCmd::Merge || c == eps::WaveCmd::Splice) return "ws";
     return "";
 }
 
@@ -60,6 +60,11 @@ std::string lk_xkey(const t_eps* x, std::string n) {
         if (n == "depth") return "frames";
         if (n == "zone") return "cycle";
     }
+    if (static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) {   // RESAMPLE WITH EFFECT
+        if (n == "range") return "rskey";
+        if (n == "depth") return "rstime";
+        if (n == "zone") return "rsout";
+    }
     return n;
 }
 const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
@@ -80,6 +85,10 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
     if (k == "frames") return "TW WAVES";
     if (k == "cycle") return "WAVE LEN";
     if (k == "balance") return "BALANCE";
+    if (k == "rskey") return "KEY";
+    if (k == "rstime") return "REC TIME";
+    if (k == "rsout") return "OUTPUT";
+    if (k == "ws" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) return "TO WS";
     return c.longName;
 }
 
@@ -91,6 +100,10 @@ LkRange lk_cmd_range(const t_eps* x, std::string n) {
     if (n == "frames") return {8, 64};
     if (n == "cycle") return {0, 2};
     if (n == "balance") return {-127, 127};
+    if (n == "rskey") return {20, 108};
+    if (n == "rstime") return {1, 300};
+    if (n == "rsout") return {0, 2};
+    if (n == "ws" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) return {0, 127};
     if (n == "cmd") return {0, static_cast<int>(eps::WaveCmd::Count) - 1};
     if (n == "range") return {0, 3};
     if (n == "depth") return {0, 5};
@@ -126,6 +139,9 @@ int lk_cmd_value(const t_eps* x, std::string n) {
     if (n == "frames") return A.twFrames;
     if (n == "cycle") return A.twCycle;
     if (n == "balance") return A.balance;
+    if (n == "rskey") return A.rsKey;
+    if (n == "rstime") return A.rsTime;
+    if (n == "rsout") return A.rsOut;
     if (n == "cmd") return x->wave->cmd;
     if (n == "range") return static_cast<int>(A.range);
     if (n == "depth") return A.depth;
@@ -212,7 +228,7 @@ const std::vector<LkCmd>& lk_cmds(int area) {
     static const std::vector<LkCmd> kLayer = {w(W::NewLayer), w(W::CopyLayer), w(W::DeleteLayer)};
     static const std::vector<LkCmd> kWave = {w(W::NewWs), w(W::CopyWs), w(W::DeleteWs), w(W::Truncate),
         w(W::CrossFade), w(W::ReverseXFade), w(W::EnsembleXFade), w(W::BowtieXFade), w(W::BidirXFade),
-        w(W::LoopLonger), w(W::SynthLoop), w(W::ConvertRate), w(W::CopyParams), w(W::Transwave)};
+        w(W::LoopLonger), w(W::SynthLoop), w(W::ConvertRate), w(W::CopyParams), w(W::Transwave), w(W::ResampleFx)};
     static const std::vector<LkCmd> kLfo = {w(W::Clear), w(W::CopyData), w(W::Replicate), w(W::Reverse),
         w(W::Invert), w(W::AddData), w(W::Scale)};
     static const std::vector<LkCmd> kAmp = {w(W::Normalize), w(W::Smooth), w(W::Mix), w(W::Merge),
@@ -355,6 +371,13 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             if (n == "cycle") return std::to_string(128 << v);
             if (n == "frames") return std::to_string(v);
             if (n == "balance") return v == 0 ? "EQUAL" : (v < 0 ? "SRC " : "DEST ") + std::to_string(std::abs(v));
+            if (n == "rskey") { names = v <= 20; return v <= 20 ? "ROOT KEY" : pt_note_name(v); }
+            if (n == "rstime") { char b[16]; std::snprintf(b, sizeof b, "%.1fS", v / 10.0); return b; }
+            if (n == "rsout") { names = true; return v == 1 ? "LEFT" : v == 2 ? "RIGHT" : "L+R"; }
+            if (n == "ws" && v == 0 && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) {
+                names = true;
+                return "THIS WS";
+            }
             names = n == "cmd" || n == "range" || n == "smooth" || n == "data";
             if (n == "data") return v ? "WITH DATA" : "PARAMS";
             if (n == "ws") {                         // the wavesample with its layer: L2 WS3

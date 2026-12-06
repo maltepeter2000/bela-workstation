@@ -5,6 +5,7 @@
 #endif
 #include "eps_sampler.h"
 #include "eps_tables.h"
+#include <algorithm>
 
 #include <cmath>
 #include <cstring>
@@ -462,6 +463,13 @@ void Sampler::noteOn(int note, int velocity) {
         if (wsIndex == 0 || it == inst_.waveSamples.end()) continue;
         startVoice(it->second, note, velocity, true, int(i));
     }
+}
+
+void Sampler::noteOnWs(int note, int velocity, int layer, int ws) {
+    if (!loaded_ || layer < 0 || layer >= int(inst_.layers.size())) return;
+    auto it = inst_.waveSamples.find(ws);
+    if (it == inst_.waveSamples.end()) return;
+    startVoice(it->second, note, std::clamp(velocity, 1, 127), true, layer);
 }
 
 void Sampler::noteOff(int note) {

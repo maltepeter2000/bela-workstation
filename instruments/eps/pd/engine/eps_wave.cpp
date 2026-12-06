@@ -593,7 +593,7 @@ const char *waveCmdName(WaveCmd c) {
                                     "new_ws", "copy_ws", "delete_ws", "new_layer", "copy_layer",
                                     "delete_layer", "copy_params", "bidir_xfade", "loop_longer",
                                     "synth_loop", "copy_data", "add_data", "replicate_data", "mix", "merge",
-                                    "splice", "transwave"};
+                                    "splice", "transwave", "resample_fx"};
     const int i = int(c);
     return i >= 0 && i < int(WaveCmd::Count) ? k[i] : "?";
 }
@@ -723,6 +723,7 @@ bool waveCommand(Instrument &in, int layer, int ws, WaveCmd cmd, const WaveArgs 
     selWs = ws;
     int sl = layer;
     if (selLayer) *selLayer = layer;
+    if (cmd == WaveCmd::ResampleFx) { err = "RUN BY EPS~"; return false; }   // plays and records in real time
     if (cmd == WaveCmd::NewLayer || cmd == WaveCmd::CopyLayer || cmd == WaveCmd::DeleteLayer) {
         const bool ok = layerCommand(in, layer, cmd, a, selWs, sl, err);
         if (ok && selLayer) *selLayer = sl;

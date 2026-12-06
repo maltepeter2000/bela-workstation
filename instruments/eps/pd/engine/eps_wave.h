@@ -25,6 +25,8 @@ enum class WaveCmd {
     BidirXFade, LoopLonger, SynthLoop,                                           // COMMAND/Wave
     CopyData, AddData, Replicate, Mix, Merge, Splice,                            // COMMAND/LFO, Amp
     Transwave,                                                                   // COMMAND/Wave (eps~)
+    ResampleFx,                                                                  // COMMAND/Wave: RESAMPLE WITH
+                                                                                 // EFFECT (run by eps~, real time)
     Count
 };
 const char *waveCmdName(WaveCmd c);              // "truncate", "crossfade" ...
@@ -50,6 +52,9 @@ struct WaveArgs {
     int twMode = 1;          // transwave: 0 RAW (a real cycle of each frame), 1 SPECTRAL (FFT),
                              // 2 MORPH (the loops of the layer's wavesamples, interpolated)
     std::vector<int> morphWs;  // MORPH: these wavesamples (any layer) in this order, else the layer's
+    int rsKey = 20;          // RESAMPLE WITH EFFECT: the key it plays (21..108; 20 = the root key)
+    int rsTime = 30;         // the recording time in 1/10 s (1..300)
+    int rsOut = 0;           // the output recorded: 0 L+R, 1 left, 2 right (the EPS: left or right)
 };
 double scaleDepthDb(int depth);
 

@@ -80,6 +80,8 @@ public:
 
     // Real-time safe.
     void noteOn(int note, int velocity);
+    // one wavesample of one layer (position) only, whatever the key ranges (RESAMPLE WITH EFFECT)
+    void noteOnWs(int note, int velocity, int layer, int ws);
     void noteOff(int note);
     void allNotesOff();
     void setPatch(int patch) { patch_ = patch & 3; }   // patch-select 0..3

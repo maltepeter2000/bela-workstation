@@ -110,6 +110,13 @@ PATCH band, row instrument.
 Not yet: a common voice pool (each location has its own voices), program change on the other
 channels.
 
+RESAMPLE WITH EFFECT (`cmd resample_fx`, CMD/WAVE, as COMMAND/Wave on the EPS-16 PLUS): the
+selected wavesample plays alone on one key (`cmd rskey`, 20 = its root key), its output with the
+effect is recorded for `cmd rstime` tenths of a second (key up when its data has played once,
+then the tail) from `cmd rsout` 0 L+R, 1 left, 2 right, and replaces the target (`cmd ws n`, 0 =
+the selected wavesample). Root key = the key played (C4 for NO PITCH), rate of the source,
+then KEEP=OLD NEW. Keys are ignored while it runs, `cmd cancel` stops it.
+
 ### Folders in the library
 
 The library is read with its folders (4 deep): images, instrument and bank EFEs, effect files.
