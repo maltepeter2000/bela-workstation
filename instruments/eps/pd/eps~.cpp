@@ -746,7 +746,11 @@ struct Part {
     int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
     int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
+    std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, pdoly8 ... made by
+                                         // epsp.i~), its audio into the plugin inlets; "" = EPS
 };
+constexpr int kPlugFirst = 8;            // tracks 9-16 can hold a plugin
+constexpr int kPlugTracks = kParts - kPlugFirst;
 // track volume 0..127 as gain: 127 = 1, -6 dB at 90, silent at 0 (squared)
 inline float trk_gain(int v) { const float g = std::clamp(v, 0, 127) / 127.f; return g * g; }
 constexpr int kAuxPairs = 4;             // outlets 4-11: DAC 3-4 .. 9-10 (in Pd's numbering)
@@ -862,6 +866,8 @@ struct t_eps {
     int sel;                             // the selected one (0-7)
     std::vector<float>* tmp;             // the other locations' audio, one block (10 channels)
     t_sample* aux[2 * kAuxPairs];        // the AUX outlets (DAC 3-4 ...), this block
+    t_sample* pin[2 * 8];                // the plugin inlets (tracks 9-16, L R), this block
+    std::vector<float>* pbuf;            // their copies (Pd may give an outlet the same memory)
     std::vector<BankJob>* bankq;         // a bank loading: the locations still to load
     int bankFirst;                       // then select this one (-1: no bank loading)
     eps::Bank* bank;                     // the bank loaded last (its header is kept on saving)
@@ -1503,6 +1509,7 @@ void fx_tick(t_eps* x) {
 }
 
 void out_part(t_eps* x, int k);
+void plug_set(t_eps* x, int k, const std::string& nm);
 void bank_next(t_eps* x);
 
 void eps_poll(t_eps* x) {
@@ -1536,6 +1543,7 @@ void eps_poll(t_eps* x) {
         } else {
             eps::Sampler* old = x->sampler;
             x->sampler = s.release();
+            if (!x->parts[x->sel].plugin.empty()) plug_set(x, x->sel, "");   // an EPS track again
             if (x->sampler->sampleRate() != x->sr) x->sampler->setSampleRate(x->sr);
             apply(x);
             fx_load(x);
@@ -3137,6 +3145,11 @@ void eps_sx_tick(t_eps* x) {
 // ---- the instrument locations 1-8 ------------------------------------------------------
 
 std::string part_name(t_eps* x, int k) {
+    if (!x->parts[k].plugin.empty()) {           // a plugin: its name (and preset, as reported)
+        std::string up = x->parts[k].plugin;
+        for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+        return x->parts[k].name.empty() ? up : up + " " + x->parts[k].name;
+    }
     const std::string& n = k == x->sel ? *x->name : x->parts[k].name;
     return part_sampler(x, k) && !n.empty() ? n : "EMPTY";
 }
@@ -3233,6 +3246,51 @@ void delete_part(t_eps* x, int k, bool quiet) {
 }
 
 // A MIDI message for a location that is not selected (on its channel).
+// Track k holds plugin nm ("" none): its EPS instrument goes, epsp.i~ makes / removes the plugin.
+void plug_set(t_eps* x, int k, const std::string& nm) {
+    Part& P = x->parts[k];
+    if (nm == P.plugin) return;
+    if (!nm.empty() && part_sampler(x, k)) delete_part(x, k, true);
+    P.plugin = nm;
+    P.name.clear();
+    t_atom a[2];
+    SETFLOAT(&a[0], k + 1);
+    SETSYMBOL(&a[1], gensym(nm.empty() ? "-" : nm.c_str()));
+    outlet_anything(x->info, gensym("plugin"), 2, a);
+    out_part(x, k);
+    if (k == x->sel) out_display(x, "TRACK " + std::to_string(k + 1), part_name(x, k));
+    lk_refresh(x, true);
+}
+
+// The MIDI of a plugin track goes to its plugin, byte by byte: trkbyte k <byte> (outlet 3;
+// epsp.i~ passes them to the plugin's MIDI inlet); notes and bend also as trknote / trkctl.
+bool plug_midi(t_eps* x, int k, int status, int d1, int d2) {
+    if (k < kPlugFirst || x->parts[k].plugin.empty()) return false;
+    const int t = status & 0xF0;
+    const int b[3] = {status & 0xFF, d1 & 0x7F, d2 & 0x7F};
+    t_atom a[2];
+    SETFLOAT(&a[0], k + 1);
+    for (int i = 0; i < (t == 0xC0 || t == 0xD0 ? 2 : 3); ++i) {
+        SETFLOAT(&a[1], b[i]);
+        outlet_anything(x->info, gensym("trkbyte"), 2, a);
+    }
+    // the same for a plugin that takes notes as lists: trknote k note vel, trkctl k bend -1..1
+    if (t == 0x90 || t == 0x80) {
+        t_atom m[3];
+        SETFLOAT(&m[0], k + 1);
+        SETFLOAT(&m[1], b[1]);
+        SETFLOAT(&m[2], t == 0x80 ? 0 : b[2]);
+        outlet_anything(x->info, gensym("trknote"), 3, m);
+    } else if (t == 0xE0) {
+        t_atom m[3];
+        SETFLOAT(&m[0], k + 1);
+        SETSYMBOL(&m[1], gensym("bend"));
+        SETFLOAT(&m[2], ((b[2] << 7 | b[1]) - 8192) / 8192.f);
+        outlet_anything(x->info, gensym("trkctl"), 3, m);
+    }
+    return true;
+}
+
 // MIDI OUT of track k: what it receives (notes, controllers, bend, pressure) also out on its
 // channel (outlet 3 as bytes, as the thru), e.g. to a real instrument. 0: off.
 void trk_mout(t_eps* x, int k, int status, int d1, int d2) {
@@ -3246,6 +3304,7 @@ void trk_mout(t_eps* x, int k, int status, int d1, int d2) {
 
 void part_midi(t_eps* x, int k, int status, int d1, int d2) {
     trk_mout(x, k, status, d1, d2);
+    if (plug_midi(x, k, status, d1, d2)) return;
     Part& p = x->parts[k];
     eps::Sampler* s = p.sampler;
     switch (status & 0xF0) {
@@ -3832,6 +3891,29 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
                         w == "send1" ? P.send1 : w == "send2" ? P.send2 : P.mout);
         outlet_anything(x->info, gensym("trk"), 3, a);
         return;
+    } else if (is("plugin")) {
+        // plugin <name> [k]: track k (9-16, default the selected) holds the plugin <name>
+        // (juno, tx81z, pdoly8: epsp.i~ makes it, its audio comes into the plugin inlets);
+        // plugin none [k]: none (the track is an EPS track again). Outlet: plugin k <name> / -
+        const int k = argc >= 2 ? static_cast<int>(atom_getfloat(argv + 1)) - 1 : x->sel;
+        if (argc < 1 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: plugin <name>|none [track]"); return; }
+        if (k < kPlugFirst || k >= kParts) {
+            out_display(x, "PLUGIN", "TRACKS 9-16 ONLY");
+            pd_error(x, "eps~: plugin: only tracks 9-16");
+            return;
+        }
+        std::string nm = atom_getsymbol(argv)->s_name;
+        if (nm == "none" || nm == "-") nm.clear();
+        plug_set(x, k, nm);
+    } else if (is("plugname")) {    // plugname k <name>: what the plugin plays (its preset), shown
+        if (argc >= 2) {
+            const int k = n - 1;
+            if (k >= kPlugFirst && k < kParts && !x->parts[k].plugin.empty()) {
+                x->parts[k].name = argv[1].a_type == A_SYMBOL ? atom_getsymbol(argv + 1)->s_name : "";
+                out_part(x, k);
+                if (k == x->sel) lk_refresh(x, false);
+            }
+        }
     } else if (is("instdelete")) {   // instdelete [k]: DELETE INSTRUMENT (default the selected)
         const int k = argc >= 1 ? n - 1 : x->sel;
         if (k >= 0 && k < kParts) delete_part(x, k, false);
@@ -4114,6 +4196,7 @@ void eps_note(t_eps* x, t_float note, t_float velocity) {
     }
     if (velocity > 0 && rec_key(x, n)) return;
     trk_mout(x, x->sel, 0x90, n, std::clamp(static_cast<int>(velocity), 0, 127));
+    if (plug_midi(x, x->sel, 0x90, n, std::clamp(static_cast<int>(velocity), 0, 127))) return;
     if (!x->sampler) return;
     if (velocity > 0 && x->lkOn && (x->lk->area() == eps::kAreaPTable || !std::strcmp(x->lk->current().id, "E8"))) {   // the source key
         x->ptab->src = std::clamp(x->sampler->keyOf(n), 21, 108);
@@ -4189,6 +4272,7 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
 void midi_selected(t_eps* x, int status, int d1, int d2) {
     eps::Sampler* s = x->sampler;
     trk_mout(x, x->sel, status, d1, d2);
+    if (plug_midi(x, x->sel, status, d1, d2)) return;
     switch (status & 0xF0) {
         case 0x90:
             if (d2 > 0 && rec_key(x, d1)) return;
@@ -4324,6 +4408,8 @@ t_int* eps_perform(t_int* w) {
     if (mon) std::copy(in, in + n, R.mon.begin());
     if (!resample) record_block(R, in, n);
     t_eps::Fx& F = *x->fx;
+    for (int c = 0; c < 2 * kPlugTracks; ++c)        // the plugins' audio, before any outlet is written
+        if (x->pin[c] && static_cast<int>(x->pbuf[c].size()) >= n) std::copy(x->pin[c], x->pin[c] + n, x->pbuf[c].begin());
     // every location (each its own chip) by its TRACK settings: panned, onto the effect's
     // channels (bus as the wavesamples say or as chosen, dry when FX is off) or a DAC pair
     std::vector<float>* T = x->tmp;
@@ -4338,13 +4424,25 @@ t_int* eps_perform(t_int* w) {
     for (int c = 0; c < 8; ++c) { ch[c] = F.ch[c].data(); std::fill(ch[c], ch[c] + n, 0.f); }
     bool any = false;
     for (int k = 0; k < kParts; ++k) {
-        eps::Sampler* s = k == x->sel ? x->sampler : x->parts[k].sampler;
-        if (!s) continue;
         const Part& P = x->parts[k];
-        s->setBusOverride(!P.fx ? 3 : (P.out >= 1 && P.out <= 4 ? P.out - 1 : -1));
+        const bool plug = k >= kPlugFirst && !P.plugin.empty();
+        eps::Sampler* s = k == x->sel ? x->sampler : x->parts[k].sampler;
+        if (!s && !plug) continue;
         float* tc[8];
         for (int c = 0; c < 8; ++c) tc[c] = T[c].data();
-        s->processChannels(tc, n);
+        if (plug) {                                  // the plugin's audio onto one bus (chip pair):
+            // WS BUS / DRY: DRY (6), FX1 (0), FX2 (4), AUX (2); effect off: AUX
+            const int j = 2 * (k - kPlugFirst);
+            if (static_cast<int>(x->pbuf[j].size()) < n) continue;
+            static const int kPair[5] = {6, 0, 4, 6, 2};
+            const int pr = !P.fx ? 2 : kPair[std::clamp(P.out, 0, 4)];
+            for (int c = 0; c < 8; ++c) std::fill(tc[c], tc[c] + n, 0.f);
+            std::copy(x->pbuf[j].begin(), x->pbuf[j].begin() + n, tc[pr]);
+            std::copy(x->pbuf[j + 1].begin(), x->pbuf[j + 1].begin() + n, tc[pr + 1]);
+        } else {
+            s->setBusOverride(!P.fx ? 3 : (P.out >= 1 && P.out <= 4 ? P.out - 1 : -1));
+            s->processChannels(tc, n);
+        }
         any = true;
         const float gv = trk_gain(P.vol);
         const float gl = (P.pan > 0 ? 1.f - P.pan / 64.f : 1.f) * gv, gr = (P.pan < 0 ? 1.f + P.pan / 64.f : 1.f) * gv;
@@ -4436,10 +4534,15 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     if (x->sampler) x->sampler->setSampleRate(x->sr);
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].sampler) x->parts[k].sampler->setSampleRate(x->sr);
-    // sp[0]: the audio to sample (inlet 4), sp[1], sp[2]: left, right
-    // sp[3 ..]: the AUX outlets
-    for (int c = 0; c < 2 * kAuxPairs; ++c) x->aux[c] = sp[3 + c]->s_vec;
-    dsp_add(eps_perform, 5, x, sp[0]->s_vec, sp[1]->s_vec, sp[2]->s_vec, static_cast<t_int>(sp[0]->s_n));
+    // sp[0]: the audio to sample (inlet 4), sp[1 .. 16]: the plugins of tracks 9-16 (L R),
+    // sp[17], sp[18]: left, right, sp[19 ..]: the AUX outlets
+    const int P0 = 1, O0 = 1 + 2 * kPlugTracks;
+    for (int c = 0; c < 2 * kPlugTracks; ++c) {
+        x->pin[c] = sp[P0 + c]->s_vec;
+        x->pbuf[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
+    }
+    for (int c = 0; c < 2 * kAuxPairs; ++c) x->aux[c] = sp[O0 + 2 + c]->s_vec;
+    dsp_add(eps_perform, 5, x, sp[0]->s_vec, sp[O0]->s_vec, sp[O0 + 1]->s_vec, static_cast<t_int>(sp[0]->s_n));
 }
 
 // ---- lifetime -------------------------------------------------------------------
@@ -4506,6 +4609,10 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->proxy.owner = x;
     inlet_new(&x->obj, &x->proxy.pd, nullptr, nullptr);
     inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
+    for (int c = 0; c < 2 * kPlugTracks; ++c)        // inlets 5-20: the plugins of tracks 9-16, L R
+        inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
+    x->pbuf = new std::vector<float>[2 * kPlugTracks];
+    for (auto& p : x->pin) p = nullptr;
     outlet_new(&x->obj, &s_signal);
     outlet_new(&x->obj, &s_signal);
     x->info = outlet_new(&x->obj, nullptr);
@@ -4574,6 +4681,7 @@ void eps_free(t_eps* x) {
     for (int k = 0; k < kParts; ++k) delete x->parts[k].sampler;
     delete[] x->parts;
     delete[] x->tmp;
+    delete[] x->pbuf;
     delete x->bankq;
     delete x->bank;
     delete x->midi;

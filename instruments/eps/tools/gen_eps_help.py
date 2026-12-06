@@ -17,7 +17,7 @@ import eps_params as T                            # noqa: E402
 import gen_eps_editor as E                        # noqa: E402  (rows and labels of the editor)
 
 OBJ = "eps.i~"
-FILES = ("eps.i~-help.pd", "eps~-help.pd")
+FILES = ("eps.i~-help.pd", "eps~-help.pd", "epsp.i~-help.pd")
 TITLE = "eps.i~ and eps~"
 SUBTITLE = "Ensoniq EPS / EPS-16 PLUS / ASR-10 instruments"
 
@@ -113,6 +113,8 @@ INLETS = [
     "  program change, CC 1 wheel, 2 XCTRL, 4 pedal, 7 volume,",
     "  64 sustain.",
     "1 anything: a message, see Messages.",
+    "eps~ 5-20 signal: the plugins of tracks 9-16, left and right",
+    "  each (epsp.i~ connects them).",
 ]
 
 OUTLETS = [
@@ -656,12 +658,28 @@ def edit_line(nm):
     return f"{nm} ({lbl}) {rng_}: {hlp}"
 
 
+EPSP = [
+    "[epsp.i~ <channel> <pads channel> <library>]: the performance version, eps.i~ plus plugins. "
+    "16 tracks: 1-8 the EPS bank, 9-16 EPS instruments or plugins (juno, tx81z, pdoly8). "
+    "plugin <name> [track] puts a plugin on track 9-16 (the selected one by default), plugin "
+    "none removes it, loading an EPS instrument there replaces it. Each plugin track is an "
+    "[epsp-slot k] inside: it makes the plugin only when it is loaded (only what plays costs "
+    "CPU) and sends its audio back into eps~, so it has volume, pan, the FX1 / FX2 sends and "
+    "the ESP effect like every track. The track's MIDI (its channel, or the keys when it is "
+    "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 FX2 "
+    "AUX onto that bus, effect off onto AUX, DAC pairs past the effect.",
+    "The plugins are the bare externals (juno~, tx81zn~ with the ROM and battery RAM beside it, "
+    "pdoly8~) on Pd's path, as bela-workstation installs them. Their presets, the PLUGINS folder "
+    "of the browser and their editing on the Launchkey follow.",
+]
+
+
 def main():
     rows = [(f"{title}  {E.cc_text([n for n in names if n])}".replace(":", ""), [n for n in names if n])
             for title, names in E.ROWS]
     H.write([os.path.normpath(os.path.join(HERE, "..", "pd", f)) for f in FILES],
             title=TITLE, subtitle=SUBTITLE, obj=OBJ, credits=CREDITS,
-            sections=[("text", OBJ, OBJECT), ("text", "Editor", EDITOR),
+            sections=[("text", OBJ, OBJECT), ("text", "epsp.i~ (performance)", EPSP), ("text", "Editor", EDITOR),
                       ("text", "Launchkey", LAUNCHKEY),
                       ("lines", "Inlet", INLETS), ("lines", "Outlets", OUTLETS),
                       ("text", "Library and saving", PRESETS),

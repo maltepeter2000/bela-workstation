@@ -15,7 +15,7 @@ MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
 lib.name = eps~
 class.sources = eps~.cpp
 common.sources = $(ENGINE) $(MUSASHI)
-datafiles = eps~-help.pd epscc.pd epspads.pd epsedit.pd lkdisplay.pd eps.i~.pd eps.i~-help.pd
+datafiles = eps~-help.pd epscc.pd epspads.pd epsedit.pd lkdisplay.pd eps.i~.pd eps.i~-help.pd epsp.i~.pd epsp.i~-help.pd epsp-slot.pd
 
 cflags = -Iengine $(MUSASHI_FLAGS) -fvisibility=hidden -pthread
 cxx.flags = -std=c++17
@@ -50,7 +50,7 @@ mac-zig: $(SOURCES)
 	done
 	$(LIPO) -create $(MACDIR)/eps.aarch64 $(MACDIR)/eps.x86_64 -output '$(MACDIR)/eps~.pd_darwin'
 	rm -f $(MACDIR)/eps.aarch64 $(MACDIR)/eps.x86_64
-	cp 'eps~-help.pd' epscc.pd epspads.pd epsedit.pd lkdisplay.pd 'eps.i~.pd' 'eps.i~-help.pd' $(MACDIR)/
+	cp 'eps~-help.pd' epscc.pd epspads.pd epsedit.pd lkdisplay.pd 'eps.i~.pd' 'eps.i~-help.pd' 'epsp.i~.pd' 'epsp.i~-help.pd' epsp-slot.pd $(MACDIR)/
 
 # ---- Bela Gem (64-bit ARM, Cortex-A53), cross-built from Linux ------------------
 #   make bela-gem   eps~.pd_linux and the abstractions into ../../../build/bela-gem (all
@@ -65,10 +65,10 @@ bela-gem: $(SOURCES)
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 \
 	  -Iengine -I../third_party/pd -pthread $(MUSASHI_FLAGS) \
 	  -fPIC -fvisibility=hidden -shared -s -o '$(GEMDIR)/eps~.pd_linux' 'eps~.cpp' $(ENGINE) ../build/gem-*.o
-	cp epscc.pd epspads.pd lkdisplay.pd $(GEMDIR)/
+	cp epscc.pd epspads.pd lkdisplay.pd epsp-slot.pd $(GEMDIR)/
 
 # ---- generated files ---------------------------------------------------------
-#   make gen        parameter header, controller layer, pads, editor, help patch and eps.i~ (last)
+#   make gen        parameter header, controller layer, pads, editor, help patch, eps.i~ and epsp.i~ (last)
 gen:
 	python3 ../tools/gen_eps_tables.py
 	python3 ../tools/eps_params.py
@@ -79,6 +79,7 @@ gen:
 	python3 ../tools/gen_eps_help.py
 	python3 ../../../common/tools/lkdisplay.py lkdisplay.pd
 	python3 ../tools/gen_eps_inst.py
+	python3 ../tools/gen_epsp.py
 
 # ---- tests of the engine (loader, ES5505, sampler) ----------------------------
 #   make test       synthetic fixtures (tests/make_fixtures.py), ASan/UBSan

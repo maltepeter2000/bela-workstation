@@ -131,7 +131,7 @@ def bank_rewrite(lines, f):
 def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkdisplay=None,
           midi=("raw", 2), pads_channel_rule=True, more_edits=(), save=True, store_writes=False,
           editor_bank=None, channel_msg="channel", clock=False, dir_msgs=(), sig_in=None, adc_in=False,
-          surface=False, arg3=None, aux_dac=0):
+          surface=False, arg3=None, aux_dac=0, plugins=None):
     """obj: 'juno.i~', ext: the external with its arguments ('juno~'), short: bus name,
     edit / cc / pads / nav / lkdisplay: paths of the generated abstractions,
     edit_title: the title of the bare editor ('juno~ editor'), more_edits: [(path, name)] more
@@ -151,7 +151,10 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     surface: the external drives the Launchkey itself (eps~): no controller layer and no pads
     abstraction (cc=None, pads=None); at load `padchannel <argument 2, 10 if none>` and `lk 1`.
     arg3: (message, text) with surface: argument 3 goes to the external at load as `message $3`
-    (eps~: libarg, the library folder)."""
+    (eps~: libarg, the library folder).
+    plugins: (slot abstraction, first track, count, first signal inlet) (epsp.i~: epsp-slot,
+    9, 8, 4): one [slot <track>] per track, fed by the external's messages, its two signal
+    outlets into the external's inlets first + 2k, first + 2k + 1."""
     bus = "\\$0-" + short
     extname = ext.split()[0]
     title_re = r"^(#X obj \d+ \d+ cnv 10 10 10 empty empty )" + re.escape(edit_title.replace(" ", "\\ ")) + "(?= )"
@@ -308,6 +311,18 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
             midi_src.append((mc, 0, 0))
         my += 15
 
+    slots = []
+    if plugins:                                  # the plugin tracks: above the external
+        sab, ft, cnt, fin = plugins
+        py = my + 10
+        note(X, py, f"plugins: tracks {ft}-{ft + cnt - 1} ({sab} k \\, made when loaded)", 60)
+        rs = add(f"#X obj {X} {py + 30} r {bus}-out;")
+        for i in range(cnt):
+            sl = add(f"#X obj {X + (i % 4) * 120} {py + 65 + (i // 4) * 30} {sab} {ft + i};")
+            con(rs, 0, sl, 0)
+            slots.append((sl, fin + 2 * i))
+        my = py + 65 + ((cnt + 3) // 4) * 30 + 10
+
     # ---- the external and the outlets (left)
     jy = my + 30
     jn = add(f"#X obj {X} {jy} {ext};")
@@ -315,6 +330,8 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         con(a, o, jn, 0)
     for a, o, i in midi_src:
         con(a, o, jn, i)
+    for sl, i in slots:
+        con(sl, 0, jn, i); con(sl, 1, jn, i + 1)
     if sgi is not None:
         con(sgi, 0, jn, sig_in)
     for m in adc_out:

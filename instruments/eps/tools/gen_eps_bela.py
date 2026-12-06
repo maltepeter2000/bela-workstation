@@ -147,11 +147,16 @@ def build():
     for k in range(4):
         a_ = top.add(f"dac~ {2 * k + 3} {2 * k + 4}", 10 + 80 * k, 320)
         top.con(j, 3 + 2 * k, a_, 0); top.con(j, 4 + 2 * k, a_, 1)
+    # the plugin tracks 9-16 (epsp): made when loaded (plugin juno / tx81z / pdoly8), audio back
+    for i in range(8):
+        sl = top.add(f"epsp-slot {9 + i}", 10 + 100 * (i % 4), 160 + 25 * (i // 4))
+        top.con(j, 2, sl, 0); top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i)
     so = top.add("s eps-out", 400, 270); top.con(j, 2, so, 0)
     rf = top.add("route float", 500, 270); top.con(j, 2, rf, 0)
     mo = top.add("midiout", 500, 350); top.con(rf, 0, mo, 0)
     lk = top.add("lkdisplay", 590, 310); top.con(rf, 1, lk, 0); top.con(lk, 0, mo, 0)
-    top.note("dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the "
+    top.note("epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]), their externals "
+             "from bela-workstation too. dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the "
              "two audio outputs). midiout, the first MIDI port (the Launchkey): LEDs, encoder "
              "values, display.", 10, 360)
     top.sub(midi_sub(), 10, 440)
