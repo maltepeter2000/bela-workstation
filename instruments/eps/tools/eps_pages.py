@@ -32,7 +32,8 @@ import eps_edit_params as E                       # noqa: E402
 PAGES = [
     ("T1", "TRACK", -1, [("VOL", "VOLUME", "t:vol"), ("PAN", "PAN", "t:pan"),
                          ("FX1", "FX1 SEND", "t:send1"), ("FX2", "FX2 SEND", "t:send2"),
-                         ("CHIN", "MIDI IN", "t:ch"), ("CHOU", "MIDI OUT", "t:mout"), None, None]),
+                         ("CHIN", "MIDI IN", "t:ch"), ("CHOU", "MIDI OUT", "t:mout"), None,
+                         ("OUT", "OUTPUT", "t:out")]),
     ("P1", "PERFORM", -1, [("CUT", "CUTOFF", "c:cut"), ("CUT2", "CUTOFF 2", "c:cut2"),
                            ("FATT", "F ATTACK", "c:fatt"), ("FDEC", "F DECAY", "c:fdec"),
                            ("FREL", "F RELEASE", "c:frel"), ("AATT", "A ATTACK", "c:att"),

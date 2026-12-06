@@ -569,7 +569,7 @@ LAUNCHKEY = [
     "the track (1-16) that loads, plays on the keys and is edited. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
     "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 3 FX1 send, 4 FX2 send, 5 MIDI in, "
-    "6 MIDI out of the selected track, the display shows TRK n and its instrument), page 2 is "
+    "6 MIDI out, 8 output (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
     "P1 PERFORM, page 3 is P2 PLAY.",
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "

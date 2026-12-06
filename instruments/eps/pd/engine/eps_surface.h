@@ -9,8 +9,8 @@
 //         > <: through the folder shown (nothing loads), OPEN: a folder: into it, a patch:
 //         load it; EXIT: one level up (the top: the library, images as folders). The display
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
-//         encoders: CC page 1 = T1 TRACK (volume, pan, FX1, FX2, MIDI in, MIDI out of the
-//         track), CC page 2 = P1 PERFORM, CC page 3 = P2 PLAY
+//         encoders: CC page 1 = T1 TRACK (volume, pan, FX1, FX2, MIDI in, MIDI out, -, output
+//         of the track), CC page 2 = P1 PERFORM, CC page 3 = P2 PLAY
 //   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on),
 //         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO
 //         ENV1-3, after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the
