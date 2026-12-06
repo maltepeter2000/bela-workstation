@@ -758,6 +758,20 @@ void lk_plug_show(t_eps* x) {
     P.prow = std::clamp(P.prow, 0, d->rows - 1);
     std::string up = P.plugin;
     for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+    // the plugin reports the row's values (they come back at once as plugmsg info): the
+    // encoders get them with the next refresh. juno dump, tx81z dumpreq, pdoly8 ninfo <name>
+    {
+        t_atom a[3];
+        SETFLOAT(&a[0], x->sel + 1);
+        if (P.plugin == "pdoly8") {
+            SETSYMBOL(&a[1], gensym("ninfo"));
+            for (const char* nm : d->row[P.prow].names)
+                if (*nm) { SETSYMBOL(&a[2], gensym(nm)); outlet_anything(x->info, gensym("plugctl"), 3, a); }
+        } else {
+            SETSYMBOL(&a[1], gensym(P.plugin == "juno" ? "dump" : "dumpreq"));
+            outlet_anything(x->info, gensym("plugctl"), 2, a);
+        }
+    }
     const std::string ctx = "TRK " + std::to_string(x->sel + 1) + " " + up;
     if (lk_drawing(x)) lk_screen(x, 10, ctx, lk_up(d->row[P.prow].title, 21), "");
     else out_display_text(x, ctx, d->row[P.prow].title);
