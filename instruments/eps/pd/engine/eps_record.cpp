@@ -169,4 +169,116 @@ int placeRecording(Instrument &in, RecordDest dest, int layer, int ws, const std
     return idx;
 }
 
+std::vector<uint32_t> findChops(const std::vector<int16_t> &pcm, double rate, int sens, int limit) {
+    std::vector<uint32_t> cuts{0};
+    const size_t n = pcm.size();
+    limit = std::clamp(limit, 2, 32);
+    sens = std::clamp(sens, 1, 10);
+    const size_t hop = std::max<size_t>(16, size_t(rate * 0.005));          // 5 ms frames
+    if (n < hop * 4) return cuts;
+    std::vector<double> e;                                                   // energy per frame
+    for (size_t i = 0; i + hop <= n; i += hop) {
+        double s = 0;
+        for (size_t j = 0; j < hop; ++j) s += double(pcm[i + j]) * pcm[i + j];
+        e.push_back(s / double(hop) + 1.0);
+    }
+    const double peak = *std::max_element(e.begin(), e.end());
+    const double floorE = peak * 1e-5;                                       // -50 dB
+    const double riseDb = 3.0 + (10 - sens) * 2.0;                          // sens 10: 3 dB .. 1: 21 dB
+    const double rise = std::pow(10.0, riseDb / 10.0);
+    const size_t gap = std::max<size_t>(1, size_t(0.05 * rate / double(hop)));   // 50 ms apart
+    struct On { size_t frame; double strength; };
+    std::vector<On> on;
+    for (size_t f = 3; f < e.size(); ++f) {
+        const double before = (e[f - 1] + e[f - 2] + e[f - 3]) / 3.0;
+        if (e[f] < floorE || e[f] < before * rise) continue;
+        const double st = e[f] / before;
+        if (!on.empty() && f - on.back().frame < gap) {                      // the stronger of two close ones
+            if (st > on.back().strength) on.back() = {f, st};
+            continue;
+        }
+        if (f < gap) continue;                                               // the start is cut 0
+        on.push_back({f, st});
+    }
+    std::sort(on.begin(), on.end(), [](const On &a, const On &b) { return a.strength > b.strength; });
+    if (on.size() > size_t(limit - 1)) on.resize(size_t(limit - 1));
+    for (const On &o : on) {
+        // back to the zero crossing before the frame (at most 5 ms)
+        size_t c = o.frame * hop;
+        for (size_t k = 0; k < hop && c > 1; ++k, --c)
+            if ((pcm[c - 1] <= 0 && pcm[c] > 0) || (pcm[c - 1] >= 0 && pcm[c] < 0)) break;
+        cuts.push_back(uint32_t(c));
+    }
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+    return cuts;
+}
+
+int placeChop(Instrument &in, int layer, bool replace, const std::vector<int16_t> &pcm, int rateIndex,
+              int root, int sens, int limit, int &count, std::string &err) {
+    count = 0;
+    if (pcm.empty()) { err = "nothing recorded"; return 0; }
+    if (layer == -1) {                   // into a new layer
+        if (in.layers.size() >= 8) { err = "8 layers already"; return 0; }
+        in.layers.push_back(newLayer(int(in.layers.size()) + 1));
+        layer = int(in.layers.size()) - 1;
+        in.patches[0] |= 1 << layer;
+        in.keyDownLayers |= 1 << layer;
+    }
+    if (layer < 0 || layer >= int(in.layers.size())) { err = "no such layer"; return 0; }
+    Layer &L = in.layers[size_t(layer)];
+    if (replace) {                       // the layer's copies and what they copy go
+        std::vector<int> gone;
+        for (const auto &kv : in.waveSamples) {
+            bool here = false;
+            for (uint8_t k : L.keyMap) if (k == kv.first) here = true;
+            if (here && kv.second.copyOfWaveSample) {
+                gone.push_back(kv.first);
+                gone.push_back(kv.second.copyOfWaveSample);
+            }
+        }
+        for (int g : gone) {
+            in.waveSamples.erase(g);
+            for (Layer &l : in.layers) for (uint8_t &k : l.keyMap) if (k == g) k = 0;
+        }
+    }
+    const double rate = sampleRateOfIndex(rateIndex);
+    std::vector<uint32_t> cuts = findChops(pcm, rate, sens, limit);
+    const uint32_t n = uint32_t(pcm.size());
+    root = std::clamp(root, 21, 108);
+    const int keys = 108 - root + 1;
+    if (int(cuts.size()) > keys) cuts.resize(size_t(keys));
+    int first = 0;
+    for (size_t i = 0; i < cuts.size(); ++i) {
+        const int idx = freeIndex(in);
+        if (!idx) { if (!first) { err = "127 wavesamples already"; return 0; } break; }
+        const uint32_t a = cuts[i], b = i + 1 < cuts.size() ? cuts[i + 1] : n;
+        WaveSample w = newWaveSample(idx);
+        w.sampleRateIndex = rateIndex;
+        w.sampleRate = sampleRateOfIndex(rateIndex);
+        w.rootNote = root + int(i);
+        if (!first) {
+            w.pcm = pcm;
+            w.pcm.resize(pcm.size() + kTail, 0);
+        } else {
+            w.copyOfWaveSample = first;
+            w.copyOfLayer = layer;
+        }
+        w.rawStart = a << 9;
+        w.rawEnd = b << 9;
+        w.rawLoopStart = a << 9;
+        w.rawLoopEnd = b << 9;
+        w.sampleStart = a;
+        w.sampleEnd = b;
+        w.loopStart = a;
+        w.loopEnd = b;
+        in.waveSamples[idx] = std::move(w);
+        L.keyMap[size_t(root + int(i) - Layer::kFirstNote)] = uint8_t(idx);
+        if (!first) first = idx;
+        ++count;
+    }
+    updateKeyRanges(in, layer);
+    return first;
+}
+
 } // namespace eps

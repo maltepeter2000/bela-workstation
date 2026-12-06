@@ -19,7 +19,7 @@
 
 namespace eps {
 
-enum class RecordDest { NewWaveSample = 0, Replace = 1, NewLayer = 2, NewInstrument = 3 };
+enum class RecordDest { NewWaveSample = 0, Replace = 1, NewLayer = 2, NewInstrument = 3, NewChop = 4, ReplaceChop = 5 };
 
 // The recording at an EPS sample rate: band-limited (windowed sinc, cutoff 0.45 of the
 // lower rate, as the EPS's input filter follows the sample rate) and 16 bit.
@@ -30,6 +30,15 @@ std::vector<int16_t> resampleRecording(const std::vector<float> &in, double from
 // number of the wavesample, 0 on error; layerOut = its layer's position.
 int placeRecording(Instrument &in, RecordDest dest, int layer, int ws, const std::vector<int16_t> &pcm,
                    int rateIndex, int root, int &layerOut, std::string &err);
+
+// CHOP: the recording cut at its transients (sens 1..10: how small a rise counts, limit 2..32:
+// the most pieces, the strongest cuts kept), each piece a wavesample of one key from root
+// upwards (root key that key, no loop, start and end of its piece; the first holds the data,
+// the others are copies of it). ReplaceChop first deletes the layer's copies and what they
+// copy. layer -1: a new layer. Returns the first wavesample, 0 on error; count = the pieces.
+std::vector<uint32_t> findChops(const std::vector<int16_t> &pcm, double rate, int sens, int limit);
+int placeChop(Instrument &in, int layer, bool replace, const std::vector<int16_t> &pcm, int rateIndex,
+              int root, int sens, int limit, int &count, std::string &err);
 
 // Root key of a new wavesample: the keys of the layer between the midpoints to the
 // neighbours' root keys (as the OS does after PLAY ROOT KEY).

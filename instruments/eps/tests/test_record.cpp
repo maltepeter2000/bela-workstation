@@ -101,6 +101,33 @@ int main(int argc, char **argv) {
     CHECK(key(in, 0, 57) == 3 && key(in, 0, 58) == 1 && key(in, 0, 64) == 1 && key(in, 0, 65) == 3);
     CHECK(in.waveSamples[1].keyLow == 58 && in.waveSamples[1].keyHigh == 64);
 
+    // CHOP: four hits, cut at their starts, one key each from the root
+    {
+        const double sr = sampleRateOfIndex(kRecordRateIndex[1]);
+        std::vector<int16_t> hits(size_t(sr * 2.0), 0);
+        for (int h = 0; h < 4; ++h)
+            for (size_t j = 0; j < size_t(sr * 0.2); ++j)
+                hits[size_t(sr * 0.5 * h) + j + 100] = int16_t(20000.0 * std::exp(-double(j) / (sr * 0.05)) *
+                                                              std::sin(double(j) * 0.3));
+        const auto cuts = findChops(hits, sr, 5, 16);
+        CHECK(cuts.size() == 4);
+        CHECK(findChops(hits, sr, 5, 2).size() == 2);                       // the limit
+        Instrument c;
+        newInstrument(c);
+        c.layers.push_back(newLayer(1));
+        int count = 0;
+        const int f = placeChop(c, 0, false, hits, kRecordRateIndex[1], 48, 5, 16, count, err);
+        CHECK(f == 1 && count == 4 && c.waveSamples.size() == 4);
+        CHECK(key(c, 0, 48) == 1 && key(c, 0, 49) == 2 && key(c, 0, 51) == 4 && key(c, 0, 52) == 0);
+        CHECK(c.waveSamples[2].copyOfWaveSample == 1 && c.waveSamples[2].rootNote == 49);
+        CHECK(c.waveSamples[2].sampleStart == c.waveSamples[1].sampleEnd && c.waveSamples[4].sampleEnd == hits.size());
+        // REPLACE CHOP: the old pieces go, new ones come
+        placeChop(c, 0, true, hits, kRecordRateIndex[1], 60, 5, 3, count, err);
+        CHECK(count == 3 && c.waveSamples.size() == 3 && key(c, 0, 48) == 0 && key(c, 0, 62) != 0);
+        Instrument back2;
+        CHECK(rebuild(c, back2) && back2.waveSamples.size() == 3);
+    }
+
     // the file: read back, what plays is the same
     Instrument back;
     CHECK(rebuild(in, back));

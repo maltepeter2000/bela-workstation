@@ -23,7 +23,10 @@ LkRange lk_rec_range(const std::string& n) {
     if (n == "rate") return {0, 6};
     if (n == "thresh") return {0, 19};
     if (n == "pre") return {0, 127};
-    if (n == "input" || n == "dest") return {0, 3};
+    if (n == "input") return {0, 3};
+    if (n == "dest") return {0, 5};
+    if (n == "chopsens") return {1, 10};
+    if (n == "choplimit") return {2, 32};
     return {0, 1};                                   // monitor
 }
 
@@ -68,6 +71,8 @@ int lk_rec_value(const t_eps* x, const std::string& n) {
     if (n == "pre") return R.pre;
     if (n == "input") return R.input;
     if (n == "dest") return R.dest;
+    if (n == "chopsens") return R.chopSens;
+    if (n == "choplimit") return R.chopLimit;
     return R.monitor ? 1 : 0;
 }
 
@@ -268,7 +273,8 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             const std::string n = c.target;
             const int v = lk_rec_value(x, n);
             static const char* const kIn[4] = {"INLET", "IN 1", "IN 2", "IN 1+2"};
-            names = n != "thresh" && n != "pre";
+            names = n != "thresh" && n != "pre" && n != "chopsens" && n != "choplimit";
+            if (n == "chopsens" || n == "choplimit") return std::to_string(v);
             if (n == "rate") return rate_text(rec_rate_hz(*x->rec));
             if (n == "input") return kIn[v];
             if (n == "dest") return kDestNames[v];
@@ -682,20 +688,24 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
                 S.smplWs = 0;
                 lk_smpl_show(x);
             } else {
-                lk_send(x, "sel layer " + std::to_string(S.smplLayer + 1));   // the wavesamples of that layer
+                if (!S.smplNewLayer) lk_send(x, "sel layer " + std::to_string(S.smplLayer + 1));   // its wavesamples
                 S.smplWs = 0;
                 lk_smpl_show(x);
             }
         } else if (a == "@smplgo") {                  // the answers: record
             eps::Surface& S = *x->lk;
-            if (S.smplNewLayer) lk_send(x, "rec dest 2");
-            else {
+            const bool chop = S.smplWs == 1 || S.smplWs == 2;
+            if (S.smplNewLayer) {
+                if (chop) lk_send(x, "rec chopnewlayer 1");
+                lk_send(x, chop ? "rec dest 4" : "rec dest 2");
+            } else {
                 lk_send(x, "sel layer " + std::to_string(S.smplLayer + 1));
-                if (S.smplWs > 0) {
-                    lk_send(x, "sel ws " + std::to_string(S.smplWs));
+                if (S.smplWs == 0) lk_send(x, "rec dest 0");
+                else if (S.smplWs == 1) lk_send(x, "rec dest 4");
+                else if (S.smplWs == 2) lk_send(x, "rec dest 5");
+                else {
+                    lk_send(x, "sel ws " + std::to_string(S.smplWs - 2));
                     lk_send(x, "rec dest 1");
-                } else {
-                    lk_send(x, "rec dest 0");
                 }
             }
             lk_send(x, "rec start");
@@ -768,7 +778,8 @@ void lk_smpl_show(t_eps* x) {
         }
     } else {
         q = "NEW SAMPLE?";
-        a = S.smplWs == 0 ? "NEW SAMPLE" : "REPLACE WS" + std::to_string(S.smplWs);
+        static const char* const kFirst[3] = {"NEW SAMPLE", "NEW CHOP", "REPLACE CHOP"};
+        a = S.smplWs < 3 ? kFirst[S.smplWs] : "REPLACE WS" + std::to_string(S.smplWs - 2);
     }
     if (!lk_drawing(x)) { out_display_text(x, q, a); return; }
     std::string a1, b1;
@@ -788,8 +799,9 @@ bool lk_encoder(t_eps* x, int cc, int v) {
                 S.smplNewLayer = k >= layers;
                 S.smplLayer = std::min(k, layers - 1);
             } else {
-                const int n = S.smplLayer < layers ? int(x->editor->layerWaveSamples(in).size()) : 0;
-                S.smplWs = lk_k127(v, n + 1);
+                // NEW SAMPLE, NEW CHOP, REPLACE CHOP, REPLACE WS 1..n (a new layer: the first two)
+                const int n = S.smplNewLayer ? 0 : int(x->editor->layerWaveSamples(in).size());
+                S.smplWs = lk_k127(v, S.smplNewLayer ? 2 : 3 + n);
             }
             lk_smpl_show(x);
         }

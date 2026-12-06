@@ -103,7 +103,7 @@ Surface::Actions Surface::smpl(const Status &st) {
         case 0: smplAsk = 0; return {"rec level 1"};
         case 1:                                      // INTO LAYER?, NEW SAMPLE?, then record
             if (smplAsk == 0) { smplAsk = 1; return {"@smplask"}; }
-            if (smplAsk == 1 && !smplNewLayer) { smplAsk = 2; return {"@smplask"}; }
+            if (smplAsk == 1) { smplAsk = 2; return {"@smplask"}; }
             smplAsk = 0;
             return {"@smplgo"};
         case 4: return {"rec root 60"};              // ROOT KEY?: SMPL is C3

@@ -200,7 +200,11 @@ messages) works as SAMPLE on the EPS-16 PLUS, without a waveform display:
   and the loop if it fits stay), a new layer, a new instrument (UNNAMED INST).
 - **ROOT KEY?** after stop: the next key is the root key (Launchkey SMPL: C3). A new wavesample
   gets A0 to C8 in its layer, as on the EPS; a replaced one keeps its keys. Launchkey: SMPL asks
-  INTO LAYER? and NEW SAMPLE? before recording (encoder 1), another pad cancels; `rec learn root|lo|hi`
+  INTO LAYER? and NEW SAMPLE? before recording (encoder 1: NEW SAMPLE, NEW CHOP, REPLACE CHOP,
+  REPLACE WS k), another pad cancels. CHOP (`placeChop`, `findChops`): energy rises of 5 ms frames
+  (CHOP SENS 1-10 = 21..3 dB over the 15 ms before, 50 ms apart, the strongest CHOP LIMIT - 1 kept,
+  back to a zero crossing), one key per piece from the root key, copies of the first with their
+  own start and end; REPLACE CHOP deletes the layer's copies and their originals first; `rec learn root|lo|hi`
   (root key / low key / high key in the editor) and the cells `w_keylo` / `w_keyhi` change the
   key range in the layer's key map.
 

@@ -614,6 +614,9 @@ struct Recorder {
     int thresh = 0;               // 0..19: the star of the level display, 0 = at once
     int pre = 15;                 // pre-trigger in ms (0..127)
     int dest = 0;                 // eps::RecordDest
+    int chopSens = 5;             // CHOP: 1 (only big rises) .. 10 (small ones too)
+    int chopLimit = 16;           // CHOP: the most pieces, 2 .. 32
+    bool chopNewLayer = false;    // CHOP into a new layer (rec chopnewlayer 1, for the next recording)
     int input = 1;                // eps.i~: Pd's audio input 0 none, 1 in 1, 2 in 2, 3 both
     bool monitor = false;         // hear the input (on / off, independent of level and recording)
     std::vector<float> mon;       // the input of one block (it may share its buffer with an output)
@@ -1974,7 +1977,7 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
 
 // ---- the wave recorder ---------------------------------------------------------------
 
-const char* const kDestNames[4] = {"new_WS", "replace_WS", "new_layer", "new_inst"};
+const char* const kDestNames[6] = {"new_WS", "replace_WS", "new_layer", "new_inst", "new_chop", "replace_chop"};
 const char* const kRecStates[5] = {"off", "level", "armed", "recording", "rootkey"};
 
 int rec_rate_hz(const Recorder& R) { return eps::sampleRateOfIndex(eps::kRecordRateIndex[R.rate]); }
@@ -2169,10 +2172,19 @@ void rec_place(t_eps* x, int root) {
     R.result = res;
     const int layer = x->editor->layer, ws = x->editor->ws, idx = eps::kRecordRateIndex[R.rate];
     const double from = R.recSr, to = rec_rate_hz(R);
-    R.job = [base, rec, res, dest, layer, ws, idx, from, to, root](eps::Instrument& out, std::string& err) {
+    const int sens = R.chopSens, limit = R.chopLimit;
+    const bool chopNewLayer = R.chopNewLayer;
+    R.chopNewLayer = false;
+    R.job = [base, rec, res, dest, layer, ws, idx, from, to, root, sens, limit, chopNewLayer](eps::Instrument& out, std::string& err) {
         const std::vector<int16_t> pcm = eps::resampleRecording(*rec, from, to);
-        int layerOut = 0;
-        const int n = eps::placeRecording(*base, dest, layer, ws, pcm, idx, root, layerOut, err);
+        int layerOut = layer, n = 0, count = 0;
+        if (dest == eps::RecordDest::NewChop || dest == eps::RecordDest::ReplaceChop) {
+            const int into = chopNewLayer ? -1 : layer;
+            n = eps::placeChop(*base, into, dest == eps::RecordDest::ReplaceChop, pcm, idx, root, sens, limit, count, err);
+            layerOut = into < 0 ? int(base->layers.size()) - 1 : layer;
+        }
+        else
+            n = eps::placeRecording(*base, dest, layer, ws, pcm, idx, root, layerOut, err);
         if (!n) return false;
         std::vector<uint8_t> file;
         if (!eps::buildInstrument(*base, file, err)) return false;
@@ -2233,7 +2245,13 @@ void rec_command(t_eps* x, int argc, t_atom* argv) {
         R.pre = std::clamp(n, 0, 127);
     } else if (w == "dest") {
         if (!idle) return;
-        R.dest = std::clamp(n, 0, 3);
+        R.dest = std::clamp(n, 0, 5);
+    } else if (w == "chopsens") {
+        R.chopSens = std::clamp(n, 1, 10);
+    } else if (w == "chopnewlayer") {
+        R.chopNewLayer = n != 0;
+    } else if (w == "choplimit") {
+        R.chopLimit = std::clamp(n, 2, 32);
     } else if (w == "input") {
         R.input = std::clamp(n, 0, 3);
     } else if (w == "monitor") {

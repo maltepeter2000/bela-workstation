@@ -242,7 +242,10 @@ MESSAGES = [
     "rec pre ms: pre-trigger, 0 to 127 ms (default 15).",
     "rec dest n: 0 a new wavesample in the selected layer, 1",
     "  replace the selected wavesample, 2 a new layer, 3 a new",
-    "  instrument.",
+    "  instrument, 4 NEW CHOP, 5 REPLACE CHOP (in the selected",
+    "  layer, rec chopnewlayer 1: the next chop into a new one).",
+    "rec chopsens 1-10, rec choplimit 2-32: CHOP's sensitivity",
+    "  and the most pieces.",
     "rec level 0/1: the level display (recmeter) without",
     "  recording.",
     "rec start: record (from the threshold). rec stop: stop, then",
@@ -540,9 +543,13 @@ LAUNCHKEY = [
     "TO INST, SAVE BANK EFFECT, DELETE INST EFFECT, CMD pressed twice runs it. The values as "
     "the EPS shows them.",
     "SMPL: the SAMPLE page E18 and the level display. Pressed again: INTO LAYER? (encoder 1: "
-    "the layers, NEW LAYER), again: NEW SAMPLE? (NEW SAMPLE or REPLACE WS k of that layer, not "
-    "after NEW LAYER), again: record (from the threshold), again: stop, then ROOT KEY? (a key, "
-    "or SMPL: C3). Any other pad cancels. Without an instrument it samples a new one. After a wavesample command encoder 1 "
+    "the layers, NEW LAYER), again: NEW SAMPLE? (NEW SAMPLE, NEW CHOP, REPLACE CHOP or "
+    "REPLACE WS k of that layer), again: record (from the threshold), again: stop, then ROOT "
+    "KEY? (a key, or SMPL: C3). Any other pad cancels. Without an instrument it samples a new "
+    "one. CHOP: the recording is cut at its transients (CHOP SENS 1-10 on encoder 5, CHOP "
+    "LIMIT 2-32 pieces on encoder 6, the strongest cuts kept), the pieces lie on one key each "
+    "from the root key up, all from the one sample with their own start and end, no loop. "
+    "REPLACE CHOP deletes the layer's copies and what they copy first. After a wavesample command encoder 1 "
     "plays the old (left) or the new version (right), CMD (now green) keeps the one playing.",
     "The display: one small line (page, layer, wavesample), then two big lines of 10, the "
     "chosen option underlined, or a picture (envelope, filters, LFO). After a page change it "

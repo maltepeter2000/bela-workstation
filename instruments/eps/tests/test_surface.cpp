@@ -125,8 +125,8 @@ int main() {
     CHECK(has(S.pad(50, true, 13110, st), "@smplask") && S.smplAsk == 2);
     CHECK(has(S.pad(50, true, 13120, st), "@smplgo") && S.smplAsk == 0);
     S.pad(50, true, 13130, st);
-    S.smplNewLayer = true;                 // NEW LAYER: no NEW SAMPLE? question
-    CHECK(has(S.pad(50, true, 13140, st), "@smplgo"));
+    S.smplNewLayer = true;                 // NEW LAYER: NEW SAMPLE? too (sample or chop)
+    CHECK(has(S.pad(50, true, 13140, st), "@smplask") && has(S.pad(50, true, 13145, st), "@smplgo"));
     S.smplNewLayer = false;
     S.pad(50, true, 13150, st);
     CHECK(has(S.pad(40, true, 13160, st), "@smplcancel") && S.smplAsk == 0 && S.page == page("E18"));   // another pad

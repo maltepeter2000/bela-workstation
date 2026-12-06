@@ -104,7 +104,7 @@ public:
     int smplAsk = 0;
     int smplLayer = 0;       // the layer chosen (0-based)
     bool smplNewLayer = false;
-    int smplWs = 0;          // 0 a new wavesample, k: replace wavesample k of the layer (position)
+    int smplWs = 0;          // 0 NEW SAMPLE, 1 NEW CHOP, 2 REPLACE CHOP, 2 + k: REPLACE WS k (position)
     int cmdPick = 0;         // the command chosen in that list (eps~ keeps the list)
     static bool hasCommands(int area);
     int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX
