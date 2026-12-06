@@ -9,7 +9,7 @@ constexpr uint8_t kN = 1 << 7, kC = 1 << 6, kV = 1 << 5, kLT = 1 << 4, kZ = 1 <<
 constexpr uint8_t kFlagMask = kN | kC | kV | kLT | kZ;
 
 inline uint8_t flagTo(uint8_t ccr, uint8_t f, bool s) { return s ? uint8_t(ccr | f) : uint8_t(ccr & ~f); }
-inline int32_t sext24(int32_t v) { return (v & 0x00800000) ? (v | ~0x00ffffff) : (v & 0x00ffffff); }
+inline int32_t sext24(int32_t v) { return int32_t(uint32_t(v) << 8) >> 8; }   // bit 23 up
 
 inline int32_t add(int32_t a, int32_t b, uint8_t &flags) {
     const int32_t aSign = a & 0x00800000, bSign = b & 0x00800000;
@@ -59,6 +59,7 @@ void ES5510::reset() {
     pc_ = 0;
     std::fill(std::begin(gpr_), std::end(gpr_), 0);
     std::fill(std::begin(instr_), std::end(instr_), 0);
+    for (int i = 0; i < 160; ++i) decode(i);
     std::fill(dram_.begin(), dram_.end(), int16_t(0));
     state_ = Running;
     dilLatch_ = dolLatch_ = gprLatch_ = 0;
@@ -70,8 +71,7 @@ void ES5510::reset() {
     sigreg_ = 0;
     mulshift_ = 2;
     ram_ = ramP_ = ramPP_ = Ram{};
-    alu_ = Alu{};
-    mac_ = Mac{};
+    pipe_ = Pipe{};
     dolCount_ = 0;
 }
 
@@ -142,9 +142,9 @@ void ES5510::hostWrite(int reg, uint8_t data) {
         else if (data >= 0xea) gprLatch_ = readReg(data);
         break;
     case 0xa0: writeReg(data, gprLatch_); break;
-    case 0xc0: if (data < 0xa0) instr_[data] = instrLatch_ & 0xffffffffffffULL; break;
+    case 0xc0: if (data < 0xa0) { instr_[data] = instrLatch_ & 0xffffffffffffULL; decode(data); } break;
     case 0xe0:
-        if (data < 0xa0) instr_[data] = instrLatch_ & 0xffffffffffffULL;
+        if (data < 0xa0) { instr_[data] = instrLatch_ & 0xffffffffffffULL; decode(data); }
         writeReg(data, gprLatch_);
         break;
     }
@@ -227,7 +227,7 @@ void ES5510::writeDol(int32_t value) {
     else dol_[dolCount_++] = v;
 }
 
-int32_t ES5510::aluOp(uint8_t op, int32_t a, int32_t b, uint8_t &flags) const {
+__attribute__((always_inline)) inline int32_t ES5510::aluOp(uint8_t op, int32_t a, int32_t b, uint8_t &flags) const {
     switch (op) {
     case 0x0: { int32_t t = add(a, b, flags); return saturate(t, flags, (a & 0x00800000) != 0); }
     case 0x1: { int32_t t = add(a, negate(b), flags); return saturate(t, flags, (a & 0x00800000) != 0); }
@@ -264,6 +264,26 @@ int32_t ES5510::wordAddress(int32_t base, int32_t offset) const {
     return (((base & memmask_) >> memshift_) + ((offset & memmask_) >> memshift_)) & words;
 }
 
+void ES5510::decode(int i) {
+    static const RamCycle kCycle[8] = {Read, Write, Read, Write, Read, Dump, Read, Write};
+    static const RamAccess kAccess[8] = {Delay, Delay, TableA, TableA, TableB, Delay, Io, Io};
+    const uint64_t in = instr_[i];
+    Dec &d = dec_[i];
+    const int rc = int(in >> 3) & 7;
+    d.cycle = kCycle[rc];
+    d.access = kAccess[rc];
+    const OpSel &sel = kOpSel[(in >> 8) & 0x0f];
+    d.aluSrc = sel.aluSrc; d.aluDst = sel.aluDst; d.macSrc = sel.macSrc; d.macDst = sel.macDst;
+    d.skippable = (in & 0x80) != 0;
+    d.accumulate = ((in >> 6) & 1) != 0;
+    d.cReg = uint8_t(in >> 32);
+    d.dReg = uint8_t(in >> 40);
+    d.aReg = uint8_t(in >> 16);
+    d.bReg = uint8_t(in >> 24);
+    d.op = uint8_t(in >> 12) & 0x0f;
+    d.twoOperands = kOperands[d.op] != 1;
+}
+
 void ES5510::endOfProgram() {
     if (haltLine_) {
         state_ = Halted;
@@ -274,104 +294,9 @@ void ES5510::endOfProgram() {
     if (state_ == Running) pc_ = 0;
 }
 
-void ES5510::step() {
-    const uint8_t ipc = pc_;
-    ramPP_ = ramP_;
-    ramP_ = ram_;
-    const uint64_t in = instr_[ipc % 160];
-
-    // RAM cycle N-2 (a read): the data lands in DIL
-    if (ramPP_.cycle != Write) dil_ = ramPP_.io ? 0 : dram_[ramPP_.address & dramMask_];
-
-    // start of RAM cycle N
-    static const RamCycle kCycle[8] = {Read, Write, Read, Write, Read, Dump, Read, Write};
-    static const RamAccess kAccess[8] = {Delay, Delay, TableA, TableA, TableB, Delay, Io, Io};
-    const int rc = int(in >> 3) & 7;
-    ram_.cycle = kCycle[rc];
-    ram_.io = kAccess[rc] == Io;
-    const int32_t offset = gpr_[ipc % 0xc0];
-    switch (kAccess[rc]) {
-    case Delay: {   // (base + offset) modulo the delay length; mostly one subtraction
-        const uint32_t mod = uint32_t(dlength_ >> memshift_) + 1;
-        uint32_t a = uint32_t((dbase_ & memmask_) >> memshift_) + uint32_t((offset & memmask_) >> memshift_);
-        if (a >= mod) { a -= mod; if (a >= mod) a %= mod; }
-        ram_.address = int32_t(a);
-        break;
-    }
-    case TableA: ram_.address = wordAddress(abase_, offset); break;
-    case TableB: ram_.address = wordAddress(bbase_, offset); break;
-    case Io: ram_.address = offset & 0x00fffff0; break;
-    }
-
-    // the ALU result of N-1 and its flags: the flags count for the skip test of N
-    int32_t aluResult = 0;
-    if (alu_.write) {
-        uint8_t flags = ccr_;
-        aluResult = aluOp(alu_.op, alu_.a, alu_.b, flags);
-        if (alu_.updateCcr) ccr_ = flags;
-    }
-
-    const OpSel &sel = kOpSel[(in >> 8) & 0x0f];
-    const bool skippable = (in & 0x80) != 0;
-    bool skip = false;
-    if (skippable) {
-        skip = (ccr_ & cmr_ & kFlagMask) != 0;
-        if (cmr_ & kNot) skip = !skip;
-    }
-
-    // write the multiplier result of N-1
-    if (mac_.write) {
-        const int64_t product = int64_t(sext24(mac_.c)) * int64_t(sext24(mac_.d)) * (int64_t(1) << mulshift_);
-        const int64_t result = mac_.accumulate ? product + machl_ : product;
-        macOverflow_ = result < -(int64_t(1) << 47) || result >= (int64_t(1) << 47);
-        machl_ = result;
-        const int32_t t = macOverflow_ ? (machl_ < 0 ? 0x00800000 : 0x007fffff) : int32_t((result >> 24) & 0xffffff);
-        if (mac_.dst & SrcReg) writeReg(mac_.cReg, t);
-        if (mac_.dst & SrcDelay) writeDol(t);
-    }
-
-    // start the multiplier cycle N
-    mac_.cReg = uint8_t(in >> 32);
-    mac_.dReg = uint8_t(in >> 40);
-    mac_.src = sel.macSrc;
-    mac_.dst = sel.macDst;
-    mac_.accumulate = ((in >> 6) & 1) != 0;
-    mac_.write = !skip;
-    mac_.c = mac_.src == SrcReg ? readReg(mac_.cReg) : int32_t(dil_) * 256;
-    mac_.d = readReg(mac_.dReg);
-
-    // write the ALU result of N-1
-    if (alu_.write && alu_.op != kCmp) {
-        if (alu_.dst & SrcReg) writeReg(alu_.aReg, aluResult);
-        if (alu_.dst & SrcDelay) writeDol(aluResult);
-    }
-
-    // start the ALU cycle N
-    alu_.aReg = uint8_t(in >> 16);
-    alu_.bReg = uint8_t(in >> 24);
-    alu_.op = uint8_t(in >> 12) & 0x0f;
-    alu_.src = sel.aluSrc;
-    alu_.dst = sel.aluDst;
-    alu_.write = alu_.op != kEnd && (!skip || alu_.op == kCmp);
-    alu_.updateCcr = !skippable;   // a skippable instruction never changes the CCR
-    if (alu_.op == kEnd) {
-        endOfProgram();
-    } else if (kOperands[alu_.op] == 1) {
-        alu_.b = alu_.src == SrcReg ? readReg(alu_.bReg) : int32_t(dil_) * 256;
-    } else {
-        alu_.a = alu_.src == SrcReg ? readReg(alu_.aReg) : int32_t(dil_) * 256;
-        alu_.b = readReg(alu_.bReg);
-    }
-
-    // RAM cycle N-1: a write puts the front of the DOL FIFO out, a write or dump ejects it
-    if (ramP_.cycle != Read) {
-        if (ramP_.cycle == Write && !ramP_.io) dram_[ramP_.address & dramMask_] = dol_[0];
-        dol_[0] = dol_[1];
-        if (dolCount_ > 0) --dolCount_;
-    }
-    if (alu_.op != kEnd) ++pc_;   // END: endOfProgram() set it
-}
-
+// One sample period. The pipeline as on the chip (RAM N-2 / N-1 / N, ALU and multiplier
+// results of N-1), with the state the loop touches most kept in locals; a special register
+// (0xc0 and up) is read or written through readReg / writeReg with the locals stored first.
 void ES5510::runFrame() {
     if (state_ == Halted) {
         if (haltLine_) { hostControl_ &= ~0x04; return; }
@@ -379,23 +304,165 @@ void ES5510::runFrame() {
         hostControl_ |= 0x04;
         pc_ = 0;
     }
-    for (int n = 0; n < 160 && state_ == Running; ++n) {
-        const bool end = ((instr_[pc_ % 160] >> 12) & 0x0f) == kEnd;
-        step();
-        if (end) {
-            if (state_ == Halted) {   // HALT: finish END (the pending results), empty the DOL FIFO
-                if (mac_.write) {
-                    const int64_t p = int64_t(sext24(mac_.c)) * int64_t(sext24(mac_.d)) * (int64_t(1) << mulshift_);
-                    machl_ = mac_.accumulate ? p + machl_ : p;
-                    mac_.write = false;
-                }
-                if (ramP_.cycle == Write && !ramP_.io) dram_[ramP_.address & dramMask_] = dol_[0];
-                dolCount_ = 0;
-                ram_ = ramP_ = ramPP_ = Ram{};
-            }
+    static constexpr uint8_t kWrite = Write, kRead = Read;
+    int16_t *const dram = dram_.data();
+    const int dmask = dramMask_;
+    int32_t *const gpr = gpr_;
+    uint8_t pc = pc_;                   // wraps at 256 as the chip's (pc % 160 below)
+    uint8_t ccr = ccr_, cmr = cmr_;
+    int64_t machl = machl_;
+    bool mov = macOverflow_;
+    int16_t dil = dil_;
+    int32_t dbase = dbase_, dlength = dlength_, memmask = memmask_, mulshift = mulshift_;
+    int memshift = memshift_;
+    Ram r0 = ram_, r1 = ramP_, r2 = ramPP_;
+    Pipe pp = pipe_;                    // the instruction N-1 and its operands
+    const Dec *pv = &pipe_.d;           // (within the frame: a pointer into dec_)
+
+    auto store = [&] {
+        pc_ = pc; ccr_ = ccr; cmr_ = cmr; machl_ = machl; macOverflow_ = mov; dil_ = dil;
+        dbase_ = dbase;
+    };
+    auto load = [&] {
+        ccr = ccr_; cmr = cmr_; machl = machl_; mov = macOverflow_; dbase = dbase_; dlength = dlength_;
+        memmask = memmask_; mulshift = mulshift_; memshift = memshift_;
+    };
+    int16_t *const ser = ser_;
+    static constexpr uint8_t kSerIndex[8] = {1, 0, 3, 2, 5, 4, 7, 6};   // 234..241: SER0R SER0L ...
+    auto rd = [&](uint8_t reg) -> int32_t {
+        if (reg < 0xc0) return gpr[reg];
+        if (reg >= 234 && reg <= 241) return int32_t(ser[kSerIndex[reg - 234]]) * 256;
+        switch (reg) {
+        case 242: return mov ? (machl < 0 ? 0 : 0x00ffffff) : int32_t(machl & 0x00ffffff);
+        case 243: return mov ? (machl < 0 ? 0x00800000 : 0x007fffff) : int32_t((machl >> 24) & 0x00ffffff);
+        case 244: return int32_t(dil) * 256;
+        case 250: return ccr << 16;
+        case 251: return cmr << 16;
+        case 252: return 0x00ffffff;
+        case 253: return 0x00800000;
+        case 254: return 0x007fffff;
+        case 255: return 0;                      // no register
+        }
+        store();
+        return readReg(reg);
+    };
+    auto wr = [&](uint8_t reg, int32_t v) {
+        if (reg < 0xc0) { gpr[reg] = v & 0x00ffffff; return; }
+        if (reg >= 234 && reg <= 241) { ser[kSerIndex[reg - 234]] = int16_t((v & 0x00ffffff) >> 8); return; }
+        if (reg == 255) return;                  // no register
+        if (reg == 242 || reg == 243) {          // MACL, MACH
+            const int64_t w = v & 0x00ffffff;
+            const int64_t m = reg == 242 ? ((machl & (int64_t(0xffffff) << 24)) | w) : ((machl & 0xffffff) | w << 24);
+            machl = ((m & 0xffffffffffffLL) ^ 0x800000000000LL) - 0x800000000000LL;
+            if (reg == 243) mov = false;
             return;
         }
+        store();
+        writeReg(reg, v);
+        load();
+    };
+    // the common case (a GPR) inline, the rest through rd / wr
+#define RD(r) ((r) < 0xc0 ? gpr[r] : rd(r))
+#define WR(r, v) do { if ((r) < 0xc0) gpr[r] = (v) & 0x00ffffff; else wr((r), (v)); } while (0)
+    for (int n = 0; n < 160; ++n) {
+        const unsigned ipc = pc % 160;
+        const Dec &in = dec_[ipc];
+        const bool end = in.op == kEnd;
+        r2 = r1;
+        r1 = r0;
+        // RAM cycle N-2 (a read): the data lands in DIL
+        if (r2.cycle != kWrite) dil = r2.io ? 0 : dram[r2.address & dmask];
+        // start of RAM cycle N
+        r0.cycle = in.cycle;
+        r0.io = in.access == Io;
+        const int32_t offset = gpr[ipc];
+        switch (in.access) {
+        case Delay: {   // (base + offset) modulo the delay length; mostly one subtraction
+            const uint32_t mod = uint32_t(dlength >> memshift) + 1;
+            uint32_t a = uint32_t((dbase & memmask) >> memshift) + uint32_t((offset & memmask) >> memshift);
+            if (a >= mod) { a -= mod; if (a >= mod) a %= mod; }
+            r0.address = int32_t(a);
+            break;
+        }
+        case TableA: r0.address = wordAddress(abase_, offset); break;
+        case TableB: r0.address = wordAddress(bbase_, offset); break;
+        case Io: r0.address = offset & 0x00fffff0; break;
+        }
+        // the ALU result of N-1 and its flags: the flags count for the skip test of N
+        int32_t aluResult = 0;
+        if (pp.aluWrite) {
+            uint8_t flags = ccr;
+            aluResult = aluOp(pv->op, pp.a, pp.b, flags);
+            if (!pv->skippable) ccr = flags;   // a skippable instruction never changes the CCR
+        }
+        bool skip = false;
+        if (in.skippable) {
+            skip = (ccr & cmr & kFlagMask) != 0;
+            if (cmr & kNot) skip = !skip;
+        }
+        // write the multiplier result of N-1
+        if (pp.macWrite) {
+            const int64_t product = int64_t(sext24(pp.c)) * int64_t(sext24(pp.e)) * (int64_t(1) << mulshift);
+            const int64_t result = pv->accumulate ? product + machl : product;
+            mov = result < -(int64_t(1) << 47) || result >= (int64_t(1) << 47);
+            machl = result;
+            const int32_t t = mov ? (machl < 0 ? 0x00800000 : 0x007fffff) : int32_t((result >> 24) & 0xffffff);
+            if (pv->macDst & SrcReg) WR(pv->cReg, t);
+            if (pv->macDst & SrcDelay) writeDol(t);
+        }
+        // start the multiplier cycle N
+        const int32_t mc = in.macSrc == SrcReg ? RD(in.cReg) : int32_t(dil) * 256;
+        const int32_t md = RD(in.dReg);
+        // write the ALU result of N-1
+        if (pp.aluWrite && pv->op != kCmp) {
+            if (pv->aluDst & SrcReg) WR(pv->aReg, aluResult);
+            if (pv->aluDst & SrcDelay) writeDol(aluResult);
+        }
+        // start the ALU cycle N
+        pv = &in;
+        pp.c = mc;
+        pp.e = md;
+        pp.macWrite = !skip;
+        pp.aluWrite = !end && (!skip || in.op == kCmp);
+        if (end) {
+            store();
+            endOfProgram();
+            pc = pc_;
+            dbase = dbase_;
+        } else if (!in.twoOperands) {
+            pp.b = in.aluSrc == SrcReg ? RD(in.bReg) : int32_t(dil) * 256;
+        } else {
+            pp.a = in.aluSrc == SrcReg ? RD(in.aReg) : int32_t(dil) * 256;
+            pp.b = RD(in.bReg);
+        }
+        // RAM cycle N-1: a write puts the front of the DOL FIFO out, a write or dump ejects it
+        if (r1.cycle != kRead) {
+            if (r1.cycle == kWrite && !r1.io) dram[r1.address & dmask] = dol_[0];
+            dol_[0] = dol_[1];
+            if (dolCount_ > 0) --dolCount_;
+        }
+        if (!end) {
+            ++pc;
+            continue;
+        }
+        if (state_ == Halted) {   // HALT: finish END (the pending results), empty the DOL FIFO
+            if (pp.macWrite) {
+                const int64_t p = int64_t(sext24(pp.c)) * int64_t(sext24(pp.e)) * (int64_t(1) << mulshift);
+                machl = pv->accumulate ? p + machl : p;
+                pp.macWrite = false;
+            }
+            if (r1.cycle == kWrite && !r1.io) dram[r1.address & dmask] = dol_[0];
+            dolCount_ = 0;
+            r0 = r1 = r2 = Ram{};
+        }
+        break;
     }
+#undef RD
+#undef WR
+    store();
+    ram_ = r0; ramP_ = r1; ramPP_ = r2;
+    pp.d = *pv;
+    pipe_ = pp;
 }
 
 }  // namespace eps

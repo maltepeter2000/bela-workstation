@@ -42,16 +42,20 @@ private:
     enum : uint8_t { SrcReg = 1, SrcDelay = 2, SrcBoth = 3 };
     enum RamCycle : uint8_t { Read, Write, Dump };
     enum RamAccess : uint8_t { Delay, TableA, TableB, Io };
-    struct Alu { uint8_t aReg, bReg, src, dst, op; int32_t a, b; bool updateCcr, write; };
-    struct Mac { uint8_t cReg, dReg, src, dst; bool accumulate, write; int32_t c, d; };
     struct Ram { int32_t address = 0; bool io = false; RamCycle cycle = Read; };
 
+    // an instruction taken apart once (when written), for step()
+    struct Dec {
+        uint8_t cReg, dReg, aReg, bReg, op, aluSrc, aluDst, macSrc, macDst;
+        RamCycle cycle; RamAccess access;
+        bool skippable, accumulate, twoOperands;
+    };
+    void decode(int i);
     int32_t readReg(uint8_t reg);
     void writeReg(uint8_t reg, int32_t value);
     void writeDol(int32_t value);
     int32_t aluOp(uint8_t op, int32_t a, int32_t b, uint8_t &flags) const;
     void endOfProgram();
-    void step();
     int32_t wordAddress(int32_t base, int32_t offset) const;
 
     State state_ = Halted;
@@ -59,6 +63,7 @@ private:
     uint8_t pc_ = 0;
     int32_t gpr_[0xc0] = {};
     uint64_t instr_[160] = {};
+    Dec dec_[160] = {};
     std::vector<int16_t> dram_;
     int dramMask_ = kDramWords - 1;
     int16_t ser_[8] = {};
@@ -76,8 +81,10 @@ private:
     uint32_t dadrLatch_ = 0;
     uint64_t instrLatch_ = 0;
     uint8_t ramSel_ = 0, hostControl_ = 0x04, hostSerial_ = 0;
-    Alu alu_{};
-    Mac mac_{};
+    // the instruction N-1 in the pipeline: its operands (ALU a b, multiplier c e) and whether
+    // its results are written
+    struct Pipe { Dec d{}; int32_t a = 0, b = 0, c = 0, e = 0; bool aluWrite = false, macWrite = false; };
+    Pipe pipe_{};
     Ram ram_, ramP_, ramPP_;
 };
 
