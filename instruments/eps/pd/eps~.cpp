@@ -4585,6 +4585,15 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
         else if (type == 0xB0 && d1 == 3) lk_refresh(x, true);   // Drum mode entered: the colours
         return;
     }
+    // Track < / Track > of the Launchkey (MK4: CC 103 / 102, in standalone mode on channel 16,
+    // the Mini: Shift + Up / Down; from the Programmer's Reference Guide, not yet tried with the
+    // own firmware): the previous / next track, in TRACK MODE and in EDIT
+    if (x->lkOn && type == 0xB0 && (d1 == 102 || d1 == 103) && d2 > 0 && (status & 0x0F) == 15 && lk_channel(x) != 16) {
+        select_part(x, ((x->sel + (d1 == 102 ? 1 : -1)) % kParts + kParts) % kParts);
+        if (lk_plug_edit(x)) { lk_plug_show(x); lk_refresh(x, true); }
+        else lk_show_home(x);
+        return;
+    }
     const bool mine = !x->channel || (status & 0x0F) + 1 == x->channel;
     if (x->lkOn && mine && type == 0xB0 && d1 == 3) {          // the Launchkey asks for the values
         lk_refresh(x, true);
