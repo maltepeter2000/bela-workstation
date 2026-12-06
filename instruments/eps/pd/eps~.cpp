@@ -3120,10 +3120,28 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         out_folder(x);
         return;
     } else if (is("init")) {
+        // INIT (the pads' INIT, twice): a new instrument in the selected location as the EPS's
+        // CREATE NEW INSTRUMENT: one layer, no wavesamples; every control back to 0
+        Recorder& R = *x->rec;
+        if (R.waiting || x->loader->state.load() != 0 || R.state != Recorder::Off) { pd_error(x, "eps~: init: busy"); return; }
         set_defaults(x, true);
+        x->rec->result.reset();
+        x->jobkind = 0;
+        R.job = [](eps::Instrument& out, std::string& err) {
+            eps::Instrument in;
+            eps::newInstrument(in);
+            in.layers.push_back(eps::newLayer(1));
+            in.patches[0] = 1;
+            in.keyDownLayers = 1;
+            std::vector<uint8_t> file;
+            if (!eps::buildInstrument(in, file, err)) return false;
+            return eps::parseInstrument(file.data(), file.size(), in.name, out, err);
+        };
+        *x->entry = LibEntry();
         x->source = kInit;
-        apply(x);
-        out_source(x);
+        x->index = -1;
+        R.waiting = true;
+        clock_delay(x->poll, 5);
     } else if (is("reload")) {
         if (x->source == kLibrary) select_library(x, x->index);
     } else if (is("presets")) {

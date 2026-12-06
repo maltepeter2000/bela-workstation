@@ -154,7 +154,7 @@ display says what they do. Pad 51 (bottom right) is MODE in both layers: PLAY <-
 
 | Layer | Top pads 36–43 | Bottom pads 44–51 | Encoders |
 |---|---|---|---|
-| PLAY | > – INIT(2x) PAT> – SMPL OPEN – | < – SAVE(2x) PAT< SEL – EXIT MODE | CC page 1 = P1, page 2 = P2 |
+| PLAY | > TRK> INIT(2x: a new instrument, one layer, no wavesamples) PAT> – SMPL OPEN – | < – SAVE(2x) PAT< SEL – EXIT MODE | CC page 1 = P1, page 2 = P2 |
 | EDIT | INST LAYER WAVE PITCH FILTER AMP LFO ENV1 (again: next page, after the last HOME) | ENV2 ENV3 L> FX FX-EDIT CMD SMPL MODE | encoder n = cell n of the page shown (E0 HOME, E1–E22) |
 
 Pads at full brightness, the area shown pulsing (`lkdim 1`: dimmed, the one shown bright).
