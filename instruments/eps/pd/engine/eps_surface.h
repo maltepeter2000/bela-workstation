@@ -100,8 +100,10 @@ public:
     // CMD: the commands of the area pressed last (as the EPS's COMMAND + page button):
     // 0 INST 1 LAYER 2 WAVE 5 AMP 6 LFO, kAreaEffect the effect's; others have none
     int cmdArea = 2;
-    // SMPL, before recording: 1 INTO LAYER?, 2 NEW SAMPLE? (encoder 1 chooses, eps~ fills these)
+    // SMPL, before recording: 1 INTO LAYER?, 2 NEW SAMPLE? (encoder 1 chooses, eps~ fills these),
+    // 3 answered: the level display and the settings, SMPL records
     int smplAsk = 0;
+    bool meterHold = false;  // a setting turned: its value stays on the display until SMPL
     int smplLayer = 0;       // the layer chosen (0-based)
     bool smplNewLayer = false;
     int smplWs = 0;          // 0 NEW SAMPLE, 1 NEW CHOP, 2 REPLACE CHOP, 2 + k: REPLACE WS k (position)

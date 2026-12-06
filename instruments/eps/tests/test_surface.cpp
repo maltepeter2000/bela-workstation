@@ -118,17 +118,14 @@ int main() {
     CHECK(col[7] == 28 && col[8] == 28 && col[9] == 12 && col[10] == 20);   // ENV3 bright, L> yellow
     CHECK(has(S.pad(46, true, 12400, st), "sel layerstep 1") && S.page == page("E15"));
     CHECK(S.pad(44, true, 12500, st).size() && !S.selHeld);                // ENV2, not SEL
-    // SMPL: the page and the level display, then record, then stop
-    CHECK(has(S.pad(50, true, 13000, st), "rec level 1") && S.page == page("E18"));
-    st.rec = 1;                            // INTO LAYER?, NEW SAMPLE?, then record
-    CHECK(has(S.pad(50, true, 13100, st), "@smplask") && S.smplAsk == 1);
+    // SMPL: the page and INTO LAYER? at once, then NEW SAMPLE?, then the level display, then record
+    CHECK(has(S.pad(50, true, 13000, st), "rec level 1") && S.page == page("E18") && S.smplAsk == 1);
+    st.rec = 1;
     CHECK(has(S.pad(50, true, 13110, st), "@smplask") && S.smplAsk == 2);
-    CHECK(has(S.pad(50, true, 13120, st), "@smplgo") && S.smplAsk == 0);
-    S.pad(50, true, 13130, st);
-    S.smplNewLayer = true;                 // NEW LAYER: NEW SAMPLE? too (sample or chop)
-    CHECK(has(S.pad(50, true, 13140, st), "@smplask") && has(S.pad(50, true, 13145, st), "@smplgo"));
-    S.smplNewLayer = false;
-    S.pad(50, true, 13150, st);
+    CHECK(has(S.pad(50, true, 13120, st), "@smplset") && S.smplAsk == 3);
+    S.meterHold = true;                    // a setting turned: shown until SMPL
+    CHECK(has(S.pad(50, true, 13130, st), "rec start") && S.smplAsk == 0 && !S.meterHold);
+    CHECK(has(S.pad(50, true, 13135, st), "@smplask") && S.smplAsk == 1);   // level, no answers: ask
     CHECK(has(S.pad(40, true, 13160, st), "@smplcancel") && S.smplAsk == 0 && S.page == page("E18"));   // another pad
     st.rec = 3;
     CHECK(has(S.pad(50, true, 13200, st), "rec stop"));

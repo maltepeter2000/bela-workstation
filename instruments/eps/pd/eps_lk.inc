@@ -515,6 +515,7 @@ bool lk_text(t_eps* x, const std::string& title, const std::string& value) {
 // The level display of the SAMPLE page as a picture: the bar, the threshold dotted, the state.
 void lk_meter(t_eps* x, float db) {
     if (!lk_drawing(x) || x->lk->area() != eps::kAreaSample) return;
+    if (x->lk->smplAsk == 1 || x->lk->smplAsk == 2 || x->lk->meterHold) return;   // a question, a setting shown
     x->scr->db = db;
     const Recorder& R = *x->rec;
     char b[48];
@@ -679,9 +680,8 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
         } else if (a == "@smplask") {                 // SMPL: the next question
             eps::Surface& S = *x->lk;
             if (!x->sampler || x->sampler->instrument().layers.empty()) {   // nothing loaded: a new instrument
-                S.smplAsk = 0;
+                S.smplAsk = 3;                          // the level display, SMPL records
                 lk_send(x, "rec dest 3");
-                lk_send(x, "rec start");
             } else if (S.smplAsk == 1) {
                 S.smplLayer = x->editor->layer;
                 S.smplNewLayer = false;
@@ -692,7 +692,7 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
                 S.smplWs = 0;
                 lk_smpl_show(x);
             }
-        } else if (a == "@smplgo") {                  // the answers: record
+        } else if (a == "@smplset") {                 // the answers; then the level display
             eps::Surface& S = *x->lk;
             const bool chop = S.smplWs == 1 || S.smplWs == 2;
             if (S.smplNewLayer) {
@@ -708,7 +708,6 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
                     lk_send(x, "rec dest 1");
                 }
             }
-            lk_send(x, "rec start");
         } else if (a == "@smplcancel") {
             if (!lk_text(x, "SAMPLE", "CANCELLED")) out_display_text(x, "Sample", "cancelled");
         } else if (a == "@trkask") {
@@ -788,7 +787,7 @@ void lk_smpl_show(t_eps* x) {
 }
 
 bool lk_encoder(t_eps* x, int cc, int v) {
-    if (x->lk->smplAsk && x->sampler) {             // SMPL's questions: encoder 1 chooses
+    if ((x->lk->smplAsk == 1 || x->lk->smplAsk == 2) && x->sampler) {   // SMPL's questions: encoder 1
         int pg = 0, enc = 0;
         if (eps::Surface::ccPage(cc, pg, enc) && enc == 0) {
             eps::Surface& S = *x->lk;
@@ -905,6 +904,7 @@ bool lk_encoder(t_eps* x, int cc, int v) {
         x->fbSent[cell] = lk_cell_get(x, c);
         return true;
     }
+    if (c.kind == 'r') x->lk->meterHold = true;     // the setting stays shown until SMPL
     lk_cell_set(x, c, v);
     if (c.kind == 'r' || c.kind == 'x') {          // their commands draw no screen of their own
         bool names = false;

@@ -542,9 +542,10 @@ LAUNCHKEY = [
     "chooses LOAD EFFECT (the file chosen on FX TYPE into the bank effect), COPY TO BANK, COPY "
     "TO INST, SAVE BANK EFFECT, DELETE INST EFFECT, CMD pressed twice runs it. The values as "
     "the EPS shows them.",
-    "SMPL: the SAMPLE page E18 and the level display. Pressed again: INTO LAYER? (encoder 1: "
-    "the layers, NEW LAYER), again: NEW SAMPLE? (NEW SAMPLE, NEW CHOP, REPLACE CHOP or "
-    "REPLACE WS k of that layer), again: record (from the threshold), again: stop, then ROOT "
+    "SMPL: the SAMPLE page E18 and INTO LAYER? (encoder 1: the layers, NEW LAYER), again: "
+    "NEW SAMPLE? (NEW SAMPLE, NEW CHOP, REPLACE CHOP or "
+    "REPLACE WS k of that layer), again: the level display with the settings (a setting "
+    "turned stays shown until SMPL), again: record (from the threshold), again: stop, then ROOT "
     "KEY? (a key, or SMPL: C3). Any other pad cancels. Without an instrument it samples a new "
     "one. CHOP: the recording is cut at its transients (CHOP SENS 1-10 on encoder 5, CHOP "
     "LIMIT 2-32 pieces on encoder 6, the strongest cuts kept), the pieces lie on one key each "

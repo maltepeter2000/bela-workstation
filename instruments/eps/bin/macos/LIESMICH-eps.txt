@@ -72,8 +72,9 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    Danach ROOT KEY?: die nächste gespielte Taste ist der Grundton (Launchkey: SMPL = C3).
    Ein neues WS bekommt wie am EPS A0 bis C8, ein ersetztes behält Tasten und Parameter;
    ändern mit root key / low key / high key (nächste Taste) oder den Zellen WS key low / high.
-   Launchkey: SMPL = Seite SAMPLE, nochmal: INTO LAYER? (Encoder 1: Layer oder NEW LAYER),
-   nochmal: NEW SAMPLE? (NEW SAMPLE, NEW CHOP, REPLACE CHOP, REPLACE WS), nochmal: aufnehmen,
+   Launchkey: SMPL = Seite SAMPLE mit INTO LAYER? (Encoder 1: Layer oder NEW LAYER), nochmal:
+   NEW SAMPLE? (NEW SAMPLE, NEW CHOP, REPLACE CHOP, REPLACE WS), nochmal: Pegelanzeige und
+   Einstellungen (ein gedrehter Wert bleibt bis zum nächsten SMPL stehen), nochmal: aufnehmen,
    nochmal: stop, dann ROOT KEY?. Jedes andere Pad bricht ab.
    CHOP: die Aufnahme wird an den Transienten geschnitten (Encoder 5 CHOP SENS 1-10, Encoder 6
    CHOP LIMIT 2-32 Stücke), ab dem Root Key liegt auf jedem Halbton das nächste Stück, alle aus

@@ -92,20 +92,25 @@ Surface::Actions Surface::setPage(int p) {
     return a;
 }
 
+// SMPL: the questions first (INTO LAYER?, NEW SAMPLE?), then the level display with the
+// settings, then record, stop, ROOT KEY?
 Surface::Actions Surface::smpl(const Status &st) {
+    meterHold = false;
     if (mode != Edit || kPages[page].area != kAreaSample) {
-        smplAsk = 0;
         Actions a = setPage(kAreas[kAreaSample].first);
         if (st.rec == 0) a.push_back("rec level 1");
+        smplAsk = st.rec <= 1 ? 1 : 0;
+        if (smplAsk) a.push_back("@smplask");
         return a;
     }
     switch (st.rec) {
-        case 0: smplAsk = 0; return {"rec level 1"};
-        case 1:                                      // INTO LAYER?, NEW SAMPLE?, then record
-            if (smplAsk == 0) { smplAsk = 1; return {"@smplask"}; }
+        case 0: smplAsk = 1; return {"rec level 1", "@smplask"};
+        case 1:
             if (smplAsk == 1) { smplAsk = 2; return {"@smplask"}; }
-            smplAsk = 0;
-            return {"@smplgo"};
+            if (smplAsk == 2) { smplAsk = 3; return {"@smplset"}; }   // the answers, then the level
+            if (smplAsk == 3) { smplAsk = 0; return {"rec start"}; }
+            smplAsk = 1;
+            return {"@smplask"};
         case 4: return {"rec root 60"};              // ROOT KEY?: SMPL is C3
         default: return {"rec stop"};             // armed: cancel, recording: stop
     }
