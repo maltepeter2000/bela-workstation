@@ -10,7 +10,7 @@ branch `pd`), which `[declare -path ../pd-externals/bela-workstation]` puts on t
 | | |
 |---|---|
 | `_main.pd` | the patch |
-| `eps/` | the library: instruments (.efe), images (.img, .hfe), banks, effects, folders; for the effects the ROM dumps (`*.u27`, `*.u28`) and the OS file (`eps16plus-os.efe`) |
+| `/mnt/eps` | the library (set in `_main.pd`, the line `library /mnt/eps`): instruments (.efe), images (.img, .hfe), banks, effects, folders; for the effects the ROM dumps (`*.u27`, `*.u28`) and the OS file (`eps16plus-os.efe`) |
 
 ## Setup
 

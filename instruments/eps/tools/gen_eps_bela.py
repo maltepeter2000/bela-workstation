@@ -24,6 +24,7 @@ import patchwriter as G      # noqa: E402
 
 PAD_CH = 10
 OSC_PORT = 7564
+LIB = "/mnt/eps"               # the library on the Bela (USB stick / SD card)
 
 
 def midi_sub():
@@ -125,15 +126,15 @@ def build():
     top.note("EPS on Bela: eps~ (Ensoniq EPS-16 PLUS sampler with effects) - MIDI in, the Launchkey "
              f"surface (eps~ drives it: pads on channel {PAD_CH}, encoders, display), OLED, OSC "
              f"remote (UDP {OSC_PORT}). eps~ and lkdisplay come from the folder bela-workstation "
-             "(branch pd, git pull) in pd-externals; here the folder eps: the library (instruments, "
-             "images, banks, effects, the ROM and OS files for the effects).", 10, 10)
+             "(branch pd, git pull) in pd-externals; the library (instruments, images, banks, effects, "
+             f"the ROM and OS files) in {LIB}, set below.", 10, 10)
     top.add("declare -path ../pd-externals/bela-workstation", 600, 60)
     lb = top.add("loadbang", 300, 60)
     tb = top.add("t b b", 300, 85); top.con(lb, 0, tb, 0)
-    dm = top.msg("dir 0", 380, 110); top.con(tb, 0, dm, 0)
-    pc = top.add("pdcontrol", 380, 135); top.con(dm, 0, pc, 0)
-    mf = top.add("makefilename %s/eps", 380, 160); top.con(pc, 0, mf, 0)
-    lh = top.msg("libhome $1", 380, 185); top.con(mf, 0, lh, 0)
+    # THE LIBRARY: its folder on the Bela (a USB stick or SD card), edit this line
+    lh = top.msg(f"library {LIB}", 380, 110); top.con(tb, 0, lh, 0)
+    top.note("<- the library's folder on the Bela: change the path here (in the IDE: _main.pd, "
+             "the line with library)", 520, 110)
     st = top.msg(f"channel 1, padchannel {PAD_CH}, lk 1", 300, 110); top.con(tb, 1, st, 0)
     r = top.add("r eps", 10, 70)
     rr = top.add("r eps-raw", 150, 70)
