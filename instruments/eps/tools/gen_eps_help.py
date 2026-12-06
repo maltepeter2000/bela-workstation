@@ -668,9 +668,14 @@ EPSP = [
     "the ESP effect like every track. The track's MIDI (its channel, or the keys when it is "
     "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 FX2 "
     "AUX onto that bus, effect off onto AUX, DAC pairs past the effect.",
+    "PLUGINS, the first folder of the library in the browser (not on disk): JUNO, TX81Z, PDOLY8. "
+    "OPEN on one puts it on the selected track (9-16 only) and shows its presets: juno its "
+    "factory presets by name, tx81z A01-D32 (ROM) and I01-I32 (battery RAM), pdoly8 the "
+    "programs 11-88. > < play the preset at once (OPEN as well), EXIT goes back. The track shows "
+    "the plugin and its preset (TRK 10 JUNO STRINGS 2).",
     "The plugins are the bare externals (juno~, tx81zn~ with the ROM and battery RAM beside it, "
-    "pdoly8~) on Pd's path, as bela-workstation installs them. Their presets, the PLUGINS folder "
-    "of the browser and their editing on the Launchkey follow.",
+    "pdoly8~ with p8factory and its presets folder) on Pd's path, as bela-workstation installs "
+    "them. Saving a plugin's sound and editing it on the Launchkey follow.",
 ]
 
 

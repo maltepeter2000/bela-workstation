@@ -150,7 +150,7 @@ def build():
     # the plugin tracks 9-16 (epsp): made when loaded (plugin juno / tx81z / pdoly8), audio back
     for i in range(8):
         sl = top.add(f"epsp-slot {9 + i}", 10 + 100 * (i % 4), 160 + 25 * (i // 4))
-        top.con(j, 2, sl, 0); top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i)
+        top.con(j, 2, sl, 0); top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i); top.con(sl, 2, j, 0)
     so = top.add("s eps-out", 400, 270); top.con(j, 2, so, 0)
     rf = top.add("route float", 500, 270); top.con(j, 2, rf, 0)
     mo = top.add("midiout", 500, 350); top.con(rf, 0, mo, 0)

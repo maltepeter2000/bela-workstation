@@ -331,7 +331,7 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     for a, o, i in midi_src:
         con(a, o, jn, i)
     for sl, i in slots:
-        con(sl, 0, jn, i); con(sl, 1, jn, i + 1)
+        con(sl, 0, jn, i); con(sl, 1, jn, i + 1); con(sl, 2, jn, 0)   # 3: plugmsg
     if sgi is not None:
         con(sgi, 0, jn, sig_in)
     for m in adc_out:

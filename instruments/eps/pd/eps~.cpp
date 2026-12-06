@@ -504,8 +504,32 @@ int lib_index(const std::string& file, const std::string& path, int index) {
     return -1;
 }
 
+// The browser's folder PLUGINS (epsp): not on disk. Its entries are the plugins (folders), in
+// each the presets of that plugin ('Q', lib = the preset's number). juno reports its names
+// (plugmsg), tx81z (ROM A01-D32, internal I01-I32) and pdoly8 (programs 11-88) are numbered.
+const std::string kPlugDir = "<PLUGINS>";
+const char* const kPlugNames[] = {"juno", "tx81z", "pdoly8"};
+std::map<std::string, std::vector<std::string>> g_plugPresets;
+bool plug_dir(const std::string& d) { return d.compare(0, kPlugDir.size(), kPlugDir) == 0; }
+std::string plug_of_dir(const std::string& d) {   // "<PLUGINS>/juno" -> "juno"
+    return d.size() > kPlugDir.size() + 1 ? d.substr(kPlugDir.size() + 1) : "";
+}
+const std::vector<std::string>& plug_presets(const std::string& p) {
+    std::vector<std::string>& v = g_plugPresets[p];
+    if (v.empty() && p == "tx81z") {
+        for (int i = 0; i < 160; ++i) {
+            char b[8];
+            std::snprintf(b, sizeof b, "%c%02d", i < 128 ? "ABCD"[i / 32] : 'I', i % 32 + 1);
+            v.push_back(b);
+        }
+    } else if (v.empty() && p == "pdoly8") {
+        for (int i = 0; i < 64; ++i) v.push_back("PROG " + std::to_string((i / 8 + 1) * 10 + i % 8 + 1));
+    }
+    return v;
+}
+
 struct BItem {
-    char kind;            // 'D' folder, 'I' instrument, 'B' bank
+    char kind;            // 'D' folder, 'I' instrument, 'B' bank, 'Q' a plugin's preset
     std::string name;
     std::string file, path;
     int lib = -1;         // instrument: index in g_lib
@@ -515,7 +539,22 @@ struct BItem {
 // its directories and instruments in directory order.
 std::vector<BItem> folder_items(const std::string& file, const std::string& dir) {
     std::vector<BItem> v;
+    if (file.empty() && plug_dir(dir)) {     // PLUGINS: the plugins, in one its presets
+        const std::string p = plug_of_dir(dir);
+        if (p.empty())
+            for (const char* nm : kPlugNames) {
+                std::string up = nm;
+                for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+                v.push_back({'D', up, "", kPlugDir + "/" + nm, -1});
+            }
+        else {
+            const std::vector<std::string>& ps = plug_presets(p);
+            for (size_t i = 0; i < ps.size(); ++i) v.push_back({'Q', ps[i], "", p, int(i)});
+        }
+        return v;
+    }
     if (file.empty()) {                      // a folder of the library (dir: its path, "" the top)
+        if (dir.empty()) v.push_back({'D', "PLUGINS", "", kPlugDir, -1});
         for (const std::string& d : g_dirs)
             if (rel_dir(d) == dir) v.push_back({'D', rel_name(d), "", d, -1});
         for (const LibFile& lf : g_files) {
@@ -541,6 +580,7 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
 
 // "IMAGE.hda/PIANOS/GRAND" for a folder.
 std::string folder_text(const std::string& file, const std::string& dir) {
+    if (file.empty() && plug_dir(dir)) return "PLUGINS" + dir.substr(kPlugDir.size());
     if (file.empty()) return dir.empty() ? "library" : dir;
     std::string t = file;
     const LibFile* lf = lib_file(file);
@@ -746,6 +786,7 @@ struct Part {
     int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
     int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
+    int pidx = -1;                       // the plugin's preset chosen in the browser
     std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, pdoly8 ... made by
                                          // epsp.i~), its audio into the plugin inlets; "" = EPS
 };
@@ -3257,9 +3298,45 @@ void plug_set(t_eps* x, int k, const std::string& nm) {
     SETFLOAT(&a[0], k + 1);
     SETSYMBOL(&a[1], gensym(nm.empty() ? "-" : nm.c_str()));
     outlet_anything(x->info, gensym("plugin"), 2, a);
+    P.pidx = -1;
+    if (nm == "juno") {                              // its preset names, for the browser
+        t_atom q[2];
+        SETFLOAT(&q[0], k + 1);
+        SETSYMBOL(&q[1], gensym("presets"));
+        outlet_anything(x->info, gensym("plugctl"), 2, q);
+    }
     out_part(x, k);
     if (k == x->sel) out_display(x, "TRACK " + std::to_string(k + 1), part_name(x, k));
     lk_refresh(x, true);
+}
+
+// Preset i of the plugin of the selected track, from the browser: plugctl k <message> or
+// plugpre k i (pdoly8: its factory programs, made beside it) to epsp-slot.
+void plug_preset(t_eps* x, int i) {
+    const int k = x->sel;
+    if (k < kPlugFirst) { out_display(x, "PLUGINS", "TRACKS 9-16 ONLY"); return; }
+    const std::string p = plug_of_dir(*x->bdir);
+    if (p.empty()) return;
+    if (x->parts[k].plugin != p) plug_set(x, k, p);
+    Part& P = x->parts[k];
+    P.pidx = i;
+    const std::vector<std::string>& ps = plug_presets(p);
+    P.name = i >= 0 && i < int(ps.size()) ? ps[size_t(i)] : "";
+    std::vector<t_atom> a(4);
+    SETFLOAT(&a[0], k + 1);
+    int na = 3;
+    t_symbol* sel = gensym("plugctl");
+    if (p == "juno") { SETSYMBOL(&a[1], gensym("preset")); SETFLOAT(&a[2], i); }
+    else if (p == "tx81z") {
+        char b[2] = {i < 128 ? "ABCD"[i / 32] : 'I', 0};
+        SETSYMBOL(&a[1], gensym("bank"));
+        SETSYMBOL(&a[2], gensym(b));
+        SETFLOAT(&a[3], i % 32 + 1);
+        na = 4;
+    } else { sel = gensym("plugpre"); SETFLOAT(&a[1], i); na = 2; }
+    outlet_anything(x->info, sel, na, a.data());
+    out_part(x, k);
+    out_display(x, "TRACK " + std::to_string(k + 1), part_name(x, k));
 }
 
 // The MIDI of a plugin track goes to its plugin, byte by byte: trkbyte k <byte> (outlet 3;
@@ -3704,9 +3781,18 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             const int by = argc > 1 && atom_getfloat(argv + 1) < 0 ? -1 : 1;
             const int cnt = static_cast<int>(v.size());
             if (cnt) x->bsel = ((x->bsel + by) % cnt + cnt) % cnt;
+            if (cnt && v[size_t(x->bsel)].kind == 'Q') plug_preset(x, v[size_t(x->bsel)].lib);   // heard at once
         } else if (w == "open") {          // a folder: into it; an instrument: load it
             if (x->bsel < 0 || x->bsel >= static_cast<int>(v.size())) return;
             const BItem it = v[size_t(x->bsel)];
+            if (it.kind == 'Q') { plug_preset(x, it.lib); lk_refresh(x, false); return; }
+            if (it.kind == 'D' && it.file.empty() && plug_dir(it.path) && !plug_of_dir(it.path).empty()) {
+                if (x->sel < kPlugFirst) {          // a plugin: onto the selected track (9-16)
+                    out_display(x, "PLUGINS", "TRACKS 9-16 ONLY");
+                    return;
+                }
+                plug_set(x, x->sel, plug_of_dir(it.path));
+            }
             if (it.kind == 'B') {
                 std::string err;
                 if (!load_bank(x, it, err)) { pd_error(x, "eps~: bank: %s", err.c_str()); out_display(x, "Bank", err); }
@@ -3786,6 +3872,9 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             const BItem& it = v[size_t(((x->bsel + by * k) % cnt + cnt) % cnt)];
             if (it.kind == 'I' && it.lib >= 0) { select_library(x, it.lib); break; }
         }
+    } else if ((is("saveas") || is("replace") || is("save")) && (plug_dir(*x->bdir) || !x->parts[x->sel].plugin.empty())) {
+        out_display(x, "SAVE", !x->parts[x->sel].plugin.empty() ? "PLUGIN: NOT YET" : "NOT INTO PLUGINS");
+        return;
     } else if (is("saveas") || is("replace") || is("save")) {
         wave_settle(x);
         std::string err;
@@ -3905,6 +3994,35 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         std::string nm = atom_getsymbol(argv)->s_name;
         if (nm == "none" || nm == "-") nm.clear();
         plug_set(x, k, nm);
+    } else if (is("plugmsg")) {
+        // plugmsg k <message of the plugin> (epsp-slot): preset i name (juno: its list and
+        // what it plays), name <n> (juno), voice <n> (tx81z): what the track shows
+        if (argc < 2 || argv[1].a_type != A_SYMBOL) return;
+        const int k = n - 1;
+        if (k < kPlugFirst || k >= kParts || x->parts[k].plugin.empty()) return;
+        Part& P = x->parts[k];
+        const std::string w = atom_getsymbol(argv + 1)->s_name;
+        auto sym = [&](int i) { return argc > i ? (argv[i].a_type == A_SYMBOL ? std::string(atom_getsymbol(argv + i)->s_name)
+                                                                              : std::to_string(int(atom_getfloat(argv + i)))) : std::string(); };
+        bool shown = false;
+        if (w == "preset" && argc >= 4) {
+            const int i = static_cast<int>(atom_getfloat(argv + 2));
+            std::vector<std::string>& ps = g_plugPresets[P.plugin];
+            if (i >= 0 && i < 1024) {
+                if (int(ps.size()) <= i) ps.resize(size_t(i + 1), "");
+                ps[size_t(i)] = sym(3);
+            }
+            if (i == P.pidx) { P.name = sym(3); shown = true; }
+        } else if (w == "name" || w == "voice") {
+            const std::vector<std::string>& ps = plug_presets(P.plugin);
+            const std::string code = P.plugin == "tx81z" && P.pidx >= 0 && P.pidx < int(ps.size()) ? ps[size_t(P.pidx)] + " " : "";
+            P.name = code + sym(2);
+            shown = true;
+        }
+        if (shown) {
+            out_part(x, k);
+            if (k == x->sel) lk_refresh(x, false);
+        }
     } else if (is("plugname")) {    // plugname k <name>: what the plugin plays (its preset), shown
         if (argc >= 2) {
             const int k = n - 1;
