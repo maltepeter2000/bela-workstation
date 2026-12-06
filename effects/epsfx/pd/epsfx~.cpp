@@ -13,6 +13,7 @@
 // own, one block later (Bela Gem: 4 cores).
 #include "m_pd.h"
 
+#include "eps_fxcat.h"
 #include "eps_fx.h"
 #include "eps_fs.h"
 #include "eps_loader.h"
@@ -88,6 +89,7 @@ struct Source {
     char kind = 'R';             // R the ROM, F an EFE file, I in an image
     std::string file, path;      // F: the file; I: the image and the file's path in it
     uint32_t offset = 0, size = 0;
+    int rom = -1;                // R: ROM effect k (0 ..), as the EPS numbers them
 };
 
 // The ES5510 on a core of its own: the audio thread hands it a block and takes the result of
@@ -320,6 +322,8 @@ void read_system(t_epsfx* x, const std::string& dir) {
     *x->os = std::move(os);
 }
 
+bool source_block(t_epsfx* x, const Source& s, std::vector<uint8_t>& b, std::string& err);
+
 void scan(t_epsfx* x, const std::string& dir) {
     std::vector<Source>& S = *x->sources;
     S.clear();
@@ -329,6 +333,7 @@ void scan(t_epsfx* x, const std::string& dir) {
         s.name = e.name;
         s.kind = 'R';
         s.folder = "ROM";
+        s.rom = int(S.size());
         s.offset = e.offset;
         s.size = e.size;
         S.push_back(s);
@@ -387,6 +392,36 @@ void scan(t_epsfx* x, const std::string& dir) {
         }
     }
 #endif
+    // each effect once (the same block: the first, ROM before files), then by bus logic
+    // (eps_fxcat.h, FXCAT.TXT in the library): folder = the category, as eps~ lists them
+    eps::FxCategories cats;
+    cats.readUser(join(dir, "FXCAT.TXT"));
+    std::vector<Source> keep;
+    std::vector<uint64_t> seen;
+    std::vector<int> cat;
+    for (const Source& src : S) {
+        std::vector<uint8_t> b;
+        std::string err;
+        uint64_t h = 1469598103934665603ull ^ uint64_t(keep.size() + seen.size() + 1);
+        if (source_block(x, src, b, err)) {
+            h = 1469598103934665603ull;
+            for (uint8_t c : b) h = (h ^ c) * 1099511628211ull;
+        }
+        if (std::find(seen.begin(), seen.end(), h) != seen.end()) continue;
+        seen.push_back(h);
+        Source t = src;
+        cat.push_back(cats.category(t.name));
+        t.folder = eps::fxCategoryName(cat.back());
+        keep.push_back(t);
+    }
+    std::vector<size_t> ord(keep.size());
+    for (size_t i = 0; i < ord.size(); ++i) ord[i] = i;
+    std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) {
+        if (cat[a] != cat[b]) return cat[a] < cat[b];
+        return eps::fxKey(keep[a].name) < eps::fxKey(keep[b].name);
+    });
+    S.clear();
+    for (size_t i : ord) S.push_back(keep[i]);
     int roms = 0, files = 0;
     for (const Source& s : S) (s.kind == 'R' ? roms : files)++;
     post("epsfx~: %s: %s, %d ROM effects, %d effect files", dir.c_str(),
@@ -607,9 +642,9 @@ void message(t_epsfx* x, t_symbol* s, int argc, t_atom* argv) {
             load(x, v - 1);
         }
     } else if (w == "rom") {                         // rom k: ROM effect k (1..)
-        int k = -1, c = 0;
+        int k = -1;
         for (size_t i = 0; i < x->sources->size(); ++i)
-            if ((*x->sources)[i].kind == 'R' && ++c == v) k = int(i);
+            if ((*x->sources)[i].rom == v - 1) k = int(i);
         if (k < 0) { pd_error(x, "epsfx~: no ROM effect %d", v); return; }
         load(x, k);
     } else if (w == "step") {

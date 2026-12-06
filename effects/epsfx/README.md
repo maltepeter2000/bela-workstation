@@ -43,3 +43,7 @@ the parameters p0-p7 (0-127, with the name and value the effect reports).
 
 `make` (this machine), `make mac-zig` (bin/macos), `make bela-gem` (../../build/bela-gem),
 `make gen` (the help patch).
+
+The effects are listed each once (the same block in several places: the first) and ordered by
+how they use the buses FX1 / FX2, as in eps~ (`instruments/eps/pd/engine/eps_fxcat.h`, `FXCAT.TXT`
+in the library): `rom k` still plays ROM effect k as the EPS numbers them.

@@ -57,12 +57,14 @@ OUTLETS = [
     "0: signal left  ,  1: signal right",
     "2: effect <n> <name> <rate> <parameters>  ,  then for each",
     "  var / param <k> <name> <value> <text> <lo> <hi>",
-    "  source <n> <name> <folder> (list)  ,  asleep 0/1",
+    "  source <n> <name> <category> (list)  ,  asleep 0/1",
     "  status <thread> <idle> <asleep> <overruns> <cores>",
 ]
 MESSAGES = [
     "library <folder>: read the ROM, the OS and the effect files",
-    "list: all effects (source ...), ROM first",
+    "list: all effects (source ...), each once, by category (how",
+    "  they use FX1 / FX2: SINGLE, PRE+REVERB, CHAIN, PARALLEL,",
+    "  SPECIAL, OTHER; own ones: FXCAT.TXT in the library, as eps~)",
     "rom <n>: ROM effect 1-13  ,  load <n> / load <name>",
     "step 1 / step -1: the next / previous effect  ,  unload",
     "var <n>: variation n  ,  var step 1 / -1: the next / prev.",
