@@ -679,7 +679,15 @@ EPSP = [
     "controller layer: juno PERFORM DCO ..., tx81z VOICE OP1 ..., pdoly8 PLAY FILTER ...), "
     "encoders 1-8 its parameters (n <name> <0-127>, the display shows the value as the plugin "
     "reports it), pad 15 CMD: INIT pressed twice (juno, tx81z), pad 16 MODE: back to TRACK "
-    "MODE. Saving a plugin's sound follows.",
+    "MODE. SAVE on a plugin track (SAVE twice): its sound into its own user bank, on the slot "
+    "chosen or stored last (juno junouser-bank.syx, tx81z txuser-bank.syx, as their user banks, "
+    "pdoly8 not yet), the user slots are listed after the presets (USER 11-78, USER 01-64).",
+    "PERFS, the other fixed folder at the top of the browser: the performances, text files "
+    "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
+    "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "
+    "and every track's volume, pan, sends, MIDI in and out, output, effect on/off, and the track "
+    "selected. SAVE TO? -> PERFS, SAVE: a new one (PERF01 ...), OPEN on one loads it. Messages: "
+    "perfsave [name], perfload <name>.",
 ]
 
 

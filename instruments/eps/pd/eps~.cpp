@@ -509,6 +509,21 @@ int lib_index(const std::string& file, const std::string& path, int index) {
 // each the presets of that plugin ('Q', lib = the preset's number). juno reports its names
 // (plugmsg), tx81z (ROM A01-D32, internal I01-I32) and pdoly8 (programs 11-88) are numbered.
 const std::string kPlugDir = "<PLUGINS>";
+// The folder PERFS of the browser: the performances (epsp, SAVE PERF), text files <NAME>.PRF in
+// the library's folder PERFS. OPEN loads one; SAVE TO? -> PERFS, SAVE: a new one.
+const std::string kPerfDir = "<PERFS>";
+std::vector<std::string> perf_files() {
+    std::vector<std::string> v;
+    if (DIR* d = opendir((g_lib_dir + "/PERFS").c_str())) {
+        while (dirent* e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.size() > 4 && n.compare(n.size() - 4, 4, ".PRF") == 0) v.push_back(n.substr(0, n.size() - 4));
+        }
+        closedir(d);
+    }
+    std::sort(v.begin(), v.end());
+    return v;
+}
 const char* const kPlugNames[] = {"juno", "tx81z", "pdoly8"};
 std::map<std::string, std::vector<std::string>> g_plugPresets;
 bool plug_dir(const std::string& d) { return d.compare(0, kPlugDir.size(), kPlugDir) == 0; }
@@ -540,6 +555,10 @@ struct BItem {
 // its directories and instruments in directory order.
 std::vector<BItem> folder_items(const std::string& file, const std::string& dir) {
     std::vector<BItem> v;
+    if (file.empty() && dir == kPerfDir) {   // PERFS: the performances
+        for (const std::string& n : perf_files()) v.push_back({'P', n, "", kPerfDir, -1});
+        return v;
+    }
     if (file.empty() && plug_dir(dir)) {     // PLUGINS: the plugins, in one its presets
         const std::string p = plug_of_dir(dir);
         if (p.empty())
@@ -551,11 +570,19 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
         else {
             const std::vector<std::string>& ps = plug_presets(p);
             for (size_t i = 0; i < ps.size(); ++i) v.push_back({'Q', ps[i], "", p, int(i)});
+            // then its user bank (where SAVE stores): juno 7 x 8 slots as the Juno-60, tx81z 64
+            if (p == "juno")
+                for (int u = 0; u < 56; ++u) v.push_back({'Q', "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1), "", p, 1000 + u});
+            else if (p == "tx81z")
+                for (int u = 0; u < 64; ++u) v.push_back({'Q', std::string("USER ") + (u < 9 ? "0" : "") + std::to_string(u + 1), "", p, 1000 + u});
         }
         return v;
     }
     if (file.empty()) {                      // a folder of the library (dir: its path, "" the top)
-        if (dir.empty()) v.push_back({'D', "PLUGINS", "", kPlugDir, -1});
+        if (dir.empty()) {
+            v.push_back({'D', "PERFS", "", kPerfDir, -1});
+            v.push_back({'D', "PLUGINS", "", kPlugDir, -1});
+        }
         for (const std::string& d : g_dirs)
             if (rel_dir(d) == dir) v.push_back({'D', rel_name(d), "", d, -1});
         for (const LibFile& lf : g_files) {
@@ -582,6 +609,7 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
 // "IMAGE.hda/PIANOS/GRAND" for a folder.
 std::string folder_text(const std::string& file, const std::string& dir) {
     if (file.empty() && plug_dir(dir)) return "PLUGINS" + dir.substr(kPlugDir.size());
+    if (file.empty() && dir == kPerfDir) return "PERFS";
     if (file.empty()) return dir.empty() ? "library" : dir;
     std::string t = file;
     const LibFile* lf = lib_file(file);
@@ -880,6 +908,7 @@ struct t_eps {
     double legendUntil;                  // the pad legend shows until then
     double plugCmdArm;                   // EDIT on a plugin track: CMD pressed once (INIT)
     std::string* plugLast;               // the plugin parameter turned last (its value shown)
+    std::string* bankRef;                // the bank loaded last: "<file>|<path>" (SAVE PERF)
     std::string* libhome;                // eps.i~: <patch folder>/eps (libhome)
     std::string* libarg;                 // eps.i~: argument 3 (libarg)
     eps::Envelope* envbuf;               // env copy / paste (null = nothing copied)
@@ -1557,6 +1586,8 @@ void fx_tick(t_eps* x) {
 
 void out_part(t_eps* x, int k);
 void plug_set(t_eps* x, int k, const std::string& nm);
+void perf_load(t_eps* x, const std::string& name);
+void plug_preset(t_eps* x, int i);
 void lk_plug_info(t_eps* x, const std::string& name);
 void bank_next(t_eps* x);
 
@@ -1971,6 +2002,7 @@ std::vector<int> efe_folder_instruments(const std::string& dir) {
 
 bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     if (x->loader->state.load() != 0 || x->pending || x->rec->state != Recorder::Off) { err = "busy"; return false; }
+    *x->bankRef = it.file + "|" + it.path;           // for SAVE PERF
     std::vector<uint8_t> d;
     if (!read_item(it, d, err)) return false;
     eps::Bank b;
@@ -2050,7 +2082,7 @@ void bank_next(t_eps* x) {
     if (x->bankq->empty()) {
         if (x->bankFirst >= 0) {
             select_part(x, x->bankFirst);
-            out_display(x, "Bank " + x->bank->name, "loaded");
+            out_display(x, x->bank->name.empty() ? std::string("Tracks") : "Bank " + x->bank->name, "loaded");
         }
         x->bankFirst = -1;
         return;
@@ -2063,6 +2095,119 @@ void bank_next(t_eps* x) {
     apply(x);
     report(x);
     clock_delay(x->poll, 5);
+}
+
+
+// ---- SAVE PERF / LOAD PERF (epsp) ----------------------------------------------------
+// PERFS/<NAME>.PRF in the library, text, one line each:
+//   eps-perf 1
+//   bank <file>|<path>                  the bank loaded last (tracks 1-8, their effect)
+//   eps <k> <file>|<path>               an instrument of the library on track k (not from the bank)
+//   plugin <k> <name> <preset>          a plugin and its preset (-1: none chosen)
+//   mix <k> <vol> <pan> <send1> <send2> <ch> <mout> <out> <fx>
+//   sel <k>                             the track selected
+bool perf_save(t_eps* x, const std::string& name, std::string& err) {
+    if (g_lib_dir.empty()) { err = "no library"; return false; }
+    const std::string dir = g_lib_dir + "/PERFS";
+    mkdir(dir.c_str(), 0755);
+    const std::string path = dir + "/" + name + ".PRF";
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) { err = "cannot write " + path; return false; }
+    std::fprintf(f, "eps-perf 1\n");
+    const bool bank = !x->bankRef->empty();
+    if (bank) std::fprintf(f, "bank %s\n", x->bankRef->c_str());
+    for (int k = 0; k < kParts; ++k) {
+        const Part& P = x->parts[k];
+        if (!P.plugin.empty()) std::fprintf(f, "plugin %d %s %d\n", k + 1, P.plugin.c_str(), P.pidx);
+        else if (part_sampler(x, k) && !(bank && k < kBankTracks)) {
+            const LibEntry& e = k == x->sel ? *x->entry : P.entry;
+            if (!e.file.empty()) std::fprintf(f, "eps %d %s|%s\n", k + 1, e.file.c_str(), e.path.c_str());
+        }
+        std::fprintf(f, "mix %d %d %d %d %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.send1, P.send2, P.channel, P.mout, P.out, P.fx ? 1 : 0);
+    }
+    std::fprintf(f, "sel %d\n", x->sel + 1);
+    std::fclose(f);
+    return true;
+}
+
+void perf_load(t_eps* x, const std::string& name) {
+    const std::string path = g_lib_dir + "/PERFS/" + name + ".PRF";
+    FILE* f = std::fopen(path.c_str(), "r");
+    if (!f) { out_display(x, "PERF", "NOT FOUND " + name); return; }
+    if (x->loader->state.load() != 0 || x->pending || !x->bankq->empty()) { std::fclose(f); out_display(x, "PERF", "BUSY"); return; }
+    struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx; };
+    std::vector<Mix> mix;
+    std::vector<std::pair<int, std::string>> eps, plugs;
+    std::vector<int> pidx;
+    std::string bank;
+    int sel = 1;
+    char line[1024];
+    while (std::fgets(line, sizeof line, f)) {
+        char w[32] = {0}, a[900] = {0}, b[64] = {0};
+        int k = 0;
+        if (std::sscanf(line, "%31s", w) != 1) continue;
+        const std::string ws = w;
+        if (ws == "bank" && std::sscanf(line, "bank %899[^\n]", a) == 1) bank = a;
+        else if (ws == "eps" && std::sscanf(line, "eps %d %899[^\n]", &k, a) == 2) eps.push_back({k, a});
+        else if (ws == "plugin") {
+            int pi = -1;
+            if (std::sscanf(line, "plugin %d %63s %d", &k, b, &pi) >= 2) { plugs.push_back({k, b}); pidx.push_back(pi); }
+        } else if (ws == "mix") {
+            Mix m{};
+            if (std::sscanf(line, "mix %d %d %d %d %d %d %d %d %d", &m.k, &m.vol, &m.pan, &m.s1, &m.s2, &m.ch, &m.mout, &m.out, &m.fx) == 9) mix.push_back(m);
+        } else if (ws == "sel") std::sscanf(line, "sel %d", &sel);
+    }
+    std::fclose(f);
+    auto split = [](const std::string& r, std::string& file, std::string& p) {
+        const size_t bar = r.find('|');
+        file = r.substr(0, bar);
+        p = bar == std::string::npos ? "" : r.substr(bar + 1);
+    };
+    // the plugins first (they are made at once), then the bank, then the other instruments
+    for (size_t i = 0; i < plugs.size(); ++i) {
+        const int k = plugs[i].first - 1;
+        if (k < kPlugFirst || k >= kParts) continue;
+        plug_set(x, k, plugs[i].second);
+        if (pidx[i] >= 0) {
+            const int keep = x->sel;
+            x->sel = k;                              // plug_preset acts on the selected track
+            const std::string bd = *x->bdir;
+            *x->bdir = kPlugDir + "/" + plugs[i].second;
+            plug_preset(x, pidx[i]);
+            *x->bdir = bd;
+            x->sel = keep;
+        }
+    }
+    for (int k = kPlugFirst; k < kParts; ++k) {      // plugin tracks not in the perf: none
+        bool keep = false;
+        for (const auto& pl : plugs) keep |= pl.first - 1 == k;
+        if (!keep && !x->parts[k].plugin.empty()) plug_set(x, k, "");
+    }
+    std::string err;
+    if (!bank.empty()) {
+        BItem it{'B', "", "", "", -1};
+        split(bank, it.file, it.path);
+        if (!load_bank(x, it, err)) { out_display(x, "PERF", "BANK: " + err); }
+    }
+    for (const auto& e : eps) {
+        const int k = e.first - 1;
+        std::string file, p;
+        split(e.second, file, p);
+        const int li = lib_index(file, p, 0);
+        if (k < 0 || k >= kParts || li < 0) continue;
+        x->bankq->push_back({k, li, 100});
+    }
+    for (const Mix& m : mix) {
+        if (m.k < 1 || m.k > kParts) continue;
+        Part& P = x->parts[m.k - 1];
+        P.vol = std::clamp(m.vol, 0, 127); P.pan = std::clamp(m.pan, -64, 63);
+        P.send1 = std::clamp(m.s1, 0, 127); P.send2 = std::clamp(m.s2, 0, 127);
+        P.channel = std::clamp(m.ch, 0, 16); P.mout = std::clamp(m.mout, 0, 16);
+        P.out = std::clamp(m.out, 0, trk_out_count() - 1); P.fx = m.fx != 0;
+    }
+    x->bankFirst = std::clamp(sel, 1, kParts) - 1;
+    out_display(x, "PERF " + name, "loading");
+    bank_next(x);
 }
 
 // SAVE BANK: the locations (their files on this disk), volumes, the bank effect, into the
@@ -3333,7 +3478,12 @@ void plug_preset(t_eps* x, int i) {
     SETFLOAT(&a[0], k + 1);
     int na = 3;
     t_symbol* sel = gensym("plugctl");
-    if (p == "juno") { SETSYMBOL(&a[1], gensym("preset")); SETFLOAT(&a[2], i); }
+    if (i >= 1000) {                                 // a slot of its user bank
+        const int u = i - 1000;
+        P.name = p == "juno" ? "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1) : "USER " + std::to_string(u + 1);
+        SETSYMBOL(&a[1], gensym("user"));
+        SETFLOAT(&a[2], u);
+    } else if (p == "juno") { SETSYMBOL(&a[1], gensym("preset")); SETFLOAT(&a[2], i); }
     else if (p == "tx81z") {
         char b[2] = {i < 128 ? "ABCD"[i / 32] : 'I', 0};
         SETSYMBOL(&a[1], gensym("bank"));
@@ -3793,6 +3943,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             if (x->bsel < 0 || x->bsel >= static_cast<int>(v.size())) return;
             const BItem it = v[size_t(x->bsel)];
             if (it.kind == 'Q') { plug_preset(x, it.lib); lk_refresh(x, false); return; }
+            if (it.kind == 'P') { perf_load(x, it.name); lk_refresh(x, false); return; }
             if (it.kind == 'D' && it.file.empty() && plug_dir(it.path) && !plug_of_dir(it.path).empty()) {
                 if (x->sel < kPlugFirst) {          // a plugin: onto the selected track (9-16)
                     out_display(x, "PLUGINS", "TRACKS 9-16 ONLY");
@@ -3879,8 +4030,44 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             const BItem& it = v[size_t(((x->bsel + by * k) % cnt + cnt) % cnt)];
             if (it.kind == 'I' && it.lib >= 0) { select_library(x, it.lib); break; }
         }
-    } else if ((is("saveas") || is("replace") || is("save")) && (plug_dir(*x->bdir) || !x->parts[x->sel].plugin.empty())) {
-        out_display(x, "SAVE", !x->parts[x->sel].plugin.empty() ? "PLUGIN: NOT YET" : "NOT INTO PLUGINS");
+    } else if (is("perfsave") || ((is("saveas") || is("replace")) && *x->bdir == kPerfDir && x->bfile->empty())) {
+        // SAVE PERF: perfsave [name], or SAVE with the browser in PERFS (a new name PERF01 ...)
+        std::string nm = argc >= 1 && argv[0].a_type == A_SYMBOL && is("perfsave") ? atom_getsymbol(argv)->s_name : "";
+        if (nm.empty()) {
+            const std::vector<std::string> have = perf_files();
+            for (int i = 1; i < 1000 && nm.empty(); ++i) {
+                char b[16];
+                std::snprintf(b, sizeof b, "PERF%02d", i);
+                if (std::find(have.begin(), have.end(), b) == have.end()) nm = b;
+            }
+        }
+        std::string err;
+        if (perf_save(x, nm, err)) out_display(x, "PERF SAVED", nm);
+        else { pd_error(x, "eps~: perfsave: %s", err.c_str()); out_display(x, "PERF NOT SAVED", err); }
+        x->lk->saveTo = false;
+        x->lk->saveBank = false;
+        out_folder(x);
+        lk_refresh(x, false);
+        return;
+    } else if (is("perfload")) {    // perfload <name>: LOAD PERF (from PERFS of the library)
+        if (argc >= 1 && argv[0].a_type == A_SYMBOL) perf_load(x, atom_getsymbol(argv)->s_name);
+        return;
+    } else if ((is("saveas") || is("replace") || is("save")) && !x->parts[x->sel].plugin.empty()) {
+        // a plugin track: its sound into its own user bank, on the slot chosen or stored last
+        // (juno~ / tx81zn~ `save`: store, then the bank file); pdoly8: not yet
+        Part& P = x->parts[x->sel];
+        if (P.plugin == "pdoly8") { out_display(x, "SAVE", "PDOLY8: NOT YET"); return; }
+        t_atom a[2];
+        SETFLOAT(&a[0], x->sel + 1);
+        SETSYMBOL(&a[1], gensym("save"));
+        outlet_anything(x->info, gensym("plugctl"), 2, a);
+        out_display(x, "SAVED", part_name(x, x->sel));
+        x->lk->saveTo = false;
+        x->lk->saveBank = false;
+        lk_refresh(x, false);
+        return;
+    } else if ((is("saveas") || is("replace") || is("save")) && plug_dir(*x->bdir)) {
+        out_display(x, "SAVE", "NOT INTO PLUGINS");
         return;
     } else if (is("saveas") || is("replace") || is("save")) {
         wave_settle(x);
@@ -4765,6 +4952,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->legendUntil = 0;
     x->plugCmdArm = -1e9;
     x->plugLast = new std::string();
+    x->bankRef = new std::string();
     x->envbuf = nullptr;
     x->envUndo = nullptr;
     x->envUndoWs = x->envUndoEnv = -1;
@@ -4816,6 +5004,7 @@ void eps_free(t_eps* x) {
     delete[] x->tmp;
     delete[] x->pbuf;
     delete x->plugLast;
+    delete x->bankRef;
     delete x->bankq;
     delete x->bank;
     delete x->midi;
