@@ -137,7 +137,14 @@ def plugin_rows():
     sp = importlib.util.spec_from_file_location("p8bela", os.path.join(ins, "pdoly8", "tools", "gen_bela.py"))
     P8 = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(P8)
-    return {"juno": J.CC_ROWS, "tx81z": TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
+    sf = importlib.util.spec_from_file_location("txfmedit", os.path.join(ins, "tx81z", "tools", "gen_fmedit.py"))
+    FM = importlib.util.module_from_spec(sf)
+    sf.loader.exec_module(FM)
+    # tx81z: first the PERFORM page of its FM view (txfm.h: mod A = brightness, feedback, ...;
+    # tx81zn~ takes `n <macro> <0-127>` too), then the rows of tx81z_params in Stereoping order
+    perform = [n for n, _, pg in FM.MACROS if pg == 0]
+    assert len(perform) == 8 and perform[0] == "moda", perform
+    return {"juno": J.CC_ROWS, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
 
 
 def plugin_colours():
@@ -146,7 +153,7 @@ def plugin_colours():
     sys.path[:0] = [os.path.join(HERE, "..", "..", "tx81z", "tools")]
     import tx81z_params as TX                    # noqa: E402
     pal = {"red": 2, "green": 5, "blue": 7}
-    return {"tx81z": [pal[c] for c in TX.ROW_COLOURS]}
+    return {"tx81z": [0] + [pal[c] for c in TX.ROW_COLOURS]}      # row 1 PERFORM: eps~ colours
 
 
 def write_rows_header(path):

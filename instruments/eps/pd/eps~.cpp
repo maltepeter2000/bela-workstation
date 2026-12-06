@@ -4230,7 +4230,8 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
                 ps[size_t(i)] = sym(3);
             }
             if (i == P.pidx) { P.name = sym(3); shown = true; }
-        } else if (w == "info" && argc >= 4 && argv[2].a_type == A_SYMBOL) {   // a parameter's value
+        } else if ((w == "info" || w == "fm") && argc >= 4 && argv[2].a_type == A_SYMBOL) {
+            // a parameter's value (tx81z: fm <macro> <0-127> <text> for its PERFORM row)
             const std::string pn = atom_getsymbol(argv + 2)->s_name;
             P.pval[pn] = static_cast<int>(atom_getfloat(argv + 3));
             P.ptext[pn] = sym(4);

@@ -114,6 +114,7 @@ MESSAGES = [
     "<name> <value>: a voice parameter, TX81Z data value,",
     "  e.g. alg 4, out1 99 (all names: Voice parameters)",
     "n <name> <0-127>: the same from a pot / CC position",
+    "  (a control of the FM view as well: n moda 80)",
     "ninfo <name>: outlet 3 gets info <name> <0-127> <value>,",
     "  every change is reported this way by itself",
     "vced <p> <d>, aced <p> <d>: raw parameter change",

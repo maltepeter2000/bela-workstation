@@ -468,10 +468,13 @@ static bool gfx_show(t_txn *x, int kind, const char *label, const char *value)
 
 static void txn_lkgfx(t_txn *x, t_floatarg f) { lkg_pd_on(x->gfx, f != 0); }
 
+static void txn_fm(t_txn *x, t_symbol *name, t_floatarg v);
+
 static void txn_n(t_txn *x, t_symbol *name, t_floatarg c)
 {
 	if (name == gensym("none")) return;
 	const t_txparam *p = find_param(name);
+	if (!p && txfm::fm_find(name->s_name) >= 0) { txn_fm(x, name, c); return; }   // a macro (moda ...)
 	if (!p) { pd_error(x, "tx81zn~: n: unknown parameter '%s'", name->s_name); return; }
 	set_param(x, p->group, p->num, from127(p, c));
 	if (!x->ready) return;
