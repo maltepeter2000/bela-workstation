@@ -204,6 +204,27 @@ int main(int argc, char **argv) {
         CHECK(key(a, 0, 21) == 1 && key(a, 0, 54) == 1 && key(a, 0, 55) == 2 && key(a, 0, 108) == 3);
         CHECK(key(a, 1, 60) == 5 && a.waveSamples[5].rootNote == 60 && a.waveSamples[5].loopMode == 0);
         CHECK(rebuild(a, b) && b.layers.size() == 2 && b.waveSamples.size() == 6);
+        {   // a loop in the held part of a steady tone (220 Hz at 29762 Hz), LOOP UNTIL RELEASE
+            AutoTake lt;
+            lt.layer = 0; lt.root = 57; lt.loop = true;
+            const double r = sampleRateOfIndex(14);
+            const size_t N = size_t(r * 1.0);
+            lt.sustain = uint32_t(r * 0.8);
+            lt.pcm.resize(N);
+            for (size_t i = 0; i < N; ++i)
+                lt.pcm[i] = int16_t(12000.0 * std::sin(2.0 * M_PI * 220.0 * double(i) / r) * (i > lt.sustain ? 0.5 : 1.0));
+            Instrument c;
+            CHECK(buildAutoSample(c, {lt}, {{0, 127}}, 14, "LOOP", e));
+            const WaveSample &w = c.waveSamples.begin()->second;
+            CHECK(w.loopMode == 4 && w.loopEnd > w.loopStart && w.loopEnd <= lt.sustain);
+            CHECK(w.loopEnd - w.loopStart >= uint32_t(0.05 * r));
+            const int jump = std::abs(int(w.pcm[w.loopEnd]) - int(w.pcm[w.loopStart]));
+            CHECK(jump < 1500);
+            AutoTake quiet = lt;                         // silence: no loop
+            std::fill(quiet.pcm.begin(), quiet.pcm.end(), int16_t(0));
+            Instrument q;
+            CHECK(buildAutoSample(q, {quiet}, {{0, 127}}, 14, "Q", e) && q.waveSamples.begin()->second.loopMode == 0);
+        }
         std::vector<AutoTake> big(1);
         big[0].pcm.assign(size_t(kSampleMemoryWords), 1);
         CHECK(!buildAutoSample(a, big, {{0, 127}}, 14, "X", e) && e == "memory full");

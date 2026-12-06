@@ -56,8 +56,23 @@ void updateKeyRanges(Instrument &in, int layer);
 
 // AUTO SAMPLE (epsp): a new instrument from takes of a plugin, one per key and velocity
 // layer. vel: the layers' velocity ranges (layer k = vel[k]); each take its layer, root key,
-// keys lo..hi and data (at the rate of rateIndex, no loop). Every layer plays in every patch.
-struct AutoTake { int layer = 0, root = 60, lo = 21, hi = 108; std::vector<int16_t> pcm; };
+// keys lo..hi and data (at the rate of rateIndex). Every layer plays in every patch.
+// loop: a loop in the held part (before sustain = the sample where the key went up), found by
+// findSustainLoop and cross faded, LOOP UNTIL RELEASE (the tail plays after the key); none if
+// no good one is there. No loop: forward, no loop.
+struct AutoTake {
+    int layer = 0, root = 60, lo = 21, hi = 108;
+    bool loop = false;
+    uint32_t sustain = 0;
+    std::vector<int16_t> pcm;
+};
+
+// A loop in data[from, to): its end near `to`, its start where the data around it is most like
+// the data around the end (both rising zero crossings), at least minLen long. Then the end of
+// the loop is cross faded into the data before its start (fade samples, equal power). False:
+// no place found (too short, silent).
+bool findSustainLoop(std::vector<int16_t> &d, uint32_t from, uint32_t to, uint32_t minLen, uint32_t fade,
+                     uint32_t &ls, uint32_t &le);
 bool buildAutoSample(Instrument &in, const std::vector<AutoTake> &takes,
                      const std::vector<std::pair<int, int>> &vel, int rateIndex,
                      const std::string &name, std::string &err);

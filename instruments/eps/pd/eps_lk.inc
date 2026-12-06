@@ -49,15 +49,19 @@ bool lk_balance(const t_eps* x) {
 
 // The argument a COMMAND cell sets for the command chosen: opt by command, rate as the balance
 // of mix / merge / splice, and for MAKE TRANSWAVE range = mode, depth = waves, zone = wave length.
-bool lk_as_picked(const t_eps* x);
+int lk_as_page(const t_eps* x);
 std::string lk_xkey(const t_eps* x, std::string n) {
     if (x->lk->cmdArea == 7) return n == "range" ? "envtpl" : n;   // ENV: encoder 2 the template
     if (x->lk->cmdArea == 0) {                                       // INST: AUTO SAMPLE has settings
-        if (n == "cmd" || !lk_as_picked(x)) return n == "cmd" ? n : "";
+        const int pg = lk_as_page(x);
+        if (n == "cmd" || !pg) return n == "cmd" ? n : "";
         static const std::map<std::string, std::string> kAs = {{"range", "assrc"}, {"depth", "aslo"}, {"zone", "ashi"},
             {"sstart", "ascount"}, {"send", "asvel"}, {"rate", "ashold"}, {"opt", "asrel"}};
-        const auto it = kAs.find(n);
-        return it == kAs.end() ? "" : it->second;
+        static const std::map<std::string, std::string> kAs2 = {{"range", "asch"}, {"depth", "asin"}, {"zone", "asloop"},
+            {"sstart", "asroot"}, {"send", "assize"}, {"rate", "asrate"}};
+        const auto& m = pg == 1 ? kAs : kAs2;
+        const auto it = m.find(n);
+        return it == m.end() ? "" : it->second;
     }
     if (x->lk->cmdArea == 3)                                         // PITCH: by command
         return n == "cmd" || n.rfind("pt", 0) == 0 ? n : std::string(pt_arg(x->lk->cmdPick, n));
@@ -101,6 +105,12 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
     if (k == "asvel") return "VEL LAYERS";
     if (k == "ashold") return "HOLD";
     if (k == "asrel") return "RELEASE";
+    if (k == "asch") return "EXT MIDI CH";
+    if (k == "asin") return "EXT INPUT";
+    if (k == "asloop") return "LOOP";
+    if (k == "asroot") return "KEY ZONE";
+    if (k == "assize") return "MAX SIZE";
+    if (k == "asrate") return "RATE";
     if (k == "rstime") return "REC TIME";
     if (k == "rsout") return "OUTPUT";
     if (k == "ws" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) return "TO WS";
@@ -116,7 +126,12 @@ LkRange lk_cmd_range(const t_eps* x, std::string n) {
     if (n == "cycle") return {0, 2};
     if (n == "balance") return {-127, 127};
     if (n == "rskey") return {20, 108};
-    if (n == "assrc") return {9, 16};
+    if (n == "assrc") return {8, 16};
+    if (n == "asch") return {1, 16};
+    if (n == "asin") return {0, 3};
+    if (n == "asloop" || n == "asroot") return {0, 1};
+    if (n == "assize") return {1, 20};
+    if (n == "asrate") return {0, 6};
     if (n == "aslo" || n == "ashi") return {21, 108};
     if (n == "ascount") return {1, 88};
     if (n == "asvel") return {1, 8};
@@ -169,6 +184,12 @@ int lk_cmd_value(const t_eps* x, std::string n) {
         if (n == "asvel") return S.vel;
         if (n == "ashold") return S.hold;
         if (n == "asrel") return S.rel;
+        if (n == "asch") return S.ch;
+        if (n == "asin") return S.in;
+        if (n == "asloop") return S.loop;
+        if (n == "asroot") return S.root;
+        if (n == "assize") return S.size;
+        if (n == "asrate") return x->rec->rate;
     }
     if (n == "rstime") return A.rsTime;
     if (n == "rsout") return A.rsOut;
@@ -256,7 +277,8 @@ const std::vector<LkCmd>& lk_cmds(int area) {
     auto w = [](W c) { return LkCmd{eps::waveCmdName(c), int(c), nullptr}; };
     static const std::vector<LkCmd> kInst = {{"SAVE INST", -1, "save"}, {"DELETE INST", -1, "instdelete"},
                                              {"SAVE BANK", -1, "banksave"}, {"DEL INST FX", -1, "fxdelete"},
-                                             {"AUTO SAMPLE", -1, "autosample start"}};
+                                             {"AUTO SAMPLE", -1, "autosample start"},
+                                             {"AUTO SMPL SETUP", -1, "autosample start"}};
     static const std::vector<LkCmd> kLayer = {w(W::NewLayer), w(W::CopyLayer), w(W::DeleteLayer)};
     static const std::vector<LkCmd> kWave = {w(W::NewWs), w(W::CopyWs), w(W::DeleteWs), w(W::Truncate),
         w(W::CrossFade), w(W::ReverseXFade), w(W::EnsembleXFade), w(W::BowtieXFade), w(W::BidirXFade),
@@ -288,10 +310,13 @@ const LkCmd* lk_cmd_now(const t_eps* x) {
     const auto& l = lk_cmds(x->lk->cmdArea);
     return l.empty() ? nullptr : &l[size_t(std::clamp(x->lk->cmdPick, 0, int(l.size()) - 1))];
 }
-bool lk_as_picked(const t_eps* x) {
-    if (x->lk->cmdArea != 0) return false;
+// INST: AUTO SAMPLE (1: source, keys, layers, times) or AUTO SMPL SETUP (2: EXT channel and
+// input, loop, key zone, size, rate); both run it. 0: another command.
+int lk_as_page(const t_eps* x) {
+    if (x->lk->cmdArea != 0) return 0;
     const LkCmd* k = lk_cmd_now(x);
-    return k && k->msg && !std::strcmp(k->msg, "autosample start");
+    if (!k || !k->msg || std::strcmp(k->msg, "autosample start")) return 0;
+    return std::strcmp(k->name, "AUTO SAMPLE") ? 2 : 1;
 }
 const char* const kAreaCmdNames[8] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV"};
 
@@ -418,9 +443,15 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             if (n == "rskey") { names = v <= 20; return v <= 20 ? "ROOT KEY" : pt_note_name(v); }
             if (n == "assrc") {
                 names = true;
+                if (v <= 8) return "EXT MIDI";
                 const std::string p = x->parts[std::clamp(v, 9, 16) - 1].plugin;
                 return "TRK " + std::to_string(v) + " " + (p.empty() ? "--" : lk_up(p, 8));
             }
+            if (n == "asin") { names = true; static const char* const kI[4] = {"INLET", "IN 1", "IN 2", "IN 1+2"}; return kI[std::clamp(v, 0, 3)]; }
+            if (n == "asloop") { names = true; return v ? "ON" : "OFF"; }
+            if (n == "asroot") { names = true; return v ? "FROM ROOT" : "AROUND"; }
+            if (n == "assize") { char b[16]; std::snprintf(b, sizeof b, "%.1fMB", v / 10.0); return b; }
+            if (n == "asrate") { names = true; return rate_text(eps::sampleRateOfIndex(eps::kRecordRateIndex[v])); }
             if (n == "aslo" || n == "ashi") return pt_note_name(v);
             if (n == "ashold" || n == "asrel") { char b[16]; std::snprintf(b, sizeof b, "%.1fS", v / 10.0); return b; }
             if (n == "rstime") { char b[16]; std::snprintf(b, sizeof b, "%.1fS", v / 10.0); return b; }

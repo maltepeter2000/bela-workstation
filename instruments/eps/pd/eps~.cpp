@@ -57,12 +57,16 @@
 //   Pd's audio input 0 none, 1 in 1 (default), 2 in 2, 3 both; inlet 2 always; 4 RESAMPLE;
 //   5-12 the plugin of track 9-16, dry, (L+R)/2: while the level display, armed or
 //   recording, the keys play that plugin), rec status.
-// AUTO SAMPLE (epsp): a plugin track sampled key by key into a new instrument on the selected
-//   EPS track. autosample src 9-16, lo / hi <key>, count n (samples per layer, spread from lo
-//   to hi), vel n (velocity layers 1-8, each played with the top of its range), hold / rel
-//   n (1/10 s: key down, then the tail), root center|bottom (the keys of a sample around its
-//   root key or from it upwards), autosample start, autosample cancel. The rate of SAMPLE
-//   (rec rate). The takes are trimmed and normalized together (velocity steps stay).
+// AUTO SAMPLE (epsp): a plugin track or an external instrument sampled key by key into a new
+//   instrument on the selected EPS track. autosample src 9-16 (a plugin track) or 8 / ext (an
+//   instrument on MIDI: autosample ch 1-16 its channel, the notes go out of outlet 3 as bytes,
+//   autosample in 0-3 the audio: inlet only, IN 1, IN 2, IN 1+2), lo / hi <key>, count n
+//   (samples per layer, spread from lo to hi), vel n (velocity layers 1-8, each played with
+//   the top of its range), hold / rel n (1/10 s: key down, then the tail), root center|bottom
+//   (the keys of a sample around its root key or from it upwards), loop 0/1 (a loop in the
+//   held part, LOOP UNTIL RELEASE), size 1-20 (the most memory, 0.1 MB steps, 2.0 MB = all of
+//   it: longer takes are cut), rate 0-6 (= rec rate), autosample start, autosample cancel.
+//   The takes are trimmed and normalized together (velocity steps stay).
 //   Outlet 3: recstate, recinfo, recmeter, recset ..., sampled <ws> <layer>.
 // The wavesample commands (COMMAND/Wave, LFO, Amp of the EPS) on the selected wavesample:
 //   cmd <name>|<n>, cmd step d, cmd range|depth|zone|sstart|send|rate|smooth|layer|data n,
@@ -775,6 +779,10 @@ struct Recorder {
 // AUTO SAMPLE: the settings and the takes being recorded (eps~ plays the plugin key by key)
 struct AutoS {
     int src = 9, lo = 36, hi = 84, count = 5, vel = 1, hold = 20, rel = 10, root = 0;   // root 0 center, 1 bottom
+    int ch = 1, in = 1, loop = 1, size = 20;     // EXT (src 8): MIDI channel, audio input; loop; MB / 10
+    bool ext = false;                            // this run: an external instrument
+    int savedInput = 1;                          // the recorder's input before (EXT switches it)
+    size_t holdN = 0, capN = 0;                  // host samples: key down, the most per take
     int phase = 0;                // 0 idle, 1 key down, 2 the tail
     int take = 0, track = 0, rateIndex = 0;
     double sr = 44100;
@@ -3613,6 +3621,16 @@ bool rec_plug_keys(t_eps* x, int status, int d1, int d2) {
 // (center) or from it up to the next (bottom). Any pad or `autosample cancel` stops it.
 void as_show(t_eps* x, const std::string& b2);
 void as_take(t_eps* x);
+void out_recset(t_eps* x);
+
+// the key to the source: the plugin, or MIDI out (outlet 3, bytes) on the channel of EXT
+void as_note(t_eps* x, int note, int vel) {
+    AutoS& A = *x->autos;
+    if (!A.ext) { plug_midi(x, kPlugFirst + A.track, vel ? 0x90 : 0x80, note, vel); return; }
+    outlet_float(x->info, (vel ? 0x90 : 0x80) | ((A.ch - 1) & 15));
+    outlet_float(x->info, note & 127);
+    outlet_float(x->info, vel & 127);
+}
 
 std::string as_note_name(int n) {
     static const char* const kN[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
@@ -3639,12 +3657,15 @@ std::vector<std::pair<int, int>> as_ranges(int vel) {
     return r;
 }
 
-// Seconds of sample memory the takes would need at most (before trimming), and what is there
-double as_need_seconds(const AutoS& A) {
-    return double(as_notes(A).size()) * std::clamp(A.vel, 1, 8) * (A.hold + A.rel) / 10.0;
+// Memory: what the takes would need at most (before trimming) and the most allowed (size),
+// both in MB (2 bytes a sample, 2.0 MB = the EPS-16 PLUS's 1024K words)
+double as_need_mb(t_eps* x) {
+    const AutoS& A = *x->autos;
+    return double(as_notes(A).size()) * std::clamp(A.vel, 1, 8) * (A.hold + A.rel) / 10.0 *
+           rec_rate_hz(*x->rec) * 2.0 / (1024.0 * 1024.0);
 }
-double as_memory_seconds(t_eps* x) {
-    return double(eps::kSampleMemoryWords - 300) / rec_rate_hz(*x->rec);
+long as_budget_words(const AutoS& A) {
+    return std::min<long>(long(std::clamp(A.size, 1, 20)) * 1024L * 1024L / 20L, eps::kSampleMemoryWords - 300);
 }
 
 void as_show(t_eps* x, const std::string& b2) {
@@ -3657,11 +3678,15 @@ void as_end(t_eps* x, bool place) {
     clock_unset(x->asclock);
     if (A.on || A.phase == 1) {                     // the key that sounds: up
         const int k = A.take < int(A.notes.size()) ? A.take : int(A.notes.size()) - 1;
-        if (k >= 0) plug_midi(x, kPlugFirst + A.track, 0x80, A.notes[size_t(k)], 0);
+        if (k >= 0) as_note(x, A.notes[size_t(k)], 0);
     }
     A.on = false;
     A.phase = 0;
     A.cur.clear();
+    if (A.ext) {                                     // the recorder's input as before
+        x->rec->input = A.savedInput;
+        out_recset(x);
+    }
     if (!place) {
         A.bufs.clear();
         as_show(x, "CANCELLED");
@@ -3674,7 +3699,11 @@ void as_end(t_eps* x, bool place) {
     const float gain = std::min(0.95f / peak, 31.6f);           // at most +30 dB
     auto takes = std::make_shared<std::vector<std::vector<float>>>();
     const size_t pre = size_t(0.002 * A.sr), post = size_t(0.02 * A.sr);
+    std::vector<size_t> starts;
+    const size_t fadeN = size_t(0.01 * A.sr);
     for (auto& b : A.bufs) {
+        if (b.size() >= A.capN && b.size() > fadeN)  // cut at the size: fade out
+            for (size_t i = 0; i < fadeN; ++i) b[b.size() - 1 - i] *= float(i) / float(fadeN);
         float pk = 0;
         for (float v : b) pk = std::max(pk, std::fabs(v));
         size_t a = 0, e = b.size();
@@ -3684,6 +3713,7 @@ void as_end(t_eps* x, bool place) {
         }
         a = a > pre ? a - pre : 0;
         e = std::min(b.size(), e + post);
+        starts.push_back(a);
         std::vector<float> t(b.begin() + long(a), b.begin() + long(std::max(a, e)));
         for (float& v : t) v *= gain;
         takes->push_back(std::move(t));
@@ -3711,6 +3741,9 @@ void as_end(t_eps* x, bool place) {
         const size_t zi = size_t(std::find(notes.begin(), notes.end(), A.notes[t]) - notes.begin());
         m.lo = zone[std::min(zi, zone.size() - 1)].first;
         m.hi = zone[std::min(zi, zone.size() - 1)].second;
+        m.loop = A.loop != 0;
+        const size_t held = A.holdN > starts[t] ? A.holdN - starts[t] : 0;   // key up, host samples
+        m.sustain = uint32_t(double(std::min(held, (*takes)[t].size())) * eps::sampleRateOfIndex(A.rateIndex) / A.sr);
         meta.push_back(m);
     }
     Recorder& R = *x->rec;
@@ -3745,7 +3778,7 @@ void as_end(t_eps* x, bool place) {
 void as_tick(t_eps* x) {
     AutoS& A = *x->autos;
     if (A.phase == 1) {                              // key up, then the tail
-        plug_midi(x, kPlugFirst + A.track, 0x80, A.notes[size_t(A.take)], 0);
+        as_note(x, A.notes[size_t(A.take)], 0);
         A.phase = 2;
         clock_delay(x->asclock, std::max(1, A.rel) * 100.0);
         return;
@@ -3762,11 +3795,11 @@ void as_tick(t_eps* x) {
 void as_take(t_eps* x) {
     AutoS& A = *x->autos;
     const int t = A.take;
-    A.cur.assign(size_t((A.hold + A.rel + 2) / 10.0 * A.sr), 0.f);
+    A.cur.assign(std::min(size_t((A.hold + A.rel + 2) / 10.0 * A.sr), A.capN), 0.f);
     A.len = 0;
     A.on = true;
     A.phase = 1;
-    plug_midi(x, kPlugFirst + A.track, 0x90, A.notes[size_t(t)], std::max(1, A.velo[size_t(t)]));
+    as_note(x, A.notes[size_t(t)], std::max(1, A.velo[size_t(t)]));
     as_show(x, "L" + std::to_string(A.layer[size_t(t)] + 1) + " " + as_note_name(A.notes[size_t(t)]) + " " +
                    std::to_string(t + 1) + "/" + std::to_string(A.notes.size()));
     clock_delay(x->asclock, std::max(1, A.hold) * 100.0);
@@ -3776,24 +3809,30 @@ void as_start(t_eps* x) {
     AutoS& A = *x->autos;
     Recorder& R = *x->rec;
     if (A.phase) return;
+    const bool ext = A.src <= 8;
     const int k = std::clamp(A.src, 9, 16) - 1;
-    if (x->parts[k].plugin.empty()) { as_show(x, "NO PLUGIN ON TRACK " + std::to_string(k + 1)); return; }
-    if (!x->parts[x->sel].plugin.empty() || x->sel == k) { as_show(x, "SELECT AN EPS TRACK"); return; }
+    if (!ext && x->parts[k].plugin.empty()) { as_show(x, "NO PLUGIN ON TRACK " + std::to_string(k + 1)); return; }
+    if (!x->parts[x->sel].plugin.empty() || (!ext && x->sel == k)) { as_show(x, "SELECT AN EPS TRACK"); return; }
     if (R.waiting || x->loader->state.load() != 0 || x->wave->rs.phase ||
         (R.state != Recorder::Off && R.state != Recorder::Level)) { as_show(x, "BUSY"); return; }
     const std::vector<int> notes = as_notes(A);
     A.ranges = as_ranges(A.vel);
     if (notes.size() * A.ranges.size() > 127) { as_show(x, "127 SAMPLES AT MOST"); return; }
-    const double need = as_need_seconds(A), have = as_memory_seconds(x);
-    if (need > have * 1.5) {                         // trimming saves some, not that much
-        char b[48];
-        std::snprintf(b, sizeof b, "%.0fS > %.0fS MEMORY", need, have);
-        as_show(x, b);
-        pd_error(x, "eps~: autosample: %.1f s of takes, %.1f s of memory at this rate (fewer keys, "
-                    "layers, shorter hold / rel or a lower rate)", need, have);
-        return;
-    }
+    // each take at most its share of the size (at the rate of SAMPLE), longer ones are cut
+    const double rate = rec_rate_hz(R);
+    const long perTake = as_budget_words(A) / long(notes.size() * A.ranges.size()) - 8;
+    if (perTake < long(0.1 * rate)) { as_show(x, "TOO MANY FOR SIZE"); return; }
+    A.capN = size_t(double(perTake) * x->sr / rate);
+    A.holdN = size_t(A.hold / 10.0 * x->sr);
+    if (double(perTake) / rate < (A.hold + A.rel) / 10.0)
+        post("eps~: autosample: takes cut to %.1f s (size %.1f MB)", double(perTake) / rate, A.size / 10.0);
     if (R.state == Recorder::Level) rec_level_mode(x, false);
+    A.ext = ext;
+    if (ext) {                                       // the recorder's input: the one chosen
+        A.savedInput = R.input;
+        R.input = std::clamp(A.in, 0, 3);
+        out_recset(x);
+    }
     A.track = k - kPlugFirst;
     A.notes.clear(); A.velo.clear(); A.layer.clear(); A.bufs.clear();
     for (size_t l = 0; l < A.ranges.size(); ++l)
@@ -3804,7 +3843,7 @@ void as_start(t_eps* x) {
         }
     A.sr = x->sr;
     A.rateIndex = eps::kRecordRateIndex[R.rate];
-    std::string nm = part_name(x, k);
+    std::string nm = ext ? "EXT CH " + std::to_string(A.ch) : part_name(x, k);
     for (char& ch : nm) ch = ch == '_' ? ' ' : char(std::toupper(static_cast<unsigned char>(ch)));
     A.name = nm.empty() ? "AUTO SAMPLE" : nm;
     A.take = 0;
@@ -3819,7 +3858,15 @@ void as_command(t_eps* x, int argc, t_atom* argv) {
     if (w == "start") { as_start(x); return; }
     if (w == "cancel") { as_end(x, false); return; }
     if (A.phase) return;                             // the settings wait
-    if (w == "src") num(9, 16, A.src);
+    if (w == "src") {
+        if (argc > 1 && argv[1].a_type == A_SYMBOL) A.src = std::strcmp(atom_getsymbol(argv + 1)->s_name, "ext") ? A.src : 8;
+        else num(8, 16, A.src);
+    }
+    else if (w == "ch") num(1, 16, A.ch);
+    else if (w == "in") num(0, 3, A.in);
+    else if (w == "loop") num(0, 1, A.loop);
+    else if (w == "size") num(1, 20, A.size);
+    else if (w == "rate") { int r = x->rec->rate; num(0, 6, r); x->rec->rate = r; }
     else if (w == "lo") num(21, 108, A.lo);
     else if (w == "hi") num(21, 108, A.hi);
     else if (w == "count") num(1, 88, A.count);
@@ -3833,7 +3880,9 @@ void as_command(t_eps* x, int argc, t_atom* argv) {
     // report: autosample <key> <value> (all of them for `autosample` / `autosample status`),
     // then autosample need <seconds of takes> <seconds of memory>
     const std::pair<const char*, int> kv[] = {{"src", A.src}, {"lo", A.lo}, {"hi", A.hi}, {"count", A.count},
-                                              {"vel", A.vel}, {"hold", A.hold}, {"rel", A.rel}, {"root", A.root}};
+                                              {"vel", A.vel}, {"hold", A.hold}, {"rel", A.rel}, {"root", A.root},
+                                              {"ch", A.ch}, {"in", A.in}, {"loop", A.loop}, {"size", A.size},
+                                              {"rate", x->rec->rate}};
     for (const auto& p : kv) {
         if (w != "status" && w != p.first) continue;
         t_atom a[2];
@@ -3842,9 +3891,9 @@ void as_command(t_eps* x, int argc, t_atom* argv) {
         outlet_anything(x->info, gensym("autosample"), 2, a);
     }
     t_atom a[3];
-    SETSYMBOL(&a[0], gensym("need"));
-    SETFLOAT(&a[1], float(as_need_seconds(A)));
-    SETFLOAT(&a[2], float(as_memory_seconds(x)));
+    SETSYMBOL(&a[0], gensym("need"));                // MB the takes need at most, MB allowed
+    SETFLOAT(&a[1], float(as_need_mb(x)));
+    SETFLOAT(&a[2], A.size / 10.f);
     outlet_anything(x->info, gensym("autosample"), 3, a);
 }
 
@@ -5076,7 +5125,9 @@ t_int* eps_perform(t_int* w) {
         record_block(R, R.mon.data(), n);
     }
     AutoS& AS = *x->autos;
-    if (AS.on && plugOk(2 * AS.track))               // AUTO SAMPLE: the take
+    if (AS.on && AS.ext)                             // AUTO SAMPLE of an external instrument: the input
+        for (int i = 0; i < n && AS.len < AS.cur.size(); ++i) AS.cur[AS.len++] = in[i];
+    else if (AS.on && plugOk(2 * AS.track))          // AUTO SAMPLE of a plugin: the take
         for (int i = 0; i < n && AS.len < AS.cur.size(); ++i)
             AS.cur[AS.len++] = 0.5f * (x->pbuf[2 * AS.track][size_t(i)] + x->pbuf[2 * AS.track + 1][size_t(i)]);
     // every location (each its own chip) by its TRACK settings: panned, onto the effect's

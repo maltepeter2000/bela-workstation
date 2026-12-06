@@ -212,8 +212,67 @@ bool buildAutoSample(Instrument &in, const std::vector<AutoTake> &takes,
         w.sampleRate = sampleRateOfIndex(rateIndex);
         w.rootNote = t.root;
         setPoints(w, uint32_t(t.pcm.size()), false);
+        if (t.loop) {
+            const double rate = sampleRateOfIndex(rateIndex);
+            const uint32_t sus = std::min<uint32_t>(t.sustain, uint32_t(t.pcm.size()));
+            uint32_t ls = 0, le = 0;
+            std::vector<int16_t> d(w.pcm.begin(), w.pcm.begin() + long(t.pcm.size()));
+            // the held part without its attack (the first third or 100 ms): the loop there
+            const uint32_t from = std::max<uint32_t>(sus / 3, uint32_t(0.1 * rate));
+            const uint32_t to = sus > uint32_t(0.01 * rate) ? sus - uint32_t(0.01 * rate) : 0;
+            if (to > from && findSustainLoop(d, from, to, uint32_t(0.05 * rate), uint32_t(0.03 * rate), ls, le)) {
+                std::copy(d.begin(), d.end(), w.pcm.begin());
+                w.loopMode = 4;                                      // LOOP UNTIL RELEASE
+                w.rawLoopStart = ls << 9;
+                w.rawLoopEnd = le << 9;
+                w.loopStart = ls;
+                w.loopEnd = le;
+            }
+        }
         in.waveSamples[idx] = std::move(w);
         setKeyRange(in, t.layer, idx, t.lo, t.hi);
+    }
+    return true;
+}
+
+bool findSustainLoop(std::vector<int16_t> &d, uint32_t from, uint32_t to, uint32_t minLen, uint32_t fade,
+                     uint32_t &ls, uint32_t &le) {
+    const long n = long(d.size()), W = 32;
+    if (long(to) >= n - W) to = uint32_t(std::max(0L, n - W - 1));
+    if (to <= from + minLen || long(from) < W) return false;
+    auto rising = [&](long i) { return d[size_t(i - 1)] < 0 && d[size_t(i)] >= 0; };
+    long peak = 0;
+    for (long i = long(from); i < long(to); ++i) peak = std::max(peak, long(std::abs(int(d[size_t(i)]))));
+    if (peak < 64) return false;                                       // silence: no loop
+    // the end: the rising crossing nearest below `to`
+    long e = long(to);
+    while (e > long(from) + long(minLen) && !rising(e)) --e;
+    if (e <= long(from) + long(minLen)) return false;
+    // the start: the rising crossing in [from, e - minLen] most like the end (level and slope
+    // around it), longer loops a little preferred (less warble)
+    double best = 1e300;
+    long at = -1;
+    for (long c = long(from); c <= e - long(minLen); ++c) {
+        if (!rising(c)) continue;
+        double err = 0;
+        for (long k = -W; k < W; ++k) {
+            const double dv = double(d[size_t(c + k)]) - double(d[size_t(e + k)]);
+            err += dv * dv;
+        }
+        err /= double(peak) * double(peak) * 2.0 * W;
+        err *= 1.3 - 0.3 * double(e - c) / double(e - long(from));      // 1.3 .. 1.0: longer is better
+        if (err < best) { best = err; at = c; }
+    }
+    if (at < 0 || best > 0.05) return false;                         // nothing alike: no loop
+    ls = uint32_t(at);
+    le = uint32_t(e);
+    // cross fade: the data before loop end goes over into the data before loop start
+    const long F = std::min<long>(long(fade), std::min<long>((e - at) / 2, at));
+    const std::vector<int16_t> old(d.begin() + (e - F), d.begin() + e + 1);
+    for (long i = 0; i <= F; ++i) {
+        const double t = F ? double(i) / double(F) : 1.0;
+        const double v = old[size_t(i)] * std::sqrt(1.0 - t) + double(d[size_t(at - F + i)]) * std::sqrt(t);
+        d[size_t(e - F + i)] = int16_t(std::clamp(std::lrint(v), -32768L, 32767L));
     }
     return true;
 }

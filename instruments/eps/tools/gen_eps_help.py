@@ -307,11 +307,14 @@ MESSAGES = [
     "  5-12: the plugin of track 9-16 (epsp, dry, L+R): while the",
     "  level display shows, armed or recording, the keys play",
     "  that plugin (into the selected EPS track).",
-    "autosample src 9-16, lo / hi <key 21-108>, count n (samples",
-    "  per layer), vel 1-8 (velocity layers), hold / rel n (1/10",
-    "  s), root center|bottom: AUTO SAMPLE settings (epsp, see",
-    "  EPSP). autosample start, autosample cancel. Outlet 3:",
-    "  autosample <key> <value>, autosample need <s> <s memory>.",
+    "autosample src 9-16 (a plugin track) or ext (8: MIDI out),",
+    "  ch 1-16 and in 0-3 (EXT: channel, input inlet IN 1 IN 2",
+    "  IN 1+2), lo / hi <key 21-108>, count n (samples per",
+    "  layer), vel 1-8 (velocity layers), hold / rel n (1/10 s),",
+    "  root center|bottom, loop 0/1, size 1-20 (0.1 MB, 2.0 MB",
+    "  max), rate 0-6: AUTO SAMPLE settings (see EPSP).",
+    "  autosample start, autosample cancel. Outlet 3: autosample",
+    "  <key> <value>, autosample need <MB at most> <MB size>.",
     "rec status: report the recorder's settings.",
     "The wavesample commands (see Wavesample commands):",
     "cmd name or cmd n: choose one (truncate crossfade",
@@ -591,7 +594,7 @@ LAUNCHKEY = [
     "AUX, as the EPS, a track with sends gets the bus of the larger send, a DAC pair WS), volume, "
     "sends and MIDI out with the performance.",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
-    "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX, AUTO SAMPLE), LAYER (new, copy, delete "
+    "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX, AUTO SAMPLE, AUTO SMPL SETUP), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
     "loop, convert rate, copy params), AMP (normalize, volume smooth, mix, merge, splice, fade "
     "in, fade out), LFO (clear, copy, replicate, reverse, invert, add, scale data). After FX or "
@@ -695,7 +698,8 @@ EPSP = [
     "11-78, tx81z and pdoly8 USER 01-64).",
     "Sampling a plugin: SAMPLE with INPUT TRACK 9-16 records that plugin dry (L+R) into the "
     "selected EPS track (1-16 without a plugin), the keys play the plugin meanwhile. AUTO "
-    "SAMPLE (CMD after INST) does it by itself: encoder 2 SOURCE (the plugin track), 3 LOW KEY, "
+    "SAMPLE (CMD after INST) does it by itself, for a plugin or an external instrument: encoder "
+    "2 SOURCE (TRK 9-16 a plugin, EXT MIDI an instrument on MIDI), 3 LOW KEY, "
     "4 HIGH KEY, 5 SAMPLES (keys per layer, spread from low to high), 6 VEL LAYERS (1-8, the "
     "velocity range split evenly, each played with the top of its range: 41 84 127 for three), "
     "7 HOLD (key down), 8 RELEASE (the tail), CMD twice starts it. eps~ plays the plugin key by "
@@ -703,9 +707,14 @@ EPSP = [
     "gain (the velocity steps stay) and makes a new instrument on the selected track, named "
     "after the plugin's preset: one layer per velocity range, each sample on its root key and "
     "the keys up to the midpoints to its neighbours (autosample root bottom: from its root up "
-    "to the next), no loops, at the rate of SAMPLE. The takes must fit the sample memory "
-    "(1024K words: about 23 s at 44.6 kHz, 47 s at 22.3 kHz). The display shows L2 C3 14/36, "
-    "any pad cancels.",
+    "to the next). AUTO SMPL SETUP (the next command, CMD twice also starts): encoder 2 EXT "
+    "MIDI CH (the channel the notes go out on, outlet 3 to MIDI out), 3 EXT INPUT (INLET, IN 1, "
+    "IN 2, IN 1+2: the audio of the external instrument), 4 LOOP (ON: a loop in the held part "
+    "of every sample, its start where the data is most like its end, cross faded, LOOP UNTIL "
+    "RELEASE so the recorded tail plays after the key, none where nothing fits), 5 KEY ZONE "
+    "(AROUND the root or FROM ROOT up), 6 MAX SIZE (0.1-2.0 MB, 2.0 MB = the whole 1024K words "
+    "of the EPS-16 PLUS: each take gets its share, longer ones are cut and faded), 7 RATE (the "
+    "rate of SAMPLE). The display shows L2 C3 14/36, any pad cancels.",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "
