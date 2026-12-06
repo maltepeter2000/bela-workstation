@@ -249,7 +249,9 @@ Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein O
 | --- | --- | --- | --- |
 | juno | Werkspresets mit Namen | USER 11–78 | junouser-bank.syx |
 | tx81z | A01–D32 (ROM), I01–I32 (Battery-RAM) | USER 01–64 | txuser-bank.syx |
-| pdoly8 | Programme 11–88 | USER 01–64 | p8user-bank.txt (neben epsp-slot) |
+| pdoly8 | Programme 11–88 | USER 01–64 | p8user-bank.txt |
+
+Die User-Bänke liegen im Projektordner, also im Ordner des Patches, der epsp.i\~ enthält – wie bei den Instrumenten für sich (juno.i\~, tx81zn.i\~, pdoly8.i\~), mit denselben Dateinamen. epsp liest die Datei, wenn das Plugin erzeugt wird; SAVE schreibt sie, das erste SAVE legt sie an.
 
 Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat Volume, Pan, die Sends und den ESP-Effekt wie jeder Track; WS BUS und DRY legen das Plugin auf DRY, FX1, FX2 und AUX auf diesen Bus, Effekt aus auf AUX.
 
@@ -304,6 +306,8 @@ AUTO SMPL SETUP ist der nächste Befehl in der Liste; CMD zweimal startet auch d
 - **Name:** Das Instrument heißt wie das Plugin-Preset bzw. EXT CH n.
 - **Ablauf:** Das Display zeigt den Fortschritt (L2 C3 14/36). Jedes Pad bricht ab.
 - **Grenzen:** 8 Layer, 127 Samples pro Instrument (SAMPLES × VEL LAYERS ≤ 127).
+
+**Im Pd-Fenster** von epsp.i\~ steht neben EFFECT das Band AUTO SAMPLE mit allen Einstellungen (source 8 = MIDI, 9–16 = Plugin-Track), start, cancel und dem Speicherbedarf in MB; die Rate ist die des SAMPLE-Bands.
 
 Ohne Launchkey: `rec input 5–12` und `autosample src|lo|hi|count|vel|hold|rel|ch|in|loop|root|size|rate <Wert>`, `autosample start`, `autosample cancel`.
 

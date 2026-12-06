@@ -85,6 +85,7 @@
 #pragma GCC diagnostic ignored "-Wcast-function-type"
 #endif
 #include <algorithm>
+#include <fstream>
 #include <map>
 #include "epsp_plugins.h"
 #include <atomic>
@@ -3496,6 +3497,28 @@ void delete_part(t_eps* x, int k, bool quiet) {
 
 // A MIDI message for a location that is not selected (on its channel).
 // Track k holds plugin nm ("" none): its EPS instrument goes, epsp.i~ makes / removes the plugin.
+// The user bank of a plugin in the project folder (the folder of the patch that holds epsp.i~,
+// as every <inst>.i~ keeps its bank): juno junouser-bank.syx, tx81z txuser-bank.syx, pdoly8
+// p8user-bank.txt, the same files as the instruments on their own. "" for the bare eps~.
+std::string plug_bank(const t_eps* x, const std::string& nm) {
+    const std::string& lh = *x->libhome;
+    if (lh.empty() || lh.rfind('/') == std::string::npos) return "";
+    const std::string home = lh.substr(0, lh.rfind('/'));
+    if (nm == "juno") return home + "/junouser-bank.syx";
+    if (nm == "tx81z") return home + "/txuser-bank.syx";
+    if (nm == "pdoly8") return home + "/p8user-bank.txt";
+    return "";
+}
+
+// plugctl / plugwrite k <word> <file>
+void plug_file_msg(t_eps* x, int k, const char* sel, const char* word, const std::string& file) {
+    t_atom a[3];
+    SETFLOAT(&a[0], k + 1);
+    SETSYMBOL(&a[1], gensym(word));
+    SETSYMBOL(&a[2], gensym(file.c_str()));
+    outlet_anything(x->info, gensym(sel), 3, a);
+}
+
 void plug_set(t_eps* x, int k, const std::string& nm) {
     Part& P = x->parts[k];
     if (nm == P.plugin) return;
@@ -3507,6 +3530,13 @@ void plug_set(t_eps* x, int k, const std::string& nm) {
     SETSYMBOL(&a[1], gensym(nm.empty() ? "-" : nm.c_str()));
     outlet_anything(x->info, gensym("plugin"), 2, a);
     P.pidx = -1;
+    {   // its user bank from the project folder, when there is one (else as the plugin starts)
+        const std::string bank = plug_bank(x, nm);
+        if (!bank.empty() && std::ifstream(bank).good()) {
+            if (nm == "pdoly8") plug_file_msg(x, k, "plugwrite", "read", bank);
+            else plug_file_msg(x, k, "plugctl", "userread", bank);
+        }
+    }
     if (nm == "juno") {                              // its preset names, for the browser
         t_atom q[2];
         SETFLOAT(&q[0], k + 1);
@@ -4414,9 +4444,10 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         if (argc >= 1 && argv[0].a_type == A_SYMBOL) perf_load(x, atom_getsymbol(argv)->s_name);
         return;
     } else if ((is("saveas") || is("replace") || is("save")) && !x->parts[x->sel].plugin.empty()) {
-        // a plugin track: its sound into its own user bank, on the slot chosen or stored last
-        // (juno~ / tx81zn~ `save`: store, then the bank file); pdoly8: not yet
+        // a plugin track: its sound into its own user bank, on the slot chosen or stored last,
+        // the bank file in the project folder (plug_bank; the bare eps~: where the plugin keeps it)
         Part& P = x->parts[x->sel];
+        const std::string bank = plug_bank(x, P.plugin);
         if (P.plugin == "pdoly8") {                  // p8user: store u, then the file
             const int u = P.pidx >= 1000 ? P.pidx - 1000 : 0;
             t_atom a[4];
@@ -4424,12 +4455,18 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             SETSYMBOL(&a[1], gensym("store"));
             SETFLOAT(&a[2], u);
             outlet_anything(x->info, gensym("plugusr"), 3, a);
-            SETSYMBOL(&a[1], gensym("write"));
-            SETSYMBOL(&a[2], gensym("p8user-bank.txt"));
-            outlet_anything(x->info, gensym("plugwrite"), 3, a);
+            plug_file_msg(x, x->sel, "plugwrite", "write", bank.empty() ? "p8user-bank.txt" : bank);
             P.pidx = 1000 + u;
             P.name = "USER " + std::to_string(u + 1);
             out_part(x, x->sel);
+        } else if (!bank.empty()) {                  // store (the slot played or stored last), then the file
+            // (tx81zn~ writes on store, into the file named last: name it first)
+            if (P.plugin == "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
+            t_atom a[2];
+            SETFLOAT(&a[0], x->sel + 1);
+            SETSYMBOL(&a[1], gensym("store"));
+            outlet_anything(x->info, gensym("plugctl"), 2, a);
+            if (P.plugin != "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
         } else {
             t_atom a[2];
             SETFLOAT(&a[0], x->sel + 1);

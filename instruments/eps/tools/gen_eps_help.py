@@ -87,7 +87,7 @@ EDITOR = [
     "play the key, the layer chosen stays and its wavesample follows. zero crossings (on by "
     "default): sample and loop points move to the nearest rising zero crossing.",
     "SAMPLE band: the wave recorder, see Sampling. rate with its arrows, threshold, pre "
-    "ms, input (Pd's audio input: none, 1, 2, 1+2), into (new WS, replace WS, new layer, new instrument), level: the level display "
+    "ms, input (Pd's audio input: 0 inlet only, 1, 2, 3 = 1+2, 4 RESAMPLE, 5-12 the plugin of track 9-16), into (new WS, replace WS, new layer, new instrument), level: the level display "
     "(the bars and the star of the threshold), rec and stop, then the state and what it "
     "says. root key, low key, high key: the next key you play sets it for the selected "
     "wavesample. monitor: hear the input, on or off whatever the recorder does (off by default, "
@@ -96,6 +96,11 @@ EDITOR = [
     "Wavesample commands. command with its arrows, range (sample, loop, start to loop, loop "
     "to end), do, then old and new to compare, keep or cancel. depth, zone %, scale % (start "
     "and end), rate, smooth, copy to layer and with data are the values the commands take.",
+    "AUTO SAMPLE band (epsp, beside EFFECT): source (9-16 a plugin track, 8 an instrument on "
+    "MIDI), keys low and high, samples per layer, vel layers, hold and release (1/10 s), zone "
+    "(around the root or from the root up), loop, MIDI channel and input for source 8, max size "
+    "(MB/10, 20 = 2.0 MB), start and cancel, and what the takes need at most in MB. The rate is "
+    "the one of the SAMPLE band. See EPSP.",
     "Sample and loop points have two cells each: the first sets the position coarsely, in "
     "steps of 1/127 of the sample, the second (fine) moves it by -64 to +63 samples from "
     "there. Loop pos moves loop start and end together, the loop keeps its length "
@@ -693,8 +698,10 @@ EPSP = [
     "encoders 1-8 its parameters (n <name> <0-127>, the display shows the value as the plugin "
     "reports it), pad 15 CMD: INIT pressed twice (juno, tx81z), pad 16 MODE: back to TRACK "
     "MODE. SAVE on a plugin track (SAVE twice): its sound into its own user bank, on the slot "
-    "chosen or stored last (juno junouser-bank.syx, tx81z txuser-bank.syx, pdoly8 "
-    "p8user-bank.txt beside epsp-slot), the user slots are listed after the presets (juno USER "
+    "chosen or stored last. The user banks lie in the project folder (the folder of the patch "
+    "that holds epsp.i~, as for the instruments on their own: juno junouser-bank.syx, tx81z "
+    "txuser-bank.syx, pdoly8 p8user-bank.txt), read when the plugin is made, written by SAVE, "
+    "the first SAVE makes the file. The user slots are listed after the presets (juno USER "
     "11-78, tx81z and pdoly8 USER 01-64).",
     "Sampling a plugin: SAMPLE with INPUT TRACK 9-16 records that plugin dry (L+R) into the "
     "selected EPS track (1-16 without a plugin), the keys play the plugin meanwhile. AUTO "

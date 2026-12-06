@@ -269,6 +269,44 @@ def fx_band(c, y):
         c.add(f"#X symbolatom {x} {y + 130} 10 0 0 0 - {D}0-fxt{k} -;")
 
 
+def autosample_band(c, y):
+    """AUTO SAMPLE (epsp): a plugin track (source 9-16) or an instrument on MIDI (source 8)
+    played key by key into a new instrument on the selected track"""
+    x0 = X1
+    c.add(f"#X obj {x0 - 4} {y} cnv 15 {8 * CW} {FX_H - 6} empty empty AUTO{SP}SAMPLE{SP}(epsp:{SP}into{SP}a{SP}new{SP}instrument{SP}on{SP}the{SP}selected{SP}track) 4 8 0 10 {S.SELECT} {S.BLUE} 0;")
+    c.add(f"#X text {x0} {y + 20} source;")
+    c.add(f"#X floatatom {x0 + 44} {y + 20} 2 8 16 0 - {D}0-assrcv {D}0-assrc;")
+    c.add(f"#X text {x0 + 66} {y + 20} (9-16 track \\, 8 MIDI);")
+    c.add(f"#X text {x0 + 200} {y + 20} keys;")
+    c.add(f"#X floatatom {x0 + 230} {y + 20} 3 21 108 0 - {D}0-aslov {D}0-aslo;")
+    c.add(f"#X floatatom {x0 + 258} {y + 20} 3 21 108 0 - {D}0-ashiv {D}0-ashi;")
+    c.add(f"#X text {x0 + 296} {y + 20} samples;")
+    c.add(f"#X floatatom {x0 + 346} {y + 20} 2 1 88 0 - {D}0-ascountv {D}0-ascount;")
+    c.add(f"#X text {x0 + 380} {y + 20} vel layers;")
+    c.add(f"#X floatatom {x0 + 444} {y + 20} 1 1 8 0 - {D}0-asvelv {D}0-asvel;")
+    c.add(f"#X text {x0} {y + 44} hold;")
+    c.add(f"#X floatatom {x0 + 30} {y + 44} 3 1 100 0 - {D}0-asholdv {D}0-ashold;")
+    c.add(f"#X text {x0 + 60} {y + 44} release;")
+    c.add(f"#X floatatom {x0 + 108} {y + 44} 3 1 100 0 - {D}0-asrelv {D}0-asrel;")
+    c.add(f"#X text {x0 + 138} {y + 44} (1/10 s);")
+    c.add(f"#X text {x0 + 200} {y + 44} zone;")
+    c.add(f"#X obj {x0 + 232} {y + 44} hradio 15 1 0 2 {D}0-asroot {D}0-asrootv empty 0 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 0;")
+    c.add(f"#X text {x0 + 266} {y + 44} around / from root;")
+    c.add(f"#X obj {x0 + 400} {y + 44} tgl 15 0 {D}0-asloop {D}0-asloopv loop 19 8 0 10 {S.WIDGET} {S.INK} {S.INK} 1 1;")
+    c.add(f"#X text {x0} {y + 68} MIDI: channel;")
+    c.add(f"#X floatatom {x0 + 82} {y + 68} 2 1 16 0 - {D}0-aschv {D}0-asch;")
+    c.add(f"#X text {x0 + 110} {y + 68} input;")
+    c.add(f"#X obj {x0 + 146} {y + 68} hradio 15 1 0 4 {D}0-asin {D}0-asinv empty 0 -8 0 10 {S.WIDGET} {S.INK} {S.INK} 1;")
+    c.add(f"#X text {x0 + 210} {y + 68} inlet / in 1 / in 2 / in 1+2;")
+    c.add(f"#X text {x0 + 400} {y + 68} max MB/10;")
+    c.add(f"#X floatatom {x0 + 462} {y + 68} 2 1 20 0 - {D}0-assizev {D}0-assize;")
+    bng(c, x0, y + 96, "asstart", "start")
+    bng(c, x0 + 60, y + 96, "ascancel", "cancel")
+    c.add(f"#X text {x0 + 130} {y + 96} needs at most MB:;")
+    c.add(f"#X floatatom {x0 + 236} {y + 96} 5 0 0 0 - {D}0-asneedv -;")
+    c.add(f"#X text {x0 + 280} {y + 96} rate: as SAMPLE. any pad cancels too.;")
+
+
 def tint(title, r):
     for key, colours in TINT.items():
         if key in title:
@@ -298,6 +336,7 @@ def gui(c):
     sample_band(c, TOP + len(LEFT) * ROWH)
     command_band(c, TOP + len(RIGHT) * ROWH)
     fx_band(c, TOP + max(len(LEFT), len(RIGHT)) * ROWH + SAMPLE_H)
+    autosample_band(c, TOP + max(len(LEFT), len(RIGHT)) * ROWH + SAMPLE_H)
 
 
 def logic():
@@ -541,6 +580,27 @@ def logic():
         for j, dest in enumerate([f"fxn{k}", f"fxv{k}", f"fxt{k}"]):
             m = c.add(f"#X msg {x} {yf2 + 90 + 30 * j} set {D}1;"); c.conn(u, j, m, 0)
             s_ = c.add(f"#X obj {x + 40} {yf2 + 105 + 30 * j} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
+    # AUTO SAMPLE: the band -> autosample <key> <v>, the replies (autosample <key> <v>) -> the band
+    ya = yf2 + 200
+    for k, (recv, text) in enumerate([("assrc", f"autosample src {D}1"), ("aslo", f"autosample lo {D}1"),
+                                      ("ashi", f"autosample hi {D}1"), ("ascount", f"autosample count {D}1"),
+                                      ("asvel", f"autosample vel {D}1"), ("ashold", f"autosample hold {D}1"),
+                                      ("asrel", f"autosample rel {D}1"), ("asroot", f"autosample root {D}1"),
+                                      ("asloop", f"autosample loop {D}1"), ("asch", f"autosample ch {D}1"),
+                                      ("asin", f"autosample in {D}1"), ("assize", f"autosample size {D}1"),
+                                      ("asstart", "autosample start"), ("ascancel", "autosample cancel")]):
+        send(10 + 110 * (k % 7), ya + 100 * (k // 7), recv, text)
+    ya2 = ya + 200
+    lba = c.add(f"#X obj 10 {ya2} loadbang;")                      # the settings at the start
+    mba = c.add(f"#X msg 10 {ya2 + 30} autosample status;"); c.conn(lba, 0, mba, 0)
+    sba = c.add(f"#X obj 10 {ya2 + 60} s {D}1;"); c.conn(mba, 0, sba, 0)
+    ra = c.add(f"#X obj 150 {ya2} route autosample;"); c.conn(ro, 0, ra, 0)
+    akeys = ["src", "lo", "hi", "count", "vel", "hold", "rel", "root", "loop", "ch", "in", "size", "need"]
+    ras = c.add(f"#X obj 150 {ya2 + 30} route {' '.join(akeys)};"); c.conn(ra, 0, ras, 0)
+    for k, key in enumerate(akeys):
+        x = 150 + 90 * k
+        m = c.add(f"#X msg {x} {ya2 + 60} set {D}1;"); c.conn(ras, k, m, 0)
+        s_ = c.add(f"#X obj {x} {ya2 + 90} s {D}0-as{key}v;"); c.conn(m, 0, s_, 0)
     lem = c.add(f"#X obj 800 {ys2} list;"); c.conn(ri, 9, lem, 0)
     lbs = c.add(f"#X obj 1000 {ys2} list;"); c.conn(ri, 10, lbs, 0)
     mbs = c.add(f"#X msg 1000 {ys2 + 30} set {D}4;"); c.conn(lbs, 0, mbs, 0)

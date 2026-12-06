@@ -68,6 +68,7 @@ struct t_txn
 	int last_preset;                  // ROM preset 0-127 (A01-D32) played last
 	int last_user;                    // user slot 0-63 played or stored last
 	int store_to;                     // savearm .. save: the user slot chosen, -1 none
+	t_symbol *bank_file;              // the user bank file read or written last by name (store writes there)
 	lkg_pd_t *gfx;                    // Launchkey pictures (common/gfx), see gfx_draw
 	bool ready;
 	float gain;
@@ -633,7 +634,7 @@ static void txn_store(t_txn *x, t_symbol *, int argc, t_atom *argv)
 	for (int i = 0; i < 23; i++) ac[i] = uint8_t(x->eng->get_param('A', i));
 	txn::pack_voice(vc, ac, x->user->data() + slot * txn::VOICE_RECORD);
 	x->last_user = slot;
-	if (txbank::write(x, "tx81zn~", resolve(x, gensym(txbank::FILE_NAME)), *x->user, x->channel))
+	if (txbank::write(x, "tx81zn~", resolve(x, x->bank_file), *x->user, x->channel))
 		out_display(x, "Stored", ("User " + txbank::slot_label(slot)).c_str());
 }
 
@@ -666,12 +667,14 @@ static void txn_savecancel(t_txn *x)
 static void txn_userread(t_txn *x, t_symbol *s, int argc, t_atom *argv)
 {
 	t_symbol *f = argc > 0 ? atom_getsymbol(argv) : gensym(txbank::FILE_NAME);
+	x->bank_file = f;                                 /* store writes this file from now on */
 	txbank::read(x, "tx81zn~", find_nocase(resolve(x, f)), *x->user, false);
 }
 
 static void txn_userwrite(t_txn *x, t_symbol *s, int argc, t_atom *argv)
 {
 	t_symbol *f = argc > 0 ? atom_getsymbol(argv) : gensym(txbank::FILE_NAME);
+	x->bank_file = f;
 	std::string p = resolve(x, f);
 	if (txbank::write(x, "tx81zn~", p, *x->user, x->channel)) post("tx81zn~: wrote %s", p.c_str());
 }
@@ -833,6 +836,7 @@ static void *txn_new(t_symbol *, int argc, t_atom *argv)
 	x->last_preset = 0;
 	x->last_user = 0;
 	x->store_to = -1;
+	x->bank_file = gensym(txbank::FILE_NAME);
 	x->dir = canvas_getdir(canvas_getcurrent());
 	txbank::clear(*x->user);
 	txbank::read(x, "tx81zn~", find_nocase(resolve(x, gensym(txbank::FILE_NAME))), *x->user, true);
