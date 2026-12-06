@@ -105,6 +105,7 @@ extern "C" {
 #include "eps_envtpl.h"
 #include "eps_ptable.h"
 #include "eps_surface.h"
+#include "eps_fxcat.h"
 #include "eps_fx.h"
 #include "eps_bank.h"
 #include "../../../common/gfx/lkgfx_pd.h"
@@ -243,14 +244,21 @@ std::string join(const std::string& a, const std::string& b);
 
 // The ROM effects 1-13 (from the user's ROM) and the effect files to load into the bank
 // effect (EFE of type 24 in the library or a folder in it, type 24 files in the images).
+// The list to load from (g_fxFileList) holds the ROM effects and the files, each effect once,
+// grouped by how it uses the buses (eps_fxcat.h): "folder" is that group, "where" the place.
 struct FxSource {
     std::string name;
     char kind = 'R';                     // R the ROM, F an EFE file, I a file in an image
     std::string file, path;              // F: the full path; I: the image (library) and its path
-    std::string folder;                  // where it is: its folder in the library, or the image
+    std::string folder;                  // the group in the list: the category (see above)
+    std::string where;                   // where it is: ROM, its folder in the library, or the image
+    std::string buses;                   // FX1 / FX2 in short, for the display ("1 CHO>REV 2 REV")
+    int cat = eps::kFxOther;
+    int rom = -1;                        // in the list: ROM effect k (0 ..)
     uint32_t offset = 0, size = 0;       // R
 };
 std::vector<FxSource> g_fxRomList, g_fxFileList;
+eps::FxCategories g_fxCats;
 // the envelope templates: the ROM's (if the ROM is in the library), then eps~'s own
 std::vector<eps::EnvTemplate> g_envTemplates = eps::ownEnvTemplates();
 std::vector<std::string> g_bankFiles;  // bank EFEs (type 23) in the library (paths in it)
@@ -336,6 +344,46 @@ void fx_read_system(const std::string& dir) {
     ++g_fxGeneration;
 }
 
+bool fx_file_block(int k, std::vector<uint8_t>& out, std::string& err);
+
+// The list to load from: the ROM effects first, then the files; an effect that is there twice
+// (the same block) once; then by category (eps_fxcat.h, FXCAT.TXT in the library) and name.
+void fx_order_list(const std::string& dir) {
+    std::vector<FxSource> v;
+    for (size_t k = 0; k < g_fxRomList.size(); ++k) {
+        FxSource f = g_fxRomList[k];
+        f.rom = int(k);
+        f.where = "ROM";
+        v.push_back(f);
+    }
+    for (const FxSource& f : g_fxFileList) v.push_back(f);
+    g_fxFileList = v;
+    const int users = g_fxCats.readUser(join(dir, "FXCAT.TXT"));
+    if (users) post("eps~: FXCAT.TXT: %d effects", users);
+    std::vector<FxSource> keep;
+    std::vector<uint64_t> seen;
+    for (size_t k = 0; k < g_fxFileList.size(); ++k) {
+        std::vector<uint8_t> b;
+        std::string err;
+        uint64_t h = 1469598103934665603ull;
+        if (fx_file_block(int(k), b, err))
+            for (uint8_t c : b) h = (h ^ c) * 1099511628211ull;
+        else
+            h ^= k + 1;                          // unreadable: keep it (loading tells why)
+        if (std::find(seen.begin(), seen.end(), h) != seen.end()) continue;
+        seen.push_back(h);
+        FxSource f = g_fxFileList[k];
+        f.cat = g_fxCats.category(f.name, &f.buses);
+        f.folder = eps::fxCategoryName(f.cat);
+        keep.push_back(f);
+    }
+    std::stable_sort(keep.begin(), keep.end(), [](const FxSource& p, const FxSource& q) {
+        if (p.cat != q.cat) return p.cat < q.cat;
+        return eps::fxKey(p.name) < eps::fxKey(q.name);
+    });
+    g_fxFileList = keep;
+}
+
 int scan_library(const std::string& dir) {
     fx_read_system(dir);
     g_lib.clear();
@@ -363,7 +411,7 @@ int scan_library(const std::string& dir) {
                 f.name = efe_title(n);
                 f.kind = 'F';
                 f.file = full;
-                f.folder = rel;
+                f.where = rel.empty() ? "LIBRARY" : rel;
                 g_fxFileList.push_back(f);
             } else if (t == 23) {                // a bank: in the browser, OPEN loads it
                 g_bankFiles.push_back(r);
@@ -405,13 +453,13 @@ int scan_library(const std::string& dir) {
                 fs.kind = 'I';
                 fs.file = f;
                 fs.path = de.path;
-                fs.folder = f;                   // and its folders in the image: IMAGE/FOLDER
+                fs.where = f;                    // and its folders in the image: IMAGE/FOLDER
                 for (size_t c = 3; c <= de.path.size(); c += 3)
                     for (const eps::DirEntry& d : disk.files())
                         if (d.path == de.path.substr(0, c - 1) && d.path.size() < de.path.size()) {
                             std::string nm = d.name;
                             while (!nm.empty() && nm.back() == ' ') nm.pop_back();
-                            fs.folder += "/" + nm;
+                            fs.where += "/" + nm;
                         }
                 g_fxFileList.push_back(fs);
             }
@@ -424,8 +472,7 @@ int scan_library(const std::string& dir) {
             g_lib.push_back(le);
         }
     }
-    std::stable_sort(g_fxFileList.begin(), g_fxFileList.end(),
-                     [](const FxSource& p, const FxSource& q) { return p.folder < q.folder; });
+    fx_order_list(dir);
     return static_cast<int>(g_lib.size());
 }
 
@@ -1269,6 +1316,11 @@ bool fx_file_block(int k, std::vector<uint8_t>& out, std::string& err) {
     if (k < 0 || k >= fx_file_count()) { err = "no such effect file"; return false; }
     const FxSource& f = g_fxFileList[size_t(k)];
     std::vector<uint8_t> d;
+    if (f.kind == 'R') {                         // a ROM effect: its block as in the ROM
+        if (f.offset + f.size > g_fxRom.size()) { err = "not in the ROM"; return false; }
+        out.assign(g_fxRom.begin() + f.offset, g_fxRom.begin() + f.offset + f.size);
+        return true;
+    }
     if (f.kind == 'F') {
         d = read_whole(f.file);
         if (d.size() < 512 + 0x100) { err = "cannot read " + f.file; return false; }
@@ -1316,7 +1368,7 @@ void fx_folder_span(int k, int& first, int& count) {
     while (e + 1 < fx_file_count() && g_fxFileList[size_t(e + 1)].folder == f) ++e;
     count = e - first + 1;
 }
-std::string fx_folder_text(const std::string& f) { return f.empty() ? "LIBRARY" : f; }
+std::string fx_folder_text(const std::string& f) { return f.empty() ? "OTHER" : f; }
 
 // What plays goes back to its place: the instrument's or the bank effect, as edited.
 void fx_park(t_eps* x) {
@@ -1388,6 +1440,10 @@ void fx_load(t_eps* x) {
 bool fx_load_file(t_eps* x, int k) {
     t_eps::Fx& F = *x->fx;
     F.picking = false;
+    if (k >= 0 && k < fx_file_count() && g_fxFileList[size_t(k)].rom >= 0) {   // a ROM effect: FX=ROM n
+        fx_set_mode(x, 3 + g_fxFileList[size_t(k)].rom);
+        return F.m.loaded();
+    }
     std::vector<uint8_t> block;
     std::string err;
     if (!fx_file_block(k, block, err)) {
@@ -3874,12 +3930,14 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         std::string head = rel_name(fo);
         for (char& ch : head) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
         head += " " + std::to_string(F.pick - first + 1) + "/" + std::to_string(num);
+        const std::string& bus = g_fxFileList[size_t(F.pick)].buses;
         if (lk_drawing(x)) {
             std::string a1, b1;
             lk_split(nm, a1, b1);
+            if (!bus.empty() && b1.empty()) b1 = bus;   // what FX1 / FX2 do
             lk_screen(x, 10, head, a1, b1);
         } else {
-            out_display_text(x, "Load effect " + head, nm);
+            out_display_text(x, "Load effect " + head, nm + (bus.empty() ? "" : "  " + bus));
         }
         return;
     } else if (is("fxload")) {   // fxload: the file browsed to; fxload k: file k (fxlist): the bank effect

@@ -249,7 +249,7 @@ def fx_band(c, y):
     bng(c, x0 + 466, y + 20, "fxpprev", "")
     c.add(f"#X symbolatom {x0 + 486} {y + 20} 4 0 0 0 - {D}0-fxpagev -;")
     bng(c, x0 + 524, y + 20, "fxpnext", "")
-    # load effect: the effect files by folder, then the file in it
+    # load effect: the effects by category (how they use FX1 / FX2), then the effect in it
     c.add(f"#X text {x0} {y + 44} load effect;")
     bng(c, x0 + 74, y + 44, "fxfprev", "")
     c.add(f"#X symbolatom {x0 + 94} {y + 44} 18 0 0 0 - {D}0-fxfolderv -;")

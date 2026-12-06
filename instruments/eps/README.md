@@ -70,7 +70,7 @@ effects are whole effect blocks in the ROM; `findRomEffects` reads the OS's tabl
 (at $C03E48 in ROM 1.00F) and names them as the manual does. Editor band EFFECT: FX= < >, name,
 variation, page; load effect < > load, copy to bank, copy to inst, save bank fx. Launchkey: FX
 (pad 47) E21 FX TYPE, again OFF > ROM > DISK > INST (`fxtype step`; encoder 1 the ROM effect or
-the folder, encoder 2 the file); FX EDIT (pad 48) E20, the pages of eight (VAR first), then HOME;
+the category, encoder 2 the effect in it); FX EDIT (pad 48) E20, the pages of eight (VAR first), then HOME;
 CMD after FX / FX EDIT: E22 FX CMD (encoder 1: LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
 DELETE INST EFFECT (`fxdelete`); CMD twice runs it). The descriptors: flags $80 start
 a group, $C0 continue its name, $E0 repeat it unnamed; lists are [lo][names][width][last].
@@ -121,9 +121,23 @@ then KEEP=OLD NEW. Keys are ignored while it runs, `cmd cancel` stops it.
 
 The library is read with its folders (4 deep): images, instrument and bank EFEs, effect files.
 In the browser a folder is shown like an image (`bfile` empty, `bdir` = its path in the
-library); saving at that level writes an EFE into it. The effect files are kept by folder:
-`fxfolder ±1 | set k`, `fxsel ±1 | set k` (Launchkey LOAD EFFECT: encoder 1 the folder,
-encoder 2 the file; editor: load effect, folder < >, file < >). An EFE bank finds its
+library); saving at that level writes an EFE into it.
+
+### Effects by bus logic
+
+The list to load an effect from holds the ROM effects and all effect files (library, folders,
+images), each effect once (the same block in several places: the first), ordered by how the
+effect uses the buses FX1 / FX2, not by where it lies (`engine/eps_fxcat.h`): SINGLE (both
+buses the same effect), PRE+REVERB (FX1 through a chorus, phaser, flanger … into the reverb,
+FX2 the reverb), CHAIN (three stages), PARALLEL (the buses into separate effects; the
+PARALLEFX effects use up to four buses), SPECIAL (vocoder, grains, resonators …), OTHER (not in
+the table). The table holds the ROM and the Waveboy effects, measured with `tests/fxanalyze.cpp`;
+the display shows a legend such as `1 CHO>REV 2 REV` (X: the effect can take the audio input
+on bus 1). Own effects: `FXCAT.TXT` in the library, a line `NAME = CATEGORY [= legend]` each
+(German names work too: EINZEL, VOR+HALL, KETTE, SPEZIAL, ANDERE); it wins over the table.
+Choosing a ROM effect from the list plays it as FX=ROM n, a file loads into the bank effect.
+`fxfolder ±1 | set k` the category, `fxsel ±1 | set k` the effect in it (Launchkey LOAD EFFECT:
+encoder 1 the category, encoder 2 the effect; editor: load effect, category < >, effect < >). An EFE bank finds its
 instruments among the EFE instruments of its folder: sorted by their first block on the
 original disk (EFE header $38) and matched to the bank's directory indices when the counts
 are equal (Waveboy banks: all of them). SAVE BANK into a library folder writes an EFE bank

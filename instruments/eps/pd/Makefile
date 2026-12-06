@@ -114,6 +114,8 @@ test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	../build/test_ptable
 	$(CXX) $(SAN) -o ../build/test_surface $(TESTDIR)/test_surface.cpp engine/eps_surface.cpp
 	../build/test_surface
+	$(CXX) $(SAN) -o ../build/test_fxcat $(TESTDIR)/test_fxcat.cpp
+	../build/test_fxcat
 	$(CXX) $(SAN) -o ../build/test_es5510 $(TESTDIR)/test_es5510.cpp engine/es5510.cpp
 	../build/test_es5510
 	$(CXX) $(SAN) -o ../build/test_bank $(TESTDIR)/test_bank.cpp engine/eps_bank.cpp

@@ -26,7 +26,7 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    Editor, Leiste EFFECT: FX= < >, Name, Variation, Seite; "load effect" < > load,
    copy to bank, copy to inst, save bank fx; 8 Zellen nach dem Effekt benannt (VAR zuerst).
    Launchkey EDIT: Pad FX (unten 4.) = Seite FX TYPE, nochmal: OFF > ROM > DISK > INST;
-   bei ROM wählt Encoder 1 ROM 1-13, bei DISK Encoder 1 den Ordner, Encoder 2 die Datei.
+   bei ROM wählt Encoder 1 ROM 1-13, bei DISK Encoder 1 die Kategorie, Encoder 2 den Effekt.
    Pad FX EDIT (unten 5.) = Variation und Parameter (je 8), dann HOME.
    CMD nach FX / FX EDIT = FX CMD: Encoder 1 = LOAD EFFECT, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
    DELETE INST EFFECT; CMD 2x führt aus.
@@ -43,8 +43,13 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    HFE-Images (HxC/FlashFloppy, z. B. für Gotek) werden gelesen wie IMG, nur lesend;
    ihre Ordner erscheinen in der Effektauswahl (z. B. PROFXL.HFE/MUSICAL EFX).
    Ordner in der Library (bis 4 Ebenen, z. B. WAVEBOY/SONIQDEM) erscheinen im Browser wie
-   Images; Instrumente, Bänke und Effekte darin werden gefunden. Effekt laden nach Ordnern:
-   am Launchkey FX bis DISK, Encoder 1 = Ordner, Encoder 2 = Datei, dann FX CMD: LOAD EFFECT; im Editor "load effect" Ordner < > und Datei < >. Eine Bank als EFE in einem
+   Images; Instrumente, Bänke und Effekte darin werden gefunden. Effekt laden nach Bus-Logik:
+   alle ROM-Effekte und Effektdateien, jeder nur einmal, in den Kategorien SINGLE (beide Busse gleich),
+   PRE+REVERB (FX1 Vorstufe > Hall, FX2 Hall), CHAIN (3 Stufen), PARALLEL (Busse getrennt), SPECIAL,
+   OTHER; Display mit Legende wie "1 CHO>REV 2 REV" (X = Audioeingang möglich). Eigene Effekte:
+   FXCAT.TXT in der Library, je Zeile NAME = KATEGORIE (auch EINZEL, VOR+HALL, KETTE, SPEZIAL).
+   Am Launchkey FX bis DISK, Encoder 1 = Kategorie, Encoder 2 = Effekt, dann FX CMD: LOAD EFFECT
+   (ein ROM-Effekt spielt dann als FX=ROM n); im Editor "load effect" Kategorie < > und Effekt < >. Eine Bank als EFE in einem
    Ordner findet ihre Instrumente unter den EFE-Dateien desselben Ordners (Reihenfolge wie auf
    der Original-Disk).
    Bänke (Typ 23): im Browser mit OPEN laden (alle Plätze werden geleert, die Instrumente der
