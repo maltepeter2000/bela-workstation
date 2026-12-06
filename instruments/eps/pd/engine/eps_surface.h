@@ -78,6 +78,7 @@ public:
     // Velocity of each pad LED (the firmware's palette: colour + 32 flashing + 64 pulsing,
     // 16 + n dimmed); pads 36..51.
     void padColours(const Status &st, double nowMs, int out[16]) const;
+    void colours(const Status &st, double nowMs, int out[16]) const;   // dimmed / bright
     // Something waits for its second press (the display and the LEDs need a timer).
     bool armed(double nowMs) const;
     const Page &current() const { return kPages[page]; }
@@ -91,6 +92,7 @@ public:
     bool saveBank = false;   // PLAY: SEL + SAVE: SAVE BANK TO? (the same, the bank)
     bool delAsk = false;     // PLAY: SEL + OPEN pressed, DELETE? (SEL: yes, anything else: no)
     static constexpr int kFxCmds = 5;
+    bool full = true;        // pads at full brightness (the area shown pulses), else dimmed / bright
     static constexpr int kTrkCmds = 2;
     int trkCmd = 0;          // TRACK: 0 DELETE TRACK 1 SAVE BANK
     int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX

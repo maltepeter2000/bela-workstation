@@ -30,6 +30,7 @@ int main() {
     CHECK(Surface::ccOf(1, 4) == 33 && Surface::ccOf(10, 3) == 119 && Surface::ccOf(10, 4) == -1);
 
     Surface S;
+    S.full = false;                        // dimmed / bright, as before
     Surface::Status st;
     bool changed = false;
     // PLAY: CC page 1 = P1, page 2 = P2, the others nothing
@@ -177,6 +178,16 @@ int main() {
     CHECK(eps::kPages[eps::kAreas[eps::kAreaSample].first].area == eps::kAreaSample);
     CHECK(std::string(eps::kPages[eps::kAreas[eps::kAreaCommand].first].id) == "E19");
 
+    // full brightness (the default): no dimmed pads, the area shown pulses
+    {
+        Surface F;
+        Surface::Status fs;
+        int c[16];
+        F.pad(51, true, 1000, fs);                  // EDIT, HOME
+        F.pad(40, true, 1100, fs);                  // FILTER
+        F.padColours(fs, 1200, c);
+        CHECK(c[4] == 10 + 64 && c[0] == 1 && c[10] == 4 && c[15] == 8 && c[11] == 16);
+    }
     std::printf("test_surface: %s\n", fails ? "FAILED" : "ok");
     return fails ? 1 : 0;
 }

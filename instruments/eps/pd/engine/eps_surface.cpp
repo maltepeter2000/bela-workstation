@@ -228,6 +228,13 @@ bool Surface::armed(double now) const {
 }
 
 void Surface::padColours(const Status &st, double now, int out[16]) const {
+    colours(st, now, out);
+    if (full)                                        // no dimmed pads: the dim LEDs are too dark
+        for (int i = 0; i < 16; ++i)
+            if (out[i] > kOff && out[i] < kFlash) out[i] -= kDim;
+}
+
+void Surface::colours(const Status &st, double now, int out[16]) const {
     for (int i = 0; i < 16; ++i) out[i] = kOff;
     const int avail = kDim + kWhite;
     if (mode == Play) {
@@ -245,12 +252,13 @@ void Surface::padColours(const Status &st, double now, int out[16]) const {
         return;
     }
     const int a = kPages[page].area;
-    for (int i = 0; i < 7; ++i) out[i] = kAreaColour[i] + (a == i ? 0 : kDim);
-    for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? 0 : kDim);
+    const int on = full ? kPulse : 0;               // full brightness: the area shown pulses
+    for (int i = 0; i < 7; ++i) out[i] = kAreaColour[i] + (a == i ? on : kDim);
+    for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? on : kDim);
     out[10] = kDim + kYellow;                        // L>
     if (st.fxSystem) {
-        out[11] = a == kAreaFxType ? kGreen : kDim + kGreen;
-        out[12] = a == kAreaEffect || a == kAreaFxCmd ? kGreen : kDim + kGreen;
+        out[11] = a == kAreaFxType ? kGreen + on : kDim + kGreen;
+        out[12] = a == kAreaEffect || a == kAreaFxCmd ? kGreen + on : kDim + kGreen;
     }
     out[14] = a == kAreaSample && st.rec == 0 ? kRed : sampleColour(st.rec);
     if (st.cmd == 1) out[13] = kWhite + kPulse;

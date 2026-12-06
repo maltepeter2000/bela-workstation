@@ -2885,6 +2885,13 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         x->sxpct = -1;
         clock_delay(x->sxclock, 20);
         return;
+    } else if (is("lkdim")) {                        // 1: dimmed pads as before, 0: all bright
+        x->lk->full = n == 0;
+        lk_refresh(x, true);
+        return;
+    } else if (is("lkgfxgap")) {                     // ms between the picture's messages (Bela)
+        lkg_pd_gap(x->gfx, atom_getfloat(argv));
+        return;
     } else if (is("lkgfx")) {
         lkg_pd_on(x->gfx, n != 0);
         return;

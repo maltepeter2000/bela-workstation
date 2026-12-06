@@ -24,7 +24,8 @@ import patchwriter as G      # noqa: E402
 
 PAD_CH = 10
 OSC_PORT = 7564
-LIB = "/mnt/eps"               # the library on the Bela (USB stick / SD card)
+LIB = "/root/eps-lib"
+GFX_GAP = 3                   # ms between the display's SysEx pieces (Bela drops faster ones)               # the library on the Bela (USB stick / SD card)
 
 
 def midi_sub():
@@ -135,7 +136,7 @@ def build():
     lh = top.msg(f"library {LIB}", 380, 110); top.con(tb, 0, lh, 0)
     top.note("<- the library's folder on the Bela: change the path here (in the IDE: _main.pd, "
              "the line with library)", 520, 110)
-    st = top.msg(f"channel 1, padchannel {PAD_CH}, lk 1", 300, 110); top.con(tb, 1, st, 0)
+    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, lk 1", 300, 140); top.con(tb, 1, st, 0)
     r = top.add("r eps", 10, 70)
     rr = top.add("r eps-raw", 150, 70)
     adc = top.add("adc~ 1", 230, 100)
