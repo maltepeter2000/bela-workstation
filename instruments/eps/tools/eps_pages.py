@@ -41,8 +41,7 @@ PAGES = [
                        ("MOUT", "MIDI OUT", "e:i_mout"), ("XCTL", "XCTRL CC", "c:xcc")]),
     ("E1T", "TRACK", 0, [("TRK", "TRACK", "t:sel"), ("CH", "MIDI CHAN", "t:ch"),
                          ("VOL", "VOLUME", "c:volume"), ("PAN", "PAN", "t:pan"),
-                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"), None,
-                         ("CMD", "TRACK CMD", "t:cmd")]),
+                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"), None, None]),
     ("E2", "LAYER", 1, [("VLO", "VEL LOW", "e:l_vello"), ("VHI", "VEL HIGH", "e:l_velhi"),
                         ("GLMD", "GLIDE MODE", "e:l_glmode"), ("GLTM", "GLIDE TIME", "e:l_gltime"),
                         ("DLY", "DELAY", "e:l_delay"), ("DVEL", "DELAY VEL", "e:l_dlyvel"),
@@ -119,7 +118,7 @@ PAGES = [
 # The EDIT areas: 0-6 the top row of pads 36-42, 7 ENV (pads 43, 44, 45: ENV1, ENV2, ENV3);
 # pressed again: the next page of the area, after its last page HOME. 8 and 9 are the pages
 # of the SMPL and CMD pads; 10 the effect's parameters (FX EDIT, pad 48: the pages of eight,
-# VAR first, then 12 FX CMD, then HOME), named by the effect loaded (f:<k> = parameter k of
+# VAR first, then HOME), named by the effect loaded (f:<k> = parameter k of
 # the effect page shown); 11 FX TYPE (pad 47: OFF ROM DISK INST; y:sel the ROM effect or the
 # folder, y:file the file); 12 FX CMD (y:cmd LOAD, COPY TO BANK, COPY TO INST, SAVE BANK
 # EFFECT, DELETE INST EFFECT; CMD twice runs it); 13 HOME: the patch name with L and WS

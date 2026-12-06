@@ -93,10 +93,12 @@ int main() {
     CHECK(S.page == page("E1"));
     S.pad(36, true, 11350, st);
     CHECK(S.page == page("E1T"));
-    S.trkCmd = 1;                                                        // TRACK: CMD twice
-    CHECK(has(S.pad(49, true, 11360, st), "@trkask") && has(S.pad(49, true, 11370, st), "banksave"));
+    // CMD from TRACK: INST's commands, INST flashes; INST again: its first page
+    CHECK(has(S.pad(49, true, 11360, st), "@cmdarea 0") && S.page == page("E19"));
+    S.padColours(st, 11365, col);
+    CHECK(col[0] == 1 + 32 && col[13] == 1);
     S.pad(36, true, 11400, st);
-    CHECK(S.page == page("E0"));
+    CHECK(S.page == page("E1"));
     S.pad(40, true, 11500, st);
     // encoders in EDIT: cell n whatever CC page
     CHECK(S.encoder(20, changed) == 0 && S.encoder(29, changed) == 1 && S.fwPage == 1 && S.page == page("E9"));
@@ -134,17 +136,18 @@ int main() {
     CHECK(has(S.pad(47, true, 13400, st), "fxtype show") && S.page == page("E21"));
     CHECK(has(S.pad(47, true, 13410, st), "fxtype step") && S.page == page("E21"));
     S.padColours(st, 13420, col);
-    CHECK(col[11] == 5 && col[12] == 21);
-    // FX EDIT without an effect: FX CMD; with one: its pages, FX CMD, HOME
-    CHECK(has(S.pad(48, true, 13430, st), "@fxcmd") && S.page == page("E22"));
+    CHECK(col[11] == 5 && col[12] == 16);                 // no effect loaded: FX EDIT dark
+    // FX EDIT without an effect: nothing; with one: its pages, then HOME
+    CHECK(S.pad(48, true, 13430, st).empty() && S.page == page("E21"));
     st.fxPages = 2;
-    CHECK(has(S.pad(48, true, 13440, st), "@page") && S.page == page("E0"));
     CHECK(has(S.pad(48, true, 13450, st), "fxpage 0") && S.page == page("E20"));
     CHECK(has(S.pad(48, true, 13460, st), "fxpage 1") && S.page == page("E20"));
     st.fxPage = 1;
-    CHECK(has(S.pad(48, true, 13470, st), "@fxcmd") && S.page == page("E22"));
+    CHECK(has(S.pad(48, true, 13465, st), "@page") && S.page == page("E0"));
+    // CMD after FX / FX EDIT: FX CMD, FX EDIT flashes
+    CHECK(has(S.pad(49, true, 13470, st), "@fxcmd") && S.page == page("E22"));
     S.padColours(st, 13475, col);
-    CHECK(col[12] == 5 && col[13] == 1);
+    CHECK(col[12] == 5 + 32 && col[13] == 1);
     // FX CMD: CMD twice runs the command chosen
     S.fxCmd = 3;
     CHECK(has(S.pad(49, true, 13480, st), "@fxask"));
@@ -160,7 +163,7 @@ int main() {
     S.pad(36, true, 16900, st);
     S.padColours(st, 16900, col);
     CHECK(col[0] == 1 && col[1] == 20 && col[2] == 22);   // INST shown: bright, the others dimmed
-    CHECK(has(S.pad(49, true, 17000, st), "@page") && S.page == page("E19"));
+    CHECK(has(S.pad(49, true, 17000, st), "@cmdarea 0") && S.page == page("E19"));
     CHECK(has(S.pad(49, true, 17100, st), "@cmdask"));
     CHECK(has(S.pad(49, true, 17200, st), "cmd do"));
     st.cmd = 3;
@@ -168,6 +171,12 @@ int main() {
     CHECK(col[13] == 5 && col[15] == 8);                  // CMD green: keep, MODE purple
     CHECK(has(S.pad(49, true, 17300, st), "cmd keep"));
     st.cmd = 0;
+    // FILTER, PITCH, ENV have no commands: CMD dark and nothing; AMP: its own
+    S.pad(40, true, 17400, st);
+    S.padColours(st, 17410, col);
+    CHECK(col[13] == 16 && S.pad(49, true, 17420, st).empty());
+    S.pad(41, true, 17500, st);
+    CHECK(has(S.pad(49, true, 17510, st), "@cmdarea 5"));
     // PLAY again: the page played last
     CHECK(has(S.pad(51, true, 18000, st), "@mode") && S.mode == Surface::Play && S.page == page("P2"));
     S.padColours(st, 18200, col);

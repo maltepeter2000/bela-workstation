@@ -176,10 +176,11 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
         a.insert(a.end(), b.begin(), b.end());
         return a;
     };
-    if (i < 7) return next(i);
+    if (i < 7) { cmdArea = i; return next(i); }
     char b[48];
     if (i <= 9) {                                // ENV1 ENV2 ENV3
         const int e = i - 7;
+        cmdArea = 7;
         if (ar == 7 && st.env == e) return next(7);
         std::snprintf(b, sizeof b, "sel env %d", e + 1);
         return join({b}, setPage(kAreas[7].first));
@@ -188,39 +189,45 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
         case 10: return {"sel layerstep 1", "@page"};          // L>
         case 11:                                               // FX: the type, again: the next
             if (!st.fxSystem) return {};
+            cmdArea = kAreaEffect;
             if (ar != kAreaFxType) return join(setPage(kAreas[kAreaFxType].first), {"fxtype show"});
             return {"fxtype step"};
-        case 12:                                               // FX EDIT: the pages, FX CMD, HOME
-            if (!st.fxSystem) return {};
+        case 12:                                               // FX EDIT: the pages, then HOME
+            if (!st.fxSystem || st.fxPages <= 0) return {};
+            cmdArea = kAreaEffect;
             if (ar == kAreaEffect) {
                 if (st.fxPage + 1 < st.fxPages) return {"fxpage 1", "@page"};
-                return join(setPage(kAreas[kAreaFxCmd].first), {"@fxcmd"});
+                return setPage(kAreas[kAreaHome].first);
             }
-            if (ar == kAreaFxCmd) return setPage(kAreas[kAreaHome].first);
-            if (st.fxPages > 0) return join({"fxpage 0"}, setPage(kAreas[kAreaEffect].first));
-            return join(setPage(kAreas[kAreaFxCmd].first), {"@fxcmd"});
+            return join({"fxpage 0"}, setPage(kAreas[kAreaEffect].first));
         case 13:                                               // CMD
             if (st.cmd >= 2) return {"cmd keep"};          // a result to keep: CMD keeps it
             if (st.cmd == 1) return {};
-            if (ar == 0 && page == kAreas[0].first + 1) {   // TRACK: its command, twice
-                static const char *const kDo[kTrkCmds] = {"instdelete", "banksave"};
-                if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {kDo[std::clamp(trkCmd, 0, kTrkCmds - 1)]}; }
-                cmdArm_ = now;
-                return {"@trkask"};
-            }
             if (ar == kAreaFxCmd) {                        // the effect command shown, twice
                 static const char *const kDo[kFxCmds] = {"fxload", "fxcopy bank", "fxcopy inst", "fxsave", "fxdelete"};
                 if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {kDo[std::clamp(fxCmd, 0, kFxCmds - 1)]}; }
                 cmdArm_ = now;
                 return {"@fxask"};
             }
-            if (ar != kAreaCommand) return setPage(kAreas[kAreaCommand].first);
+            if (cmdArea == kAreaEffect) {                  // after FX / FX EDIT: the effect's commands
+                if (!st.fxSystem) return {};
+                return join(setPage(kAreas[kAreaFxCmd].first), {"@fxcmd"});
+            }
+            if (!hasCommands(cmdArea)) return {};
+            if (ar != kAreaCommand) {                      // the commands of the area pressed last
+                std::snprintf(b, sizeof b, "@cmdarea %d", cmdArea);
+                return join({b}, setPage(kAreas[kAreaCommand].first));
+            }
             if (now - cmdArm_ < kTwiceMs) { cmdArm_ = -1e9; return {"cmd do"}; }
             cmdArm_ = now;
             return {"@cmdask"};
         case 14: return smpl(st);
         default: return {};
     }
+}
+
+bool Surface::hasCommands(int area) {
+    return area == 0 || area == 1 || area == 2 || area == 5 || area == 6;   // INST LAYER WAVE AMP LFO
 }
 
 bool Surface::armed(double now) const {
@@ -254,17 +261,20 @@ void Surface::colours(const Status &st, double now, int out[16]) const {
     const int a = kPages[page].area;
     const int on = full ? kPulse : 0;               // full brightness: the area shown pulses
     for (int i = 0; i < 7; ++i) out[i] = kAreaColour[i] + (a == i ? on : kDim);
+    if (a == kAreaCommand && cmdArea < 7) out[cmdArea] = kAreaColour[cmdArea] + kFlash;   // its commands
     for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? on : kDim);
     out[10] = kDim + kYellow;                        // L>
     if (st.fxSystem) {
         out[11] = a == kAreaFxType ? kGreen + on : kDim + kGreen;
-        out[12] = a == kAreaEffect || a == kAreaFxCmd ? kGreen + on : kDim + kGreen;
+        out[12] = st.fxPages <= 0 && a != kAreaFxCmd ? kOff
+                : a == kAreaFxCmd ? kGreen + kFlash : a == kAreaEffect ? kGreen + on : kDim + kGreen;
     }
     out[14] = a == kAreaSample && st.rec == 0 ? kRed : sampleColour(st.rec);
     if (st.cmd == 1) out[13] = kWhite + kPulse;
     else if (st.cmd >= 2) out[13] = kGreen;          // pressed: keep
     else if (now - cmdArm_ < kTwiceMs) out[13] = kWhite + kFlash;
-    else out[13] = a == kAreaCommand || a == kAreaFxCmd || (a == 0 && page == kAreas[0].first + 1) ? kWhite : avail;
+    else if (a == kAreaCommand || a == kAreaFxCmd) out[13] = kWhite;
+    else out[13] = hasCommands(cmdArea) || (cmdArea == kAreaEffect && st.fxSystem) ? avail : kOff;
     out[15] = kPurple;
 }
 

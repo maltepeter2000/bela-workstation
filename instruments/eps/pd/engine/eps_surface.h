@@ -10,8 +10,10 @@
 //         load it; EXIT: one level up (the top: the library, images as folders). The display
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
 //         encoders: CC page 1 = P1 PERFORM, CC page 2 = P2 PLAY (the controller layer's numbers)
-//   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on;
-//         encoder 8 DELETE TRACK / SAVE BANK, CMD twice runs it), then HOME.
+//   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on),
+//         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO,
+//         after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the command,
+//         CMD twice runs it. FILTER, PITCH, ENV1-3: none, CMD dark.
 //   EDIT  pads: 36-42 the areas INST LAYER WAVE PITCH FILTER AMP LFO, 43 ENV1
 //               44 ENV2 45 ENV3 46 L> 47 FX 48 FX EDIT 49 CMD 50 SMPL 51 MODE
 //         An area pad: its first page, again: the next, after the last: HOME (the patch name
@@ -19,8 +21,8 @@
 //         through it. L>: the next layer. A key played selects its wavesample (follow).
 //         FX: the type (E21), again: the next, OFF ROM DISK INST; encoder 1 the ROM effect or
 //         the folder, encoder 2 the file. FX EDIT: the effect's pages of eight (VAR first),
-//         then FX CMD (E22: encoder 1 LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
-//         DELETE INST EFFECT; CMD twice runs it), then HOME.
+//         then HOME. CMD after FX / FX EDIT: FX CMD (E22: encoder 1 LOAD, COPY TO BANK, COPY
+//         TO INST, SAVE BANK EFFECT, DELETE INST EFFECT; CMD twice runs it).
 //         encoders: encoder n = cell n of the page shown, whatever CC page the Launchkey is on
 //   SEL (PLAY) held: SEL + OPEN: DELETE?, SEL + SAVE: the bank.
 //   MODE (51, bottom right, in both layers): PLAY <-> EDIT; blue in PLAY, purple in EDIT.
@@ -94,7 +96,12 @@ public:
     static constexpr int kFxCmds = 5;
     bool full = true;        // pads at full brightness (the area shown pulses), else dimmed / bright
     static constexpr int kTrkCmds = 2;
-    int trkCmd = 0;          // TRACK: 0 DELETE TRACK 1 SAVE BANK
+    int trkCmd = 0;          // (no longer on the TRACK page: INST's commands)
+    // CMD: the commands of the area pressed last (as the EPS's COMMAND + page button):
+    // 0 INST 1 LAYER 2 WAVE 5 AMP 6 LFO, kAreaEffect the effect's; others have none
+    int cmdArea = 2;
+    int cmdPick = 0;         // the command chosen in that list (eps~ keeps the list)
+    static bool hasCommands(int area);
     int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX
 private:
     bool selUsed_ = false;

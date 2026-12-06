@@ -27,8 +27,8 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    copy to bank, copy to inst, save bank fx; 8 Zellen nach dem Effekt benannt (VAR zuerst).
    Launchkey EDIT: Pad FX (unten 4.) = Seite FX TYPE, nochmal: OFF > ROM > DISK > INST;
    bei ROM wählt Encoder 1 ROM 1-13, bei DISK Encoder 1 den Ordner, Encoder 2 die Datei.
-   Pad FX EDIT (unten 5.) = Variation und Parameter (je 8), dann FX CMD, dann HOME.
-   FX CMD: Encoder 1 = LOAD EFFECT, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
+   Pad FX EDIT (unten 5.) = Variation und Parameter (je 8), dann HOME.
+   CMD nach FX / FX EDIT = FX CMD: Encoder 1 = LOAD EFFECT, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
    DELETE INST EFFECT; CMD 2x führt aus.
    FX mix (P2, Encoder 5): 127 = Effekt wie gespeichert, 0 = ohne Effekt.
    Instrument-Plätze 1-8 wie die INSTRUMENT-Tasten am EPS: jeder Platz hält ein Instrument
@@ -38,8 +38,8 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    Launchkey PLAY: Pad 2 (oben) TRK> und Pad 10 (unten) <TRK wählen den Track (Platz);
    OPEN lädt in diesen Track. EDIT: INST nochmal = Seite TRACK: Encoder 1 Track, 2 MIDI-Kanal,
    3 Lautstärke, 4 Pan, 5 Ausgang (WS BUS, FX1, FX2, DRY, AUX, dann DAC 3-4, 5-6 ... so viele
-   Paare wie Pd Ausgänge hat; auf dem Bela die AUX-Ausgänge), 6 Effekt an/aus, 8 DELETE TRACK /
-   SAVE BANK (CMD 2x). Messages inst k, instch k ch, instdelete, trk pan|out|fx.
+   Paare wie Pd Ausgänge hat; auf dem Bela die AUX-Ausgänge), 6 Effekt an/aus.
+   Messages inst k, instch k ch, instdelete, trk pan|out|fx.
    HFE-Images (HxC/FlashFloppy, z. B. für Gotek) werden gelesen wie IMG, nur lesend;
    ihre Ordner erscheinen in der Effektauswahl (z. B. PROFXL.HFE/MUSICAL EFX).
    Ordner in der Library (bis 4 Ebenen, z. B. WAVEBOY/SONIQDEM) erscheinen im Browser wie
@@ -98,6 +98,9 @@ eps~ – Ensoniq EPS / EPS-16 PLUS / ASR-10 für Pure Data auf dem Mac (Apple Si
    Hüllkurve und blättern durch sie. L> = nächster Layer. Eine gespielte Taste wählt ihre
    Wavesample. Die Encoder wirken auf die gezeigte Seite, egal welche CC-Seite.
    SMPL: Seite SAMPLE und Pegel, nochmal: Aufnahme, nochmal: Stopp, dann Grundton spielen.
-   CMD: Seite COMMAND, Befehl mit Encoder 1, CMD 2x: ausführen; Encoder 1 alt/neu, CMD (grün) behält.
+   CMD: die Befehle des zuletzt gedrückten Bereichs (wie COMMAND + Seitentaste am EPS), das
+   Bereichspad blinkt: INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER, WAVE, AMP,
+   LFO; nach FX / FX EDIT die Effektbefehle. FILTER, PITCH, ENV: keine, CMD dunkel. Befehl
+   mit Encoder 1, CMD 2x: ausführen; danach Encoder 1 alt/neu, CMD (grün) behält.
    Display: kleine Zeile (Seite, Layer, WS), zwei große Zeilen, gewählte Option unterstrichen.
 10. Laden läuft im Hintergrund: der Klang wechselt, sobald das Instrument eingelesen ist.

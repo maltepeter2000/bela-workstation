@@ -145,6 +145,38 @@ const char* const kFxCmdNames[eps::Surface::kFxCmds] = {"LOAD EFFECT", "COPY TO 
 
 const char* const kTrkCmdNames[eps::Surface::kTrkCmds] = {"DELETE TRACK", "SAVE BANK"};
 
+// CMD: the commands of each area, as the EPS's COMMAND pages (wave >= 0: a wavesample command
+// of eps_wave, else msg: a message, INST's)
+struct LkCmd { const char* name; int wave; const char* msg; };
+const std::vector<LkCmd>& lk_cmds(int area) {
+    using W = eps::WaveCmd;
+    auto w = [](W c) { return LkCmd{eps::waveCmdName(c), int(c), nullptr}; };
+    static const std::vector<LkCmd> kInst = {{"SAVE INST", -1, "save"}, {"DELETE INST", -1, "instdelete"},
+                                             {"SAVE BANK", -1, "banksave"}, {"DEL INST FX", -1, "fxdelete"}};
+    static const std::vector<LkCmd> kLayer = {w(W::NewLayer), w(W::CopyLayer), w(W::DeleteLayer)};
+    static const std::vector<LkCmd> kWave = {w(W::NewWs), w(W::CopyWs), w(W::DeleteWs), w(W::Truncate),
+        w(W::CrossFade), w(W::ReverseXFade), w(W::EnsembleXFade), w(W::BowtieXFade), w(W::BidirXFade),
+        w(W::LoopLonger), w(W::SynthLoop), w(W::ConvertRate), w(W::CopyParams)};
+    static const std::vector<LkCmd> kLfo = {w(W::Clear), w(W::CopyData), w(W::Replicate), w(W::Reverse),
+        w(W::Invert), w(W::AddData), w(W::Scale)};
+    static const std::vector<LkCmd> kAmp = {w(W::Normalize), w(W::Smooth), w(W::Mix), w(W::Merge),
+        w(W::Splice), w(W::FadeIn), w(W::FadeOut)};
+    static const std::vector<LkCmd> kNone;
+    switch (area) {
+        case 0: return kInst;
+        case 1: return kLayer;
+        case 2: return kWave;
+        case 5: return kAmp;
+        case 6: return kLfo;
+        default: return kNone;
+    }
+}
+const LkCmd* lk_cmd_now(const t_eps* x) {
+    const auto& l = lk_cmds(x->lk->cmdArea);
+    return l.empty() ? nullptr : &l[size_t(std::clamp(x->lk->cmdPick, 0, int(l.size()) - 1))];
+}
+const char* const kAreaCmdNames[7] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO"};
+
 int lk_n127(int k, int n) { return n <= 1 ? 0 : std::clamp(k * 127 / (n - 1), 0, 127); }
 int lk_k127(int v, int n) { return n <= 0 ? 0 : std::clamp(v * n / 128, 0, n - 1); }
 
@@ -157,7 +189,9 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
         }
         case 'e': return x->editor->get127(x->sampler->editInstrument(), eps::Editor::find(c.target));
         case 'r': return lk_to127(lk_rec_range(c.target), lk_rec_value(x, c.target));
-        case 'x': return lk_to127(lk_cmd_range(x, c.target), lk_cmd_value(x, c.target));
+        case 'x':
+            if (!std::strcmp(c.target, "cmd")) return lk_n127(x->lk->cmdPick, int(lk_cmds(x->lk->cmdArea).size()));
+            return lk_to127(lk_cmd_range(x, c.target), lk_cmd_value(x, c.target));
         case 'f': return fx_to127(x->fx->m.params()[size_t(lk_fx_param(x, c))]);
         case 't': {
             const Part& P = x->parts[x->sel];
@@ -258,7 +292,10 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
                         if (k == v) return "L" + std::to_string(l + 1) + " WS" + std::to_string(v);
                 return "WS " + std::to_string(v);
             }
-            if (n == "cmd") return eps::waveCmdName(static_cast<eps::WaveCmd>(v));
+            if (n == "cmd") {
+                const LkCmd* k = lk_cmd_now(x);
+                return k ? k->name : eps::waveCmdName(static_cast<eps::WaveCmd>(v));
+            }
             if (n == "range") return eps::waveRangeName(static_cast<eps::WaveRange>(v));
             if (n == "smooth") return kSmoothNames[v];
             if (n == "rate") return rate_text(eps::sampleRateOfIndex(eps::kRecordRateIndex[v]));
@@ -294,7 +331,13 @@ void lk_cell_set(t_eps* x, const eps::PageCell& c, int v) {
             std::string n = !std::strcmp(c.target, "opt") ? lk_opt_key(x) : c.target;
             if (n == "rate" && lk_balance(x)) n = "balance";
             if (n.empty()) return;
-            if (n == "cmd") std::snprintf(b, sizeof b, "cmd %d", lk_from127(lk_cmd_range(x, n), v));
+            if (n == "cmd") {                        // the area's list
+                const auto& l = lk_cmds(x->lk->cmdArea);
+                if (l.empty()) return;
+                x->lk->cmdPick = lk_k127(v, int(l.size()));
+                if (l[size_t(x->lk->cmdPick)].wave < 0) return;
+                std::snprintf(b, sizeof b, "cmd %d", l[size_t(x->lk->cmdPick)].wave);
+            }
             else std::snprintf(b, sizeof b, "cmd %s %d", n.c_str(), lk_from127(lk_cmd_range(x, n), v));
             break;
         }
@@ -324,7 +367,9 @@ std::string lk_context(t_eps* x) {
         std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
     } else if (x->sampler) {
         const int pos = x->editor->wsPosition(x->sampler->instrument());
-        if (p.area == 0 && x->lk->page == eps::kAreas[0].first + 1)
+        if (p.area == eps::kAreaCommand && x->lk->cmdArea < 7)
+            std::snprintf(b, sizeof b, "CMD/%s L%d WS%d", kAreaCmdNames[x->lk->cmdArea], x->editor->layer + 1, pos);
+        else if (p.area == 0 && x->lk->page == eps::kAreas[0].first + 1)
             std::snprintf(b, sizeof b, "%s TRACK %d", p.id, x->sel + 1);
         else if (p.area == eps::kAreaHome)
             std::snprintf(b, sizeof b, "L%d WS%d", x->editor->layer + 1, pos);
@@ -640,8 +685,17 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
                 lk_split(q, a1, b1);
                 lk_screen(x, 10, "PRESS CMD AGAIN", a1, b1.empty() ? "RUN?" : b1);
             }
+        } else if (a.rfind("@cmdarea ", 0) == 0) {    // CMD: that area's commands, the first chosen
+            x->lk->cmdArea = std::atoi(a.c_str() + 9);
+            x->lk->cmdPick = 0;
+            if (const LkCmd* k = lk_cmd_now(x))
+                if (k->wave >= 0) lk_send(x, "cmd " + std::to_string(k->wave));
+        } else if (a == "cmd do" && lk_cmd_now(x) && lk_cmd_now(x)->wave < 0 &&
+                   x->lk->current().area == eps::kAreaCommand) {
+            lk_send(x, lk_cmd_now(x)->msg);             // INST: a message (save, delete ...)
         } else if (a == "@cmdask") {
-            const std::string c = eps::waveCmdName(static_cast<eps::WaveCmd>(x->wave->cmd));
+            const LkCmd* k = lk_cmd_now(x);
+            const std::string c = k ? k->name : eps::waveCmdName(static_cast<eps::WaveCmd>(x->wave->cmd));
             if (!lk_drawing(x)) out_display_text(x, c, "press CMD again");
             else {
                 std::string a1, b1;

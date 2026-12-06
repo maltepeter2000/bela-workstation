@@ -510,8 +510,15 @@ LAUNCHKEY = [
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "
     "DRY AUX: all onto that bus, DAC 3-4 ...: past the effect onto Pd's DACs, as many pairs "
-    "as Pd has), 6 effect on or off (off: dry), 8 DELETE TRACK or SAVE BANK, CMD twice runs "
-    "it. Pan and output stay with the track, pan is saved in the bank.",
+    "as Pd has), 6 effect on or off (off: dry). Pan and output stay with the track, pan is "
+    "saved in the bank.",
+    "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
+    "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER (new, copy, delete "
+    "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
+    "loop, convert rate, copy params), AMP (normalize, volume smooth, mix, merge, splice, fade "
+    "in, fade out), LFO (clear, copy, replicate, reverse, invert, add, scale data). After FX or "
+    "FX EDIT: the effect's (FX CMD). Encoder 1 chooses, CMD twice runs it. FILTER, PITCH and "
+    "ENV1-3 have none: CMD dark.",
     "EDIT pads, top row: the areas INST LAYER WAVE PITCH FILTER AMP LFO and ENV1, bottom "
     "row: 44 ENV2, 45 ENV3, 46 L>, 47 FX, 48 FX EDIT, 49 CMD, 50 SMPL, 51 MODE. An area pad "
     "shows its first page, pressed again the next, after the last HOME: the patch name with "
@@ -527,14 +534,14 @@ LAUNCHKEY = [
     "encoder 1 the folder (folders of the library and of images, e.g. WAVEBOY or "
     "PROFXL.HFE/MUSICAL EFX), encoder 2 the file. FX EDIT: E20 EFFECT, the effect's "
     "parameters eight at a time, VAR first, named by the effect loaded (in four letters, CH "
-    "WET LEV 2 = CWL2), again: the next eight, then E22 FX CMD, then HOME. On FX CMD encoder 1 "
+    "WET LEV 2 = CWL2), again: the next eight, then HOME. CMD after FX or FX EDIT: E22 FX CMD, "
+    "encoder 1 "
     "chooses LOAD EFFECT (the file chosen on FX TYPE into the bank effect), COPY TO BANK, COPY "
     "TO INST, SAVE BANK EFFECT, DELETE INST EFFECT, CMD pressed twice runs it. The values as "
     "the EPS shows them.",
     "SMPL: the SAMPLE page E18 and the level display, pressed again: record (from the "
-    "threshold), again: stop, then play the root key. CMD: the COMMAND page E19, the command "
-    "chosen with encoder 1, pressed twice: run it. Then encoder 1 plays the old (left) or the "
-    "new version (right), CMD (now green) keeps the one playing.",
+    "threshold), again: stop, then play the root key. After a wavesample command encoder 1 "
+    "plays the old (left) or the new version (right), CMD (now green) keeps the one playing.",
     "The display: one small line (page, layer, wavesample), then two big lines of 10, the "
     "chosen option underlined, or a picture (envelope, filters, LFO). After a page change it "
     "shows the names of the 8 encoders. The values of the page go back to the encoders as CC "

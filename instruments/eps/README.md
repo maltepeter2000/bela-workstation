@@ -58,9 +58,9 @@ effects are whole effect blocks in the ROM; `findRomEffects` reads the OS's tabl
 (at $C03E48 in ROM 1.00F) and names them as the manual does. Editor band EFFECT: FX= < >, name,
 variation, page; load effect < > load, copy to bank, copy to inst, save bank fx. Launchkey: FX
 (pad 47) E21 FX TYPE, again OFF > ROM > DISK > INST (`fxtype step`; encoder 1 the ROM effect or
-the folder, encoder 2 the file); FX EDIT (pad 48) E20, the pages of eight (VAR first), then E22
-FX CMD (encoder 1: LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT, DELETE INST EFFECT
-(`fxdelete`); CMD twice runs it), then HOME. The descriptors: flags $80 start
+the folder, encoder 2 the file); FX EDIT (pad 48) E20, the pages of eight (VAR first), then HOME;
+CMD after FX / FX EDIT: E22 FX CMD (encoder 1: LOAD, COPY TO BANK, COPY TO INST, SAVE BANK EFFECT,
+DELETE INST EFFECT (`fxdelete`); CMD twice runs it). The descriptors: flags $80 start
 a group, $C0 continue its name, $E0 repeat it unnamed; lists are [lo][names][width][last].
 FX mix (P2 encoder 5, `fxmix`) blends the effect output with the voices that went into it.
 
@@ -73,7 +73,9 @@ its own sampler (chip); all go into the one effect (FX=INST: the selected one's)
 location lives in t_eps (sampler, entry, controls, editor), the others in `Part`; selecting
 swaps them, so loading, editing, sampling and saving work on the selected one unchanged.
 Launchkey PLAY: 37 TRK> / 45 <TRK step the track. EDIT INST again: E1T TRACK (track, MIDI
-channel, volume, pan, output, effect on; encoder 8 DELETE TRACK / SAVE BANK, CMD twice).
+channel, volume, pan, output, effect on). CMD: the commands of the area pad pressed last
+(INST: SAVE INST, DELETE INST, SAVE BANK, DEL INST FX; LAYER, WAVE, AMP, LFO as the EPS's COMMAND
+pages; after FX / FX EDIT: FX CMD), the pad flashes; FILTER, PITCH, ENV have none.
 `trk pan|out|fx v [k]`: output 0 as the wavesamples' buses, 1-4 FX1 FX2 DRY AUX for all
 (`Sampler::setBusOverride`), 5.. a DAC pair (signal outlets 4-11 of eps~, after the message
 outlet; eps.i~ wires them to [dac~ 3 4] ... [dac~ 9 10]); the choices are as many pairs as Pd
