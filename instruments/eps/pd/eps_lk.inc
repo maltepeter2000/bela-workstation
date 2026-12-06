@@ -737,10 +737,145 @@ eps::Surface::Status lk_status(const t_eps* x) {
 
 int lk_channel(const t_eps* x) { return x->channel ? x->channel : 1; }
 
+
+void lk_do(t_eps* x, const eps::Surface::Actions& acts);
+
+// ---- EDIT on a plugin track (epsp) -------------------------------------------------
+// Pads 1-n the plugin's rows (its controller layer), pad 15 CMD (INIT, pressed twice),
+// pad 16 MODE back to TRACK MODE; encoders 1-8 the row's parameters (n <name> <0-127>);
+// the display: plugin and row, then the parameter and its value as the plugin reports it.
+const PlugDef* lk_plug_def(t_eps* x) {
+    if (x->sel < kPlugFirst || x->parts[x->sel].plugin.empty()) return nullptr;
+    for (const PlugDef& d : kPlugDefs) if (x->parts[x->sel].plugin == d.name) return &d;
+    return nullptr;
+}
+bool lk_plug_edit(t_eps* x) { return x->lk->mode == eps::Surface::Edit && lk_plug_def(x); }
+
+void lk_plug_show(t_eps* x) {
+    const PlugDef* d = lk_plug_def(x);
+    if (!d) return;
+    Part& P = x->parts[x->sel];
+    P.prow = std::clamp(P.prow, 0, d->rows - 1);
+    std::string up = P.plugin;
+    for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
+    const std::string ctx = "TRK " + std::to_string(x->sel + 1) + " " + up;
+    if (lk_drawing(x)) lk_screen(x, 10, ctx, lk_up(d->row[P.prow].title, 21), "");
+    else out_display_text(x, ctx, d->row[P.prow].title);
+    for (int& v : x->fbSent) v = -1;
+}
+
+void lk_plug_param(t_eps* x, const std::string& name) {
+    Part& P = x->parts[x->sel];
+    std::string label = name;
+    for (char& c : label) c = char(std::toupper(static_cast<unsigned char>(c)));
+    auto it = P.ptext.find(name);
+    const std::string val = it != P.ptext.end() && !it->second.empty() ? it->second
+                          : std::to_string(P.pval.count(name) ? P.pval[name] : 0);
+    if (lk_drawing(x)) lk_screen(x, 10, lk_up(lk_plug_def(x)->row[P.prow].title, 21), lk_up(label, 10), lk_up(val, 10));
+    else out_display_text(x, label, val);
+}
+
+// a value reported by the plugin: shown if it is on the row and was turned last
+void lk_plug_info(t_eps* x, const std::string& name) {
+    if (!x->lkOn || !lk_plug_edit(x) || *x->plugLast != name) return;
+    lk_plug_param(x, name);
+}
+
+bool lk_plug_encoder(t_eps* x, int cc, int v) {
+    const PlugDef* d = lk_plug_def(x);
+    int pg = 0, enc = 0;
+    if (!d || !eps::Surface::ccPage(cc, pg, enc)) return true;
+    Part& P = x->parts[x->sel];
+    const char* nm = d->row[std::clamp(P.prow, 0, d->rows - 1)].names[enc];
+    if (!*nm) { if (lk_drawing(x)) lk_screen(x, 14, "", "", ""); return true; }
+    x->lk->fwPage = pg;
+    P.pval[nm] = v;
+    *x->plugLast = nm;
+    t_atom a[4];
+    SETFLOAT(&a[0], x->sel + 1);
+    SETSYMBOL(&a[1], gensym("n"));
+    SETSYMBOL(&a[2], gensym(nm));
+    SETFLOAT(&a[3], v);
+    outlet_anything(x->info, gensym("plugctl"), 4, a);
+    lk_plug_param(x, nm);
+    x->fbSent[enc] = v;
+    return true;
+}
+
+void lk_plug_pad(t_eps* x, int i) {
+    const PlugDef* d = lk_plug_def(x);
+    Part& P = x->parts[x->sel];
+    if (i == 15) { x->plugCmdArm = -1e9; lk_do(x, x->lk->setMode(eps::Surface::Play)); return; }
+    if (i == 14) {                                   // CMD: INIT, pressed twice
+        const double now = clock_gettimesince(0);
+        if (P.plugin == "pdoly8") { if (lk_drawing(x)) lk_screen(x, 10, "CMD", "NO COMMANDS", ""); return; }
+        if (now - x->plugCmdArm < eps::Surface::kTwiceMs) {
+            x->plugCmdArm = -1e9;
+            t_atom a[2];
+            SETFLOAT(&a[0], x->sel + 1);
+            SETSYMBOL(&a[1], gensym("init"));
+            outlet_anything(x->info, gensym("plugctl"), 2, a);
+            P.name = "INIT";
+            out_part(x, x->sel);
+            if (lk_drawing(x)) lk_screen(x, 10, "CMD", "INIT", "DONE");
+        } else {
+            x->plugCmdArm = now;
+            if (lk_drawing(x)) lk_screen(x, 10, "PRESS AGAIN TO INIT", "INIT?", "");
+            else out_display_text(x, "INIT?", "press again");
+        }
+        return;
+    }
+    if (d && i < d->rows) {
+        P.prow = i;
+        lk_plug_show(x);
+        lk_refresh(x, true);
+    }
+}
+
+void lk_plug_colours(t_eps* x, int col[16]) {
+    const PlugDef* d = lk_plug_def(x);
+    int base[16];
+    eps::Surface S = *x->lk;                         // the EDIT colours of eps~ for the same jobs
+    S.padColours(lk_status(x), clock_gettimesince(0), base);
+    for (int i = 0; i < 16; ++i) col[i] = 0;
+    if (!d) return;
+    const int row = std::clamp(x->parts[x->sel].prow, 0, d->rows - 1);
+    for (int i = 0; i < d->rows && i < 14; ++i) col[i] = base[i % 7] ? base[i % 7] : 21;
+    col[row] = (col[row] & 31) | 64;                 // the row shown pulses
+    col[14] = x->parts[x->sel].plugin == "pdoly8" ? 0 : base[13];
+    col[15] = base[15];
+}
+
 void lk_refresh(t_eps* x, bool force) {
     if (!x->lkOn) return;
     eps::Surface& S = *x->lk;
     const eps::Page& p = S.current();
+    if (lk_plug_edit(x)) {                           // a plugin's row: its values and pads
+        const PlugDef* d = lk_plug_def(x);
+        Part& P = x->parts[x->sel];
+        for (int i = 0; i < 8; ++i) {
+            const char* nm = d->row[std::clamp(P.prow, 0, d->rows - 1)].names[i];
+            if (!*nm || !P.pval.count(nm)) continue;
+            const int v = P.pval[nm];
+            if (!force && v == x->fbSent[i]) continue;
+            x->fbSent[i] = v;
+            const int cc = eps::Surface::ccOf(S.fwPage, i);
+            if (cc < 0) continue;
+            outlet_float(x->info, 0xB0 | ((lk_channel(x) - 1) & 15));
+            outlet_float(x->info, cc);
+            outlet_float(x->info, v);
+        }
+        int col[16];
+        lk_plug_colours(x, col);
+        for (int i = 0; i < 16; ++i) {
+            if (!force && col[i] == x->ledSent[i]) continue;
+            x->ledSent[i] = col[i];
+            outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
+            outlet_float(x->info, 36 + i);
+            outlet_float(x->info, col[i] ? col[i] : 16);
+        }
+        return;
+    }
     for (int i = 0; i < 8; ++i) {
         const eps::PageCell& c = p.cell[i];
         if (!c.kind || c.kind == '-' || c.kind == 'k' || c.kind == 'a') continue;
@@ -774,6 +909,9 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
     for (const std::string& a : acts) {
         if (a == "@page") {
             lk_new_page(x);
+        } else if (a == "@mode" && lk_plug_edit(x)) {    // into EDIT on a plugin track
+            lk_plug_show(x);
+            lk_refresh(x, true);
         } else if (a == "@mode") {
             for (int& v : x->fbSent) v = -1;
             if (lk_drawing(x)) {
@@ -965,6 +1103,7 @@ void lk_smpl_show(t_eps* x) {
 }
 
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (lk_plug_edit(x)) return lk_plug_encoder(x, cc, v);
     if (x->lk->morphSel) {                         // SELECT WS: encoder 1 the wavesample
         int pg = 0, enc = 0;
         if (eps::Surface::ccPage(cc, pg, enc) && enc == 0) {
@@ -1117,6 +1256,10 @@ void lk_pad(t_eps* x, int note, bool down) {
         x->lk->morphSel = false;
         x->lk->morphList.clear();
         if (!lk_text(x, "TRANSWAVE", "CANCELLED")) out_display_text(x, "Transwave", "cancelled");
+        return;
+    }
+    if (lk_plug_edit(x)) {                           // EDIT on a plugin track
+        if (down && note >= 36 && note <= 51) lk_plug_pad(x, note - 36);
         return;
     }
     int col[16];

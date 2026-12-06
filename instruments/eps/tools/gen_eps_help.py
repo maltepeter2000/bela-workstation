@@ -675,7 +675,11 @@ EPSP = [
     "the plugin and its preset (TRK 10 JUNO STRINGS 2).",
     "The plugins are the bare externals (juno~, tx81zn~ with the ROM and battery RAM beside it, "
     "pdoly8~ with p8factory and its presets folder) on Pd's path, as bela-workstation installs "
-    "them. Saving a plugin's sound and editing it on the Launchkey follow.",
+    "them. EDIT (MODE) on a plugin track: pads 1-n the plugin's rows (as its editor and "
+    "controller layer: juno PERFORM DCO ..., tx81z VOICE OP1 ..., pdoly8 PLAY FILTER ...), "
+    "encoders 1-8 its parameters (n <name> <0-127>, the display shows the value as the plugin "
+    "reports it), pad 15 CMD: INIT pressed twice (juno, tx81z), pad 16 MODE: back to TRACK "
+    "MODE. Saving a plugin's sound follows.",
 ]
 
 

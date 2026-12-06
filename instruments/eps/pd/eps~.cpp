@@ -74,6 +74,7 @@
 #endif
 #include <algorithm>
 #include <map>
+#include "epsp_plugins.h"
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -787,6 +788,9 @@ struct Part {
     int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
     int pidx = -1;                       // the plugin's preset chosen in the browser
+    int prow = 0;                        // EDIT: the row of the plugin shown (kPlugDefs)
+    std::map<std::string, int> pval;     // its parameters as reported (info name 0-127 text)
+    std::map<std::string, std::string> ptext;
     std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, pdoly8 ... made by
                                          // epsp.i~), its audio into the plugin inlets; "" = EPS
 };
@@ -874,6 +878,8 @@ struct t_eps {
     t_clock* lkclock;
     LkScreen* scr;
     double legendUntil;                  // the pad legend shows until then
+    double plugCmdArm;                   // EDIT on a plugin track: CMD pressed once (INIT)
+    std::string* plugLast;               // the plugin parameter turned last (its value shown)
     std::string* libhome;                // eps.i~: <patch folder>/eps (libhome)
     std::string* libarg;                 // eps.i~: argument 3 (libarg)
     eps::Envelope* envbuf;               // env copy / paste (null = nothing copied)
@@ -1551,6 +1557,7 @@ void fx_tick(t_eps* x) {
 
 void out_part(t_eps* x, int k);
 void plug_set(t_eps* x, int k, const std::string& nm);
+void lk_plug_info(t_eps* x, const std::string& name);
 void bank_next(t_eps* x);
 
 void eps_poll(t_eps* x) {
@@ -4013,6 +4020,12 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
                 ps[size_t(i)] = sym(3);
             }
             if (i == P.pidx) { P.name = sym(3); shown = true; }
+        } else if (w == "info" && argc >= 4 && argv[2].a_type == A_SYMBOL) {   // a parameter's value
+            const std::string pn = atom_getsymbol(argv + 2)->s_name;
+            P.pval[pn] = static_cast<int>(atom_getfloat(argv + 3));
+            P.ptext[pn] = sym(4);
+            if (k == x->sel) lk_plug_info(x, pn);
+            return;
         } else if (w == "name" || w == "voice") {
             const std::vector<std::string>& ps = plug_presets(P.plugin);
             const std::string code = P.plugin == "tx81z" && P.pidx >= 0 && P.pidx < int(ps.size()) ? ps[size_t(P.pidx)] + " " : "";
@@ -4750,6 +4763,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->lkclock = clock_new(x, reinterpret_cast<t_method>(eps_lk_tick));
     x->scr = new LkScreen();
     x->legendUntil = 0;
+    x->plugCmdArm = -1e9;
+    x->plugLast = new std::string();
     x->envbuf = nullptr;
     x->envUndo = nullptr;
     x->envUndoWs = x->envUndoEnv = -1;
@@ -4800,6 +4815,7 @@ void eps_free(t_eps* x) {
     delete[] x->parts;
     delete[] x->tmp;
     delete[] x->pbuf;
+    delete x->plugLast;
     delete x->bankq;
     delete x->bank;
     delete x->midi;
