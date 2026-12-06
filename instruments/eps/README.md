@@ -10,6 +10,9 @@ your instruments into a folder `eps/` beside your patch.
 [dac~   ]         audio to sample: Pd's input 1 (SAMPLE band: input) and inlet 2
 ```
 
+User manual (German): [docs/eps-handbuch.md](docs/eps-handbuch.md), all commands and the Launchkey
+operation, including epsp's plugin sampling and AUTO SAMPLE.
+
 ## What it does
 
 - **Reads** Ensoniq disk images and files (`pd/engine/eps_loader.*`): `.efe`, `.img` (floppy, also
