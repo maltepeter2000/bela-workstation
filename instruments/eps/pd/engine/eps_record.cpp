@@ -181,6 +181,43 @@ int placeRecording(Instrument &in, RecordDest dest, int layer, int ws, const std
     return idx;
 }
 
+bool buildAutoSample(Instrument &in, const std::vector<AutoTake> &takes,
+                     const std::vector<std::pair<int, int>> &vel, int rateIndex,
+                     const std::string &name, std::string &err) {
+    if (vel.empty() || vel.size() > 8) { err = "1 to 8 layers"; return false; }
+    if (takes.empty()) { err = "nothing recorded"; return false; }
+    if (takes.size() > 127) { err = "127 wavesamples at most"; return false; }
+    long words = 0;
+    for (const AutoTake &t : takes) words += long(t.pcm.size()) + kTail;
+    if (words > kSampleMemoryWords - 300) { err = "memory full"; return false; }
+    newInstrument(in);
+    in.name = name.substr(0, 12);
+    const int mask = (1 << int(vel.size())) - 1;
+    for (int &p : in.patches) p = mask;
+    in.keyDownLayers = mask;
+    for (size_t l = 0; l < vel.size(); ++l) {
+        Layer ly = newLayer(int(l) + 1);
+        ly.velocityLow = std::clamp(vel[l].first, 0, 127);
+        ly.velocityHigh = std::clamp(vel[l].second, 0, 127);
+        in.layers.push_back(ly);
+    }
+    for (const AutoTake &t : takes) {
+        if (t.pcm.empty() || t.layer < 0 || t.layer >= int(in.layers.size())) continue;
+        const int idx = freeIndex(in);
+        if (!idx) { err = "127 wavesamples already"; return false; }
+        WaveSample w = newWaveSample(idx);
+        w.pcm = t.pcm;
+        w.pcm.resize(t.pcm.size() + kTail, 0);
+        w.sampleRateIndex = rateIndex;
+        w.sampleRate = sampleRateOfIndex(rateIndex);
+        w.rootNote = t.root;
+        setPoints(w, uint32_t(t.pcm.size()), false);
+        in.waveSamples[idx] = std::move(w);
+        setKeyRange(in, t.layer, idx, t.lo, t.hi);
+    }
+    return true;
+}
+
 std::vector<uint32_t> findChops(const std::vector<int16_t> &pcm, double rate, int sens, int limit) {
     std::vector<uint32_t> cuts{0};
     const size_t n = pcm.size();

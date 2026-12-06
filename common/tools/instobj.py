@@ -146,8 +146,8 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     it is there or not (eps~: `library <dir>/eps`, its folder of instruments).
     sig_in: a signal inlet of the external (its index) that becomes inlet 2 of the object, an
     [inlet~] (eps~: the audio to sample). adc_in: Pd's audio inputs 1 and 2 go there as well,
-    chosen by the external's reply `recset input n ...` (0 none, 1 in 1, 2 in 2, 3 both, 4 none:
-    the external resamples its own output).
+    chosen by the external's reply `recset input n ...` (0 none, 1 in 1, 2 in 2, 3 both, 4 and more none:
+    4 the external resamples its own output, 5-12 a plugin track).
     surface: the external drives the Launchkey itself (eps~): no controller layer and no pads
     abstraction (cc=None, pads=None); at load `padchannel <argument 2, 10 if none>` and `lk 1`.
     arg3: (message, text) with surface: argument 3 goes to the external at load as `message $3`
@@ -272,7 +272,7 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         ar = add(f"#X obj {X + 100} {Y + 30} r {bus}-out;")
         a1 = add(f"#X obj {X + 100} {Y + 55} route recset;")
         a2 = add(f"#X obj {X + 100} {Y + 80} route input;")
-        a3 = add(f"#X obj {X + 100} {Y + 105} sel 0 1 2 3 4;")   # 4: the external records itself
+        a3 = add(f"#X obj {X + 100} {Y + 105} sel 0 1 2 3;")   # 4 and more: the external records itself
         gm = [add(f"#X msg {X + 100 + 40 * k} {Y + 130} {g};") for k, g in enumerate(["0 0", "1 0", "0 1", "0.5 0.5", "0 0"])]
         up = add(f"#X obj {X + 100} {Y + 155} unpack f f;")
         ad = add(f"#X obj {X + 200} {Y + 155} adc~ 1 2;")

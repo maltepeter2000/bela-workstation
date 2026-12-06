@@ -304,6 +304,14 @@ MESSAGES = [
     "rec input n: eps.i~ records Pd's audio input 0 none, 1 in 1",
     "  (default), 2 in 2, 3 both, inlet 2 always. 4 RESAMPLE:",
     "  eps~'s own main out (L+R, with the effect), no monitor.",
+    "  5-12: the plugin of track 9-16 (epsp, dry, L+R): while the",
+    "  level display shows, armed or recording, the keys play",
+    "  that plugin (into the selected EPS track).",
+    "autosample src 9-16, lo / hi <key 21-108>, count n (samples",
+    "  per layer), vel 1-8 (velocity layers), hold / rel n (1/10",
+    "  s), root center|bottom: AUTO SAMPLE settings (epsp, see",
+    "  EPSP). autosample start, autosample cancel. Outlet 3:",
+    "  autosample <key> <value>, autosample need <s> <s memory>.",
     "rec status: report the recorder's settings.",
     "The wavesample commands (see Wavesample commands):",
     "cmd name or cmd n: choose one (truncate crossfade",
@@ -583,7 +591,7 @@ LAUNCHKEY = [
     "AUX, as the EPS, a track with sends gets the bus of the larger send, a DAC pair WS), volume, "
     "sends and MIDI out with the performance.",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
-    "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER (new, copy, delete "
+    "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX, AUTO SAMPLE), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
     "loop, convert rate, copy params), AMP (normalize, volume smooth, mix, merge, splice, fade "
     "in, fade out), LFO (clear, copy, replicate, reverse, invert, add, scale data). After FX or "
@@ -685,6 +693,19 @@ EPSP = [
     "chosen or stored last (juno junouser-bank.syx, tx81z txuser-bank.syx, pdoly8 "
     "p8user-bank.txt beside epsp-slot), the user slots are listed after the presets (juno USER "
     "11-78, tx81z and pdoly8 USER 01-64).",
+    "Sampling a plugin: SAMPLE with INPUT TRACK 9-16 records that plugin dry (L+R) into the "
+    "selected EPS track (1-16 without a plugin), the keys play the plugin meanwhile. AUTO "
+    "SAMPLE (CMD after INST) does it by itself: encoder 2 SOURCE (the plugin track), 3 LOW KEY, "
+    "4 HIGH KEY, 5 SAMPLES (keys per layer, spread from low to high), 6 VEL LAYERS (1-8, the "
+    "velocity range split evenly, each played with the top of its range: 41 84 127 for three), "
+    "7 HOLD (key down), 8 RELEASE (the tail), CMD twice starts it. eps~ plays the plugin key by "
+    "key, records every take, cuts the silence before and after, normalizes all takes with one "
+    "gain (the velocity steps stay) and makes a new instrument on the selected track, named "
+    "after the plugin's preset: one layer per velocity range, each sample on its root key and "
+    "the keys up to the midpoints to its neighbours (autosample root bottom: from its root up "
+    "to the next), no loops, at the rate of SAMPLE. The takes must fit the sample memory "
+    "(1024K words: about 23 s at 44.6 kHz, 47 s at 22.3 kHz). The display shows L2 C3 14/36, "
+    "any pad cancels.",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "

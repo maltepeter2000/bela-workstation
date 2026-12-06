@@ -715,8 +715,8 @@
 #X obj 346 1016 hradio 15 1 0 4 \$0-rdest \$0-destv empty 0 -8 0 10 #fcfcfc #000000 #000000 0;
 #X symbolatom 410 1016 11 0 0 0 - \$0-destnv -;
 #X text 490 1016 input;
-#X obj 524 1016 hradio 12 1 0 5 \$0-rinput \$0-inputv empty 0 -8 0 10 #fcfcfc #000000 #000000 1;
-#X symbolatom 586 1016 6 0 0 0 - \$0-inputnv -;
+#X floatatom 524 1016 2 0 12 0 - \$0-inputv \$0-rinput;
+#X symbolatom 586 1016 8 0 0 0 - \$0-inputnv -;
 #X obj 10 1042 tgl 15 0 \$0-rlevel \$0-rlevelv level 19 8 0 10 #fcfcfc #000000 #000000 0 1;
 #X obj 70 1042 bng 17 250 50 0 \$0-rstart empty rec 21 9 0 10 #fcfcfc #000000 #000000;
 #X obj 120 1042 bng 17 250 50 0 \$0-rstop empty stop 21 9 0 10 #fcfcfc #000000 #000000;
@@ -2362,7 +2362,7 @@
 #X obj 110 1444 r \$0-eps-out;
 #X obj 110 1469 route recset;
 #X obj 110 1494 route input;
-#X obj 110 1519 sel 0 1 2 3 4;
+#X obj 110 1519 sel 0 1 2 3;
 #X msg 110 1544 0 0;
 #X msg 150 1544 1 0;
 #X msg 190 1544 0 1;

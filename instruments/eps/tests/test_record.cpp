@@ -186,6 +186,28 @@ int main(int argc, char **argv) {
             ++failures;
         }
     }
+    {   // AUTO SAMPLE: two velocity layers of three keys, keys between the midpoints
+        std::vector<AutoTake> t;
+        const int notes[3] = {48, 60, 72}, lo[3] = {21, 55, 67}, hi[3] = {54, 66, 108};
+        for (int l = 0; l < 2; ++l)
+            for (int i = 0; i < 3; ++i) {
+                AutoTake a;
+                a.layer = l; a.root = notes[i]; a.lo = lo[i]; a.hi = hi[i];
+                a.pcm.assign(1000, int16_t(100 * (i + 1)));
+                t.push_back(a);
+            }
+        Instrument a, b;
+        std::string e;
+        CHECK(buildAutoSample(a, t, {{0, 63}, {64, 127}}, 14, "AUTO TEST", e));
+        CHECK(a.layers.size() == 2 && a.waveSamples.size() == 6 && a.name == "AUTO TEST");
+        CHECK(a.layers[0].velocityHigh == 63 && a.layers[1].velocityLow == 64 && a.patches[0] == 3);
+        CHECK(key(a, 0, 21) == 1 && key(a, 0, 54) == 1 && key(a, 0, 55) == 2 && key(a, 0, 108) == 3);
+        CHECK(key(a, 1, 60) == 5 && a.waveSamples[5].rootNote == 60 && a.waveSamples[5].loopMode == 0);
+        CHECK(rebuild(a, b) && b.layers.size() == 2 && b.waveSamples.size() == 6);
+        std::vector<AutoTake> big(1);
+        big[0].pcm.assign(size_t(kSampleMemoryWords), 1);
+        CHECK(!buildAutoSample(a, big, {{0, 127}}, 14, "X", e) && e == "memory full");
+    }
     std::printf("test_record: %s\n", failures ? "FAILED" : "ok");
     return failures ? 1 : 0;
 }

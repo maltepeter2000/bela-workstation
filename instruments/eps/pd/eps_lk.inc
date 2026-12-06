@@ -23,7 +23,7 @@ LkRange lk_rec_range(const std::string& n) {
     if (n == "rate") return {0, 6};
     if (n == "thresh") return {0, 19};
     if (n == "pre") return {0, 127};
-    if (n == "input") return {0, 4};
+    if (n == "input") return {0, 12};
     if (n == "dest") return {0, 5};
     if (n == "chopsens") return {1, 10};
     if (n == "choplimit") return {2, 32};
@@ -49,8 +49,16 @@ bool lk_balance(const t_eps* x) {
 
 // The argument a COMMAND cell sets for the command chosen: opt by command, rate as the balance
 // of mix / merge / splice, and for MAKE TRANSWAVE range = mode, depth = waves, zone = wave length.
+bool lk_as_picked(const t_eps* x);
 std::string lk_xkey(const t_eps* x, std::string n) {
     if (x->lk->cmdArea == 7) return n == "range" ? "envtpl" : n;   // ENV: encoder 2 the template
+    if (x->lk->cmdArea == 0) {                                       // INST: AUTO SAMPLE has settings
+        if (n == "cmd" || !lk_as_picked(x)) return n == "cmd" ? n : "";
+        static const std::map<std::string, std::string> kAs = {{"range", "assrc"}, {"depth", "aslo"}, {"zone", "ashi"},
+            {"sstart", "ascount"}, {"send", "asvel"}, {"rate", "ashold"}, {"opt", "asrel"}};
+        const auto it = kAs.find(n);
+        return it == kAs.end() ? "" : it->second;
+    }
     if (x->lk->cmdArea == 3)                                         // PITCH: by command
         return n == "cmd" || n.rfind("pt", 0) == 0 ? n : std::string(pt_arg(x->lk->cmdPick, n));
     if (n == "opt") n = lk_opt_key(x);
@@ -86,6 +94,13 @@ const char* lk_xlabel(const t_eps* x, const eps::PageCell& c) {
     if (k == "cycle") return "WAVE LEN";
     if (k == "balance") return "BALANCE";
     if (k == "rskey") return "KEY";
+    if (k == "assrc") return "SOURCE";
+    if (k == "aslo") return "LOW KEY";
+    if (k == "ashi") return "HIGH KEY";
+    if (k == "ascount") return "SAMPLES";
+    if (k == "asvel") return "VEL LAYERS";
+    if (k == "ashold") return "HOLD";
+    if (k == "asrel") return "RELEASE";
     if (k == "rstime") return "REC TIME";
     if (k == "rsout") return "OUTPUT";
     if (k == "ws" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) return "TO WS";
@@ -101,6 +116,11 @@ LkRange lk_cmd_range(const t_eps* x, std::string n) {
     if (n == "cycle") return {0, 2};
     if (n == "balance") return {-127, 127};
     if (n == "rskey") return {20, 108};
+    if (n == "assrc") return {9, 16};
+    if (n == "aslo" || n == "ashi") return {21, 108};
+    if (n == "ascount") return {1, 88};
+    if (n == "asvel") return {1, 8};
+    if (n == "ashold" || n == "asrel") return {1, 100};
     if (n == "rstime") return {1, 300};
     if (n == "rsout") return {0, 2};
     if (n == "ws" && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) return {0, 127};
@@ -140,6 +160,16 @@ int lk_cmd_value(const t_eps* x, std::string n) {
     if (n == "cycle") return A.twCycle;
     if (n == "balance") return A.balance;
     if (n == "rskey") return A.rsKey;
+    if (n.rfind("as", 0) == 0) {
+        const AutoS& S = *x->autos;
+        if (n == "assrc") return S.src;
+        if (n == "aslo") return S.lo;
+        if (n == "ashi") return S.hi;
+        if (n == "ascount") return S.count;
+        if (n == "asvel") return S.vel;
+        if (n == "ashold") return S.hold;
+        if (n == "asrel") return S.rel;
+    }
     if (n == "rstime") return A.rsTime;
     if (n == "rsout") return A.rsOut;
     if (n == "cmd") return x->wave->cmd;
@@ -199,6 +229,7 @@ bool lk_cell_valid(const t_eps* x, const eps::PageCell& c) {
         return !std::strcmp(c.target, "cmd") || *pt_arg(x->lk->cmdPick, c.target);
     if (c.kind == 'x' && x->lk->cmdArea == 7)        // ENV: only the command and the template
         return !std::strcmp(c.target, "cmd") || (!std::strcmp(c.target, "range") && !g_envTemplates.empty());
+    if (c.kind == 'x' && x->lk->cmdArea == 0) return !lk_xkey(x, c.target).empty();   // INST
     if (c.kind == 'x' && !std::strcmp(c.target, "opt")) return *lk_opt_key(x) != 0;
     if (c.kind == 's') return x->sampler && !x->editor->layerWaveSamples(x->sampler->instrument()).empty();
     if (c.kind == 't') return true;
@@ -224,7 +255,8 @@ const std::vector<LkCmd>& lk_cmds(int area) {
     using W = eps::WaveCmd;
     auto w = [](W c) { return LkCmd{eps::waveCmdName(c), int(c), nullptr}; };
     static const std::vector<LkCmd> kInst = {{"SAVE INST", -1, "save"}, {"DELETE INST", -1, "instdelete"},
-                                             {"SAVE BANK", -1, "banksave"}, {"DEL INST FX", -1, "fxdelete"}};
+                                             {"SAVE BANK", -1, "banksave"}, {"DEL INST FX", -1, "fxdelete"},
+                                             {"AUTO SAMPLE", -1, "autosample start"}};
     static const std::vector<LkCmd> kLayer = {w(W::NewLayer), w(W::CopyLayer), w(W::DeleteLayer)};
     static const std::vector<LkCmd> kWave = {w(W::NewWs), w(W::CopyWs), w(W::DeleteWs), w(W::Truncate),
         w(W::CrossFade), w(W::ReverseXFade), w(W::EnsembleXFade), w(W::BowtieXFade), w(W::BidirXFade),
@@ -255,6 +287,11 @@ const std::vector<LkCmd>& lk_cmds(int area) {
 const LkCmd* lk_cmd_now(const t_eps* x) {
     const auto& l = lk_cmds(x->lk->cmdArea);
     return l.empty() ? nullptr : &l[size_t(std::clamp(x->lk->cmdPick, 0, int(l.size()) - 1))];
+}
+bool lk_as_picked(const t_eps* x) {
+    if (x->lk->cmdArea != 0) return false;
+    const LkCmd* k = lk_cmd_now(x);
+    return k && k->msg && !std::strcmp(k->msg, "autosample start");
 }
 const char* const kAreaCmdNames[8] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV"};
 
@@ -355,7 +392,8 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
         case 'r': {
             const std::string n = c.target;
             const int v = lk_rec_value(x, n);
-            static const char* const kIn[5] = {"INLET", "IN 1", "IN 2", "IN 1+2", "RESAMPLE"};
+            static const char* const kIn[13] = {"INLET", "IN 1", "IN 2", "IN 1+2", "RESAMPLE", "TRACK 9", "TRACK 10",
+                                                "TRACK 11", "TRACK 12", "TRACK 13", "TRACK 14", "TRACK 15", "TRACK 16"};
             names = n != "thresh" && n != "pre" && n != "chopsens" && n != "choplimit";
             if (n == "chopsens" || n == "choplimit") return std::to_string(v);
             if (n == "rate") return rate_text(rec_rate_hz(*x->rec));
@@ -378,6 +416,13 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
             if (n == "frames") return std::to_string(v);
             if (n == "balance") return v == 0 ? "EQUAL" : (v < 0 ? "SRC " : "DEST ") + std::to_string(std::abs(v));
             if (n == "rskey") { names = v <= 20; return v <= 20 ? "ROOT KEY" : pt_note_name(v); }
+            if (n == "assrc") {
+                names = true;
+                const std::string p = x->parts[std::clamp(v, 9, 16) - 1].plugin;
+                return "TRK " + std::to_string(v) + " " + (p.empty() ? "--" : lk_up(p, 8));
+            }
+            if (n == "aslo" || n == "ashi") return pt_note_name(v);
+            if (n == "ashold" || n == "asrel") { char b[16]; std::snprintf(b, sizeof b, "%.1fS", v / 10.0); return b; }
             if (n == "rstime") { char b[16]; std::snprintf(b, sizeof b, "%.1fS", v / 10.0); return b; }
             if (n == "rsout") { names = true; return v == 1 ? "LEFT" : v == 2 ? "RIGHT" : "L+R"; }
             if (n == "ws" && v == 0 && static_cast<eps::WaveCmd>(x->wave->cmd) == eps::WaveCmd::ResampleFx) {
@@ -446,6 +491,8 @@ void lk_cell_set(t_eps* x, const eps::PageCell& c, int v) {
                 std::snprintf(b, sizeof b, "cmd %d", l[size_t(x->lk->cmdPick)].wave);
             }
             else if (n == "envtpl") std::snprintf(b, sizeof b, "env pick %d", lk_from127(lk_cmd_range(x, n), v));
+            else if (n.rfind("as", 0) == 0)
+                std::snprintf(b, sizeof b, "autosample %s %d", n.c_str() + 2, lk_from127(lk_cmd_range(x, n), v));
             else if (n.rfind("pt", 0) == 0) {          // ptable <setting> v (a degree: its interval)
                 static const std::map<std::string, std::string> kMsg = {
                     {"pttrack", "track"}, {"ptlo", "lo"}, {"pthi", "hi"}, {"ptsteps", "steps"}, {"ptint", "interval"},
@@ -1261,6 +1308,10 @@ bool lk_encoder(t_eps* x, int cc, int v) {
 }
 
 void lk_pad(t_eps* x, int note, bool down) {
+    if (x->autos->phase) {                           // AUTO SAMPLE: any pad stops it
+        if (down) lk_send(x, "autosample cancel");
+        return;
+    }
     if (down && x->rec->learn) {                     // a pad ends PLAY LOW / HIGH KEY: the keys stay
         x->rec->learn = 0;
         x->rec->asking = false;

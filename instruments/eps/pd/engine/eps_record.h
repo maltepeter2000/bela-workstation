@@ -54,6 +54,14 @@ void setKeyRange(Instrument &in, int layer, int ws, int lo, int hi);
 // WaveSample::keyLow / keyHigh of the layer's wavesamples from its key map.
 void updateKeyRanges(Instrument &in, int layer);
 
+// AUTO SAMPLE (epsp): a new instrument from takes of a plugin, one per key and velocity
+// layer. vel: the layers' velocity ranges (layer k = vel[k]); each take its layer, root key,
+// keys lo..hi and data (at the rate of rateIndex, no loop). Every layer plays in every patch.
+struct AutoTake { int layer = 0, root = 60, lo = 21, hi = 108; std::vector<int16_t> pcm; };
+bool buildAutoSample(Instrument &in, const std::vector<AutoTake> &takes,
+                     const std::vector<std::pair<int, int>> &vel, int rateIndex,
+                     const std::string &name, std::string &err);
+
 // Free sample memory (words) beside the instrument: the EPS-16 PLUS has 1024K words.
 constexpr long kSampleMemoryWords = 1024L * 1024L;
 long freeWords(const Instrument &in);
