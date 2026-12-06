@@ -33,12 +33,13 @@ int main() {
     S.full = false;                        // dimmed / bright, as before
     Surface::Status st;
     bool changed = false;
-    // PLAY: CC page 1 = P1, page 2 = P2, the others nothing
-    CHECK(S.encoder(21, changed) == 1 && !changed && S.page == page("P1"));
-    CHECK(S.encoder(29, changed) == 1 && changed && S.page == page("P2"));
-    CHECK(S.encoder(33, changed) == 4);                                // P2 cell 5: FX MIX
-    CHECK(S.encoder(34, changed) == -1);                               // P2 cell 6 is empty
-    CHECK(S.encoder(40, changed) == -1 && S.page == page("P2"));
+    // PLAY (TRACK MODE): CC page 1 = T1 TRACK, page 2 = P1, page 3 = P2, the others nothing
+    CHECK(S.encoder(21, changed) == 1 && !changed && S.page == page("T1"));   // T1 cell 2: PAN
+    CHECK(S.encoder(Surface::ccOf(0, 6), changed) == -1);              // T1 cell 7 is free
+    CHECK(S.encoder(29, changed) == 1 && changed && S.page == page("P1"));
+    CHECK(S.encoder(Surface::ccOf(2, 4), changed) == 4 && changed && S.page == page("P2"));   // FX MIX
+    CHECK(S.encoder(Surface::ccOf(2, 5), changed) == -1);              // P2 cell 6 is empty
+    CHECK(S.encoder(Surface::ccOf(3, 0), changed) == -1 && S.page == page("P2"));
     // pads in PLAY
     CHECK(has(S.pad(36, true, 0, st), "nav step 1"));
     CHECK(has(S.pad(47, true, 0, st), "cycle patch -1"));

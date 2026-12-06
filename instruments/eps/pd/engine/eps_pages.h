@@ -10,10 +10,11 @@ namespace eps {
 struct PageCell { const char *shortName, *longName; char kind; const char *target; };
 struct Page { const char *id, *title; int area; PageCell cell[8]; };
 static const Page kPages[] = {
+    {"T1", "TRACK", -1, {{"VOL", "VOLUME", 't', "vol"}, {"PAN", "PAN", 't', "pan"}, {"FX1", "FX1 SEND", 't', "send1"}, {"FX2", "FX2 SEND", 't', "send2"}, {"CHIN", "MIDI IN", 't', "ch"}, {"CHOU", "MIDI OUT", 't', "mout"}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"P1", "PERFORM", -1, {{"CUT", "CUTOFF", 'c', "cut"}, {"CUT2", "CUTOFF 2", 'c', "cut2"}, {"FATT", "F ATTACK", 'c', "fatt"}, {"FDEC", "F DECAY", 'c', "fdec"}, {"FREL", "F RELEASE", 'c', "frel"}, {"AATT", "A ATTACK", 'c', "att"}, {"ADEC", "A DECAY", 'c', "dec"}, {"AREL", "A RELEASE", 'c', "rel"}}},
     {"P2", "PLAY", -1, {{"VOL", "VOLUME", 'c', "volume"}, {"TRNS", "TRANSPOSE", 'c', "transpose"}, {"WAVE", "WAVE POS", 'c', "wave"}, {"FENV", "FILTER ENV", 'c', "fenv"}, {"FX", "FX MIX", 'c', "fxmix"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E1", "INST", 0, {{"TRNS", "TRANSPOSE", 'e', "i_trans"}, {"KLO", "KEY LOW", 'e', "i_keylo"}, {"KHI", "KEY HIGH", 'e', "i_keyhi"}, {"PRES", "PRESSURE", 'e', "i_press"}, {"PMOD", "PATCH MODE", 'e', "i_psel"}, {"PROG", "MIDI PROG", 'e', "i_prog"}, {"MOUT", "MIDI OUT", 'e', "i_mout"}, {"XCTL", "XCTRL CC", 'c', "xcc"}}},
-    {"E1T", "TRACK", 0, {{"TRK", "TRACK", 't', "sel"}, {"CH", "MIDI CHAN", 't', "ch"}, {"VOL", "VOLUME", 'c', "volume"}, {"PAN", "PAN", 't', "pan"}, {"OUT", "OUTPUT", 't', "out"}, {"FX", "EFFECT", 't', "fx"}, {"", "", 0, ""}, {"", "", 0, ""}}},
+    {"E1T", "TRACK", 0, {{"TRK", "TRACK", 't', "sel"}, {"CH", "MIDI CHAN", 't', "ch"}, {"VOL", "VOLUME", 'c', "volume"}, {"PAN", "PAN", 't', "pan"}, {"OUT", "OUTPUT", 't', "out"}, {"FX", "EFFECT", 't', "fx"}, {"FX1", "FX1 SEND", 't', "send1"}, {"FX2", "FX2 SEND", 't', "send2"}}},
     {"E2", "LAYER", 1, {{"VLO", "VEL LOW", 'e', "l_vello"}, {"VHI", "VEL HIGH", 'e', "l_velhi"}, {"GLMD", "GLIDE MODE", 'e', "l_glmode"}, {"GLTM", "GLIDE TIME", 'e', "l_gltime"}, {"DLY", "DELAY", 'e', "l_delay"}, {"DVEL", "DELAY VEL", 'e', "l_dlyvel"}, {"RSTK", "RESTRIKE", 'e', "l_restrk"}, {"LEG", "LEGATO", 'e', "l_legato"}}},
     {"E3", "PATCHES", 1, {{"IN00", "IN 00", 'e', "l_in00"}, {"IN0*", "IN 0*", 'e', "l_in0x"}, {"IN*0", "IN *0", 'e', "l_inx0"}, {"IN**", "IN **", 'e', "l_inxx"}, {"KYUP", "KEY UP", 'e', "l_keyup"}, {"STLK", "STEREO LNK", 'e', "l_stlink"}, {"PTBL", "PITCH TBL", 'e', "l_ptable"}, {"", "", 0, ""}}},
     {"E4", "WAVE", 2, {{"STRT", "SMP START", 'e', "w_sst"}, {"STF", "START FINE", 'e', "w_sstf"}, {"END", "SMP END", 'e', "w_send"}, {"ENF", "END FINE", 'e', "w_sendf"}, {"LSTR", "LOOP START", 'e', "w_lst"}, {"LSF", "LSTRT FINE", 'e', "w_lstf"}, {"LEND", "LOOP END", 'e', "w_lend"}, {"LEF", "LEND FINE", 'e', "w_lendf"}}},
@@ -38,24 +39,24 @@ static const Page kPages[] = {
     {"E0", "HOME", 13, {{"WS", "WAVESAMPLE", 's', "ws"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E23", "PITCH TBL", 14, {{"KEY", "SOURCE KEY", 'q', "src"}, {"NOTE", "PLAYBACK", 'q', "note"}, {"FINE", "FINE CENTS", 'q', "frac"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
 };
-constexpr int kPageCount = 27;
+constexpr int kPageCount = 28;
 struct Area { const char *name; int first, count; };
 static const Area kAreas[] = {
-    {"INST", 2, 2},
-    {"LAYER", 4, 2},
-    {"WAVE", 6, 3},
-    {"PITCH", 9, 2},
-    {"FILTER", 11, 2},
-    {"AMP", 13, 2},
-    {"LFO", 15, 2},
-    {"ENV", 17, 3},
-    {"SAMPLE", 20, 1},
-    {"COMMAND", 21, 1},
-    {"EFFECT", 22, 1},
-    {"FX TYPE", 23, 1},
-    {"FX CMD", 24, 1},
-    {"HOME", 25, 1},
-    {"PTABLE", 26, 1},
+    {"INST", 3, 2},
+    {"LAYER", 5, 2},
+    {"WAVE", 7, 3},
+    {"PITCH", 10, 2},
+    {"FILTER", 12, 2},
+    {"AMP", 14, 2},
+    {"LFO", 16, 2},
+    {"ENV", 18, 3},
+    {"SAMPLE", 21, 1},
+    {"COMMAND", 22, 1},
+    {"EFFECT", 23, 1},
+    {"FX TYPE", 24, 1},
+    {"FX CMD", 25, 1},
+    {"HOME", 26, 1},
+    {"PTABLE", 27, 1},
 };
 constexpr int kAreaCount = 15;
 constexpr int kAreaSample = 8, kAreaCommand = 9, kAreaEffect = 10, kAreaFxType = 11, kAreaFxCmd = 12, kAreaHome = 13, kAreaPTable = 14;

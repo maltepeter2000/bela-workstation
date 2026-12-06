@@ -59,7 +59,7 @@ int Surface::encoder(int cc, bool &pageChanged) {
     if (!ccPage(cc, pg, enc)) return -1;
     fwPage = pg;
     if (mode == Play) {
-        if (pg > 1) return -1;                   // P1 / P2 only
+        if (pg > 2) return -1;                   // T1 TRACK, P1, P2 only
         if (page != pg) {
             page = lastPlay_ = pg;
             pageChanged = true;

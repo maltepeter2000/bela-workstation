@@ -2,8 +2,9 @@
 """The Launchkey surface of eps~: the encoder pages P1-P2 (PLAY) and E0-E22 (EDIT), the eight
 EDIT areas and the pads, in one table. pd/engine/eps_pages.h, the help and the editor read it.
 
-  PLAY  P1 PERFORM, P2 PLAY: the controls of eps_params.py (offsets over the instrument), on
-        CC page 1 and 2 of the controller layer (the same numbers for the Bela)
+  PLAY  (TRACK MODE) T1 TRACK: the mixer of the selected track (volume, pan, sends, MIDI in
+        and out) on CC page 1; P1 PERFORM, P2 PLAY: the controls of eps_params.py (offsets
+        over the instrument) on CC page 2 and 3 of the controller layer
   EDIT  E1-E20: the parameters of the loaded instrument (eps_edit_params.py), the sampler (E18)
         the wavesample commands (E19) and the effect (E20); the area pads choose the page, the encoders send
         whatever CC page the Launchkey is on: encoder n is always cell n of the page shown
@@ -29,6 +30,9 @@ import eps_edit_params as E                       # noqa: E402
 
 # id, title (<= 10), area (-1 = PLAY, else the EDIT area), cells
 PAGES = [
+    ("T1", "TRACK", -1, [("VOL", "VOLUME", "t:vol"), ("PAN", "PAN", "t:pan"),
+                         ("FX1", "FX1 SEND", "t:send1"), ("FX2", "FX2 SEND", "t:send2"),
+                         ("CHIN", "MIDI IN", "t:ch"), ("CHOU", "MIDI OUT", "t:mout"), None, None]),
     ("P1", "PERFORM", -1, [("CUT", "CUTOFF", "c:cut"), ("CUT2", "CUTOFF 2", "c:cut2"),
                            ("FATT", "F ATTACK", "c:fatt"), ("FDEC", "F DECAY", "c:fdec"),
                            ("FREL", "F RELEASE", "c:frel"), ("AATT", "A ATTACK", "c:att"),
@@ -42,7 +46,8 @@ PAGES = [
                        ("MOUT", "MIDI OUT", "e:i_mout"), ("XCTL", "XCTRL CC", "c:xcc")]),
     ("E1T", "TRACK", 0, [("TRK", "TRACK", "t:sel"), ("CH", "MIDI CHAN", "t:ch"),
                          ("VOL", "VOLUME", "c:volume"), ("PAN", "PAN", "t:pan"),
-                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"), None, None]),
+                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"),
+                         ("FX1", "FX1 SEND", "t:send1"), ("FX2", "FX2 SEND", "t:send2")]),
     ("E2", "LAYER", 1, [("VLO", "VEL LOW", "e:l_vello"), ("VHI", "VEL HIGH", "e:l_velhi"),
                         ("GLMD", "GLIDE MODE", "e:l_glmode"), ("GLTM", "GLIDE TIME", "e:l_gltime"),
                         ("DLY", "DELAY", "e:l_delay"), ("DVEL", "DELAY VEL", "e:l_dlyvel"),
@@ -155,7 +160,7 @@ for pid, title, area, cells in PAGES:
         assert tg == "-" or (k == "c" and n in T.CONTROLS) or (k == "e" and n in E.P) or \
             (k == "r" and n in REC) or (k == "x" and n in CMD) or (k in "ka" and n) or \
             (k == "f" and n.isdigit()) or (k == "y" and n in ("sel", "file", "cmd")) or \
-            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd")) or \
+            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "send1", "send2", "mout")) or \
             (k == "q" and n in ("src", "note", "frac")), c
 for a in range(len(AREAS)):
     assert any(p[2] == a for p in PAGES), AREAS[a]

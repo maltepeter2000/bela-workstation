@@ -282,6 +282,10 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
             if (n == "pan") return std::clamp(P.pan + 64, 0, 127);
             if (n == "out") return lk_n127(P.out, trk_out_count());
             if (n == "fx") return P.fx ? 127 : 0;
+            if (n == "vol") return P.vol;
+            if (n == "send1") return P.send1;
+            if (n == "send2") return P.send2;
+            if (n == "mout") return lk_n127(P.mout, 17);
             return lk_n127(x->lk->trkCmd, eps::Surface::kTrkCmds);
         }
         case 's': {
@@ -313,9 +317,11 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == 't') {
         const Part& P = x->parts[x->sel];
         const std::string n = c.target;
-        names = n != "pan";
+        names = n != "pan" && n != "vol" && n != "send1" && n != "send2";
         if (n == "sel") return std::to_string(x->sel + 1) + " " + part_name(x, x->sel);
         if (n == "ch") return P.channel ? std::to_string(P.channel) : "KEYS ONLY";
+        if (n == "vol" || n == "send1" || n == "send2") return std::to_string(n == "vol" ? P.vol : n == "send1" ? P.send1 : P.send2);
+        if (n == "mout") return P.mout ? "CH " + std::to_string(P.mout) : "OFF";
         if (n == "pan") return trk_pan_name(P.pan);
         if (n == "out") return trk_out_name(P.out);
         if (n == "fx") return P.fx ? "ON" : "OFF";
@@ -479,7 +485,10 @@ std::string lk_context(t_eps* x) {
     char b[64];
     if (S.mode == eps::Surface::Play) {
         static const char* const kPat[4] = {"00", "0*", "*0", "**"};
-        std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
+        if (!std::strcmp(p.id, "T1"))                // TRACK MODE: the track and what it holds
+            std::snprintf(b, sizeof b, "TRK %d %s", x->sel + 1, lk_up(part_name(x, x->sel), 12).c_str());
+        else
+            std::snprintf(b, sizeof b, "%s %s %s", p.id, p.title, kPat[x->value[kC_patch] & 3]);
     } else if (x->sampler) {
         const int pos = x->editor->wsPosition(x->sampler->instrument());
         if (p.area == eps::kAreaCommand && x->lk->cmdArea <= 7)
@@ -1047,6 +1056,10 @@ bool lk_encoder(t_eps* x, int cc, int v) {
             lk_send(x, "trk out " + std::to_string(lk_k127(v, trk_out_count())));
         } else if (n == "fx") {
             lk_send(x, std::string("trk fx ") + (v >= 64 ? "1" : "0"));
+        } else if (n == "vol" || n == "send1" || n == "send2") {
+            lk_send(x, "trk " + n + " " + std::to_string(v));
+        } else if (n == "mout") {
+            lk_send(x, "trk mout " + std::to_string(lk_k127(v, 17)));
         } else {
             x->lk->trkCmd = lk_k127(v, eps::Surface::kTrkCmds);
         }

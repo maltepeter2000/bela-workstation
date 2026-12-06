@@ -3,13 +3,14 @@
 // encoders into messages for eps~ (the same ones the editor sends) and says which page the
 // encoders act on; eps~ reads and writes the values and draws the display.
 //
-//   PLAY  pads: 36 > 37 TRK> 38 INIT (twice) 39 PAT> 41 SMPL 42 OPEN
+//   PLAY (TRACK MODE)  pads: 36 > 37 TRK> 38 INIT (twice) 39 PAT> 41 SMPL 42 OPEN
 //               44 < 45 <TRK 46 SAVE (twice) 47 PAT< 48 SEL 50 EXIT 51 MODE
-//         TRK> <TRK: the track (instrument location 1-8) that loads, plays and is edited.
+//         TRK> <TRK: the track (1-16) that loads, plays and is edited.
 //         > <: through the folder shown (nothing loads), OPEN: a folder: into it, a patch:
 //         load it; EXIT: one level up (the top: the library, images as folders). The display
 //         shows where it is after each step. Cyan > <, green OPEN, yellow EXIT, red SMPL.
-//         encoders: CC page 1 = P1 PERFORM, CC page 2 = P2 PLAY (the controller layer's numbers)
+//         encoders: CC page 1 = T1 TRACK (volume, pan, FX1, FX2, MIDI in, MIDI out of the
+//         track), CC page 2 = P1 PERFORM, CC page 3 = P2 PLAY
 //   EDIT  INST: E1, then E1T TRACK (track, MIDI channel, volume, pan, output, effect on),
 //         then HOME. CMD: the commands of the area pad pressed last (INST LAYER WAVE AMP LFO
 //         ENV1-3, after FX / FX EDIT the effect's: FX CMD); that pad flashes; encoder 1 the

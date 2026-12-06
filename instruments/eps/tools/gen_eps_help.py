@@ -69,7 +69,8 @@ EDITOR = [
     "- + (what the EPS lets you type), underscore for a space. See Library and saving.",
     "MIDI in: the receive channel, 0 = all. out: the channel of the controller feedback. "
     "thru: see Messages, thru. size: files in the folder, library size: instruments in all.",
-    "instrument: the locations 1-8, as the INSTRUMENT buttons of the EPS. Each holds an "
+    "instrument: the tracks 1-16 (1-8 the INSTRUMENT locations of the EPS and its bank, "
+    "9-16 more of them, kept with the performance, not in the bank). Each holds an "
     "instrument and plays on its own MIDI channel (its MIDI ch, location k on channel k at "
     "the start, 0 = only when selected), the selected one also plays on MIDI in (the keys). "
     "Loading, editing, sampling, saving and the controls act on the selected one. All share "
@@ -350,7 +351,7 @@ MESSAGES = [
     "pedal f, xctrl f: the sources PEDAL and XCTRL, 0 to 1.",
     "sustain 0/1: hold pedal.",
     "channel n: MIDI receive channel, 0 is all.",
-    "inst k: select location k (1-8), inst: all (outlet inst k",
+    "inst k: select track k (1-16), inst: all (outlet inst k",
     "  name channel, instsel k, instcur name channel). inststep",
     "  1 / -1. instch k ch: the channel of location k (0: only",
     "  selected), instch ch: of the selected. instdelete [k]:",
@@ -358,6 +359,10 @@ MESSAGES = [
     "trk pan -64..63, trk out n, trk fx 0/1 [k]: the TRACK of",
     "  the selected location (or k). out 0 WS BUS, 1-4 FX1 FX2",
     "  DRY AUX, 5.. DAC 3-4 5-6 ... (outlet trk k what value).",
+    "trk vol 0-127 (127 = as the instrument plays), trk send1 /",
+    "  send2 0-127: the track (after pan and volume) also into",
+    "  FX1 / FX2 of the effect, trk mout 0-16: what the track",
+    "  receives also out on that channel (outlet 3, 0 off) [k].",
     "banksave [name]: SAVE BANK into the folder shown, of an",
     "  image or of the library (an EFE bank, its instruments",
     "  EFE files in that folder): the locations (a copy",
@@ -561,15 +566,18 @@ LAUNCHKEY = [
     "46 SAVE (SAVE TO?: go to the folder with > < OPEN EXIT, SAVE again: a copy with a free "
     "name there, another pad: no), 48 SEL (held + OPEN: DELETE? the entry shown, SEL: yes, "
     "another pad: no, a folder only when empty), 51 MODE. 37 TRK> and 45 <TRK (orange): "
-    "the track (instrument location 1-8) that loads, plays on the keys and is edited. SEL + SAVE: SAVE BANK TO? (the same, then the "
+    "the track (1-16) that loads, plays on the keys and is edited. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
-    "Launchkey is P1 PERFORM, page 2 is P2 PLAY (the same CC numbers as the controller layer "
-    "of the Bela).",
+    "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 3 FX1 send, 4 FX2 send, 5 MIDI in, "
+    "6 MIDI out of the selected track, the display shows TRK n and its instrument), page 2 is "
+    "P1 PERFORM, page 3 is P2 PLAY.",
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "
     "DRY AUX: all onto that bus, DAC 3-4 ...: past the effect onto Pd's DACs, as many pairs "
-    "as Pd has), 6 effect on or off (off: dry). Pan and output stay with the track, pan is "
-    "saved in the bank.",
+    "as Pd has), 6 effect on or off (off: dry), 7 FX1 send, 8 FX2 send (the whole track into "
+    "that bus of the effect, in addition to its output: e.g. output DRY and the sends up). Pan "
+    "and output stay with the track, pan is saved in the bank, volume, sends and MIDI out "
+    "with the performance (later).",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
     "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
@@ -620,8 +628,8 @@ LAUNCHKEY = [
 CONTROLS_INTRO = [
     "In the order of the editor: one heading per row, the same title as the row there, page k "
     "on the controller is row k. Each line: name (the label in the editor), range, CC number "
-    "and what it does. Page 1 is P1 PERFORM of the Launchkey: the two filters, the filter "
-    "envelope and the amp envelope. Page 2 is P2 PLAY: volume, transpose, wave position, "
+    "and what it does. Page 2 is P1 PERFORM of the Launchkey: the two filters, the filter "
+    "envelope and the amp envelope. Page 3 is P2 PLAY: volume, transpose, wave position, "
     "filter envelope. The row MORE has no CC: the editor and the pads (patch select).",
 ]
 

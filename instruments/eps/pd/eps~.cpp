@@ -700,10 +700,12 @@ struct LkScreen {
     float db = -100.f;                   // the level on the SAMPLE page
 };
 
-// The instrument locations 1-8, as the INSTRUMENT buttons of the EPS: one sampler each, one
-// effect, one loader, one surface for all. The selected one lives in t_eps (sampler, entry,
-// value ...); the others here.
-constexpr int kParts = 8;
+// The tracks 1-16 (epsp): 1-8 the instrument locations of the EPS (the bank), 9-16 more of
+// them (saved with the performance, not in the bank). One sampler each, one effect, one
+// loader, one surface for all. The selected one lives in t_eps (sampler, entry, value ...);
+// the others here.
+constexpr int kParts = 16;
+constexpr int kBankTracks = 8;           // the EPS bank holds tracks 1-8
 // The pitch table commands: their settings and the tables before the last change (RESTORE).
 struct PTab {
     int src = 60;                        // EDIT PITCH TABLE: the source key
@@ -740,7 +742,13 @@ struct Part {
     int out = 0;                         // 0 the wavesamples' buses, 1-4 FX1 FX2 DRY AUX, 5+j DAC pair j
     int pan = 0;                         // -64 (left) .. 63 (right)
     bool fx = true;                      // off: dry (AUX), past the effect
+    // TRACK MODE (epsp): the mixer of the track, after the bus routing above
+    int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
+    int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
+    int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
 };
+// track volume 0..127 as gain: 127 = 1, -6 dB at 90, silent at 0 (squared)
+inline float trk_gain(int v) { const float g = std::clamp(v, 0, 127) / 127.f; return g * g; }
 constexpr int kAuxPairs = 4;             // outlets 4-11: DAC 3-4 .. 9-10 (in Pd's numbering)
 const char* const kOutNames[5] = {"WS BUS", "FX1", "FX2", "DRY", "AUX"};
 // TRACK OUT: the buses, then the AUX pairs Pd has (its DAC numbering: 3-4, 5-6 ...)
@@ -1920,7 +1928,7 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
     if (!(lf && lf->image)) {
         const std::vector<int> inst = efe_folder_instruments(rel_dir(it.file));
         std::vector<int> idx;
-        for (int t = 0; t < kParts; ++t) {
+        for (int t = 0; t < kBankTracks; ++t) {
             const eps::BankTrack& k = b.track[t];
             if (k.valid && !k.copy && !k.path.empty() && k.path[0] != 0xFF) idx.push_back(k.path[0]);
         }
@@ -1934,18 +1942,18 @@ bool load_bank(t_eps* x, const BItem& it, std::string& err) {
             byOrder = true;
         }
     }
-    for (int k = 0; k < kParts; ++k) delete_part(x, k, true);
+    for (int k = 0; k < kBankTracks; ++k) delete_part(x, k, true);
     x->bankq->clear();
     x->bankFirst = -1;
     std::string missing;
-    for (int t = 0; t < kParts; ++t) {
+    for (int t = 0; t < kBankTracks; ++t) {
         x->parts[t].bank = b.track[t];
         x->parts[t].pan = std::clamp((b.track[t].pan - 0x80) / 2, -64, 63);
         x->parts[t].out = 0;
         x->parts[t].fx = true;
         if (!b.track[t].valid) continue;
         int src = t;
-        if (b.track[t].copy && b.track[t].copyOf >= 0 && b.track[t].copyOf < kParts) src = b.track[t].copyOf;
+        if (b.track[t].copy && b.track[t].copyOf >= 0 && b.track[t].copyOf < kBankTracks) src = b.track[t].copyOf;
         const eps::DirEntry* de = lf && lf->image ? bank_file(*lf, b.track[src]) : nullptr;
         int li = de ? lib_index(it.file, de->path, 0) : -1;
         if (byOrder && !b.track[src].path.empty()) li = byIndex[size_t(b.track[src].path[0] & 0xFF)];
@@ -2016,14 +2024,14 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
     eps::Bank b = *x->bank;
     b.name = eps::ensoniqName(name.empty() ? (b.name.empty() ? std::string("BANK") : b.name) : name);
     int device = x->bankDevice;
-    for (int t = 0; t < kParts && device < 0; ++t)
+    for (int t = 0; t < kBankTracks && device < 0; ++t)
         if (b.track[t].valid && !b.track[t].copy) device = b.track[t].device;
     if (device < 0) {                                       // a floppy image, else SCSI 0
         struct stat st;
         device = stat(join(g_lib_dir, *x->bfile).c_str(), &st) == 0 && st.st_size <= 2 * 1024 * 1024 ? 0 : 1;
     }
     std::string missing;
-    for (int t = 0; t < kParts; ++t) {
+    for (int t = 0; t < kBankTracks; ++t) {
         eps::BankTrack k = x->parts[t].bank;
         const LibEntry& e = t == x->sel ? *x->entry : x->parts[t].entry;
         const int* v = t == x->sel ? x->value : x->parts[t].value;
@@ -3225,7 +3233,19 @@ void delete_part(t_eps* x, int k, bool quiet) {
 }
 
 // A MIDI message for a location that is not selected (on its channel).
+// MIDI OUT of track k: what it receives (notes, controllers, bend, pressure) also out on its
+// channel (outlet 3 as bytes, as the thru), e.g. to a real instrument. 0: off.
+void trk_mout(t_eps* x, int k, int status, int d1, int d2) {
+    const int ch = x->parts[k].mout;
+    const int t = status & 0xF0;
+    if (!ch || t < 0x80 || t > 0xE0) return;
+    outlet_float(x->info, t | ((ch - 1) & 0x0F));
+    outlet_float(x->info, d1 & 0x7F);
+    if (t != 0xC0 && t != 0xD0) outlet_float(x->info, d2 & 0x7F);
+}
+
 void part_midi(t_eps* x, int k, int status, int d1, int d2) {
+    trk_mout(x, k, status, d1, d2);
     Part& p = x->parts[k];
     eps::Sampler* s = p.sampler;
     switch (status & 0xF0) {
@@ -3788,9 +3808,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_part(x, x->sel);
         }
     } else if (is("trk")) {
-        // trk pan -64..63 | out 0..n | fx 0/1: the TRACK of the selected location (or trk <what>
-        // <v> <k>: of location k). out: 0 WS BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...
-        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx <value> [location]"); return; }
+        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send1 / send2 0..127 | mout 0..16:
+        // the TRACK of the selected location (or trk <what> <v> <k>: of track k). out: 0 WS
+        // BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...; send1 / send2: the track (after pan
+        // and volume) also into FX1 / FX2; mout: the notes it plays also out on that channel
+        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|mout <value> [track]"); return; }
         const std::string w = atom_getsymbol(argv)->s_name;
         const int v = static_cast<int>(atom_getfloat(argv + 1));
         const int k = argc >= 3 ? std::clamp(static_cast<int>(atom_getfloat(argv + 2)) - 1, 0, kParts - 1) : x->sel;
@@ -3798,11 +3820,16 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         if (w == "pan") P.pan = std::clamp(v, -64, 63);
         else if (w == "out") P.out = std::clamp(v, 0, trk_out_count() - 1);
         else if (w == "fx") P.fx = v != 0;
-        else { pd_error(x, "eps~: trk pan|out|fx"); return; }
+        else if (w == "vol") P.vol = std::clamp(v, 0, 127);
+        else if (w == "send1") P.send1 = std::clamp(v, 0, 127);
+        else if (w == "send2") P.send2 = std::clamp(v, 0, 127);
+        else if (w == "mout") P.mout = std::clamp(v, 0, 16);
+        else { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|mout"); return; }
         t_atom a[3];
         SETFLOAT(&a[0], k + 1);
         SETSYMBOL(&a[1], gensym(w.c_str()));
-        SETFLOAT(&a[2], w == "pan" ? P.pan : (w == "out" ? P.out : P.fx));
+        SETFLOAT(&a[2], w == "pan" ? P.pan : w == "out" ? P.out : w == "fx" ? P.fx : w == "vol" ? P.vol :
+                        w == "send1" ? P.send1 : w == "send2" ? P.send2 : P.mout);
         outlet_anything(x->info, gensym("trk"), 3, a);
         return;
     } else if (is("instdelete")) {   // instdelete [k]: DELETE INSTRUMENT (default the selected)
@@ -4086,6 +4113,7 @@ void eps_note(t_eps* x, t_float note, t_float velocity) {
         outlet_float(x->info, v);
     }
     if (velocity > 0 && rec_key(x, n)) return;
+    trk_mout(x, x->sel, 0x90, n, std::clamp(static_cast<int>(velocity), 0, 127));
     if (!x->sampler) return;
     if (velocity > 0 && x->lkOn && (x->lk->area() == eps::kAreaPTable || !std::strcmp(x->lk->current().id, "E8"))) {   // the source key
         x->ptab->src = std::clamp(x->sampler->keyOf(n), 21, 108);
@@ -4160,6 +4188,7 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
 // The selected location: the base channel (the keys), or its own channel.
 void midi_selected(t_eps* x, int status, int d1, int d2) {
     eps::Sampler* s = x->sampler;
+    trk_mout(x, x->sel, status, d1, d2);
     switch (status & 0xF0) {
         case 0x90:
             if (d2 > 0 && rec_key(x, d1)) return;
@@ -4317,7 +4346,8 @@ t_int* eps_perform(t_int* w) {
         for (int c = 0; c < 8; ++c) tc[c] = T[c].data();
         s->processChannels(tc, n);
         any = true;
-        const float gl = P.pan > 0 ? 1.f - P.pan / 64.f : 1.f, gr = P.pan < 0 ? 1.f + P.pan / 64.f : 1.f;
+        const float gv = trk_gain(P.vol);
+        const float gl = (P.pan > 0 ? 1.f - P.pan / 64.f : 1.f) * gv, gr = (P.pan < 0 ? 1.f + P.pan / 64.f : 1.f) * gv;
         if (P.out >= 5) {
             const int j = P.out - 5;
             t_sample* al = x->aux[2 * j];
@@ -4331,6 +4361,15 @@ t_int* eps_perform(t_int* w) {
             for (int c = 0; c < 8; ++c) {
                 const float g = c & 1 ? gr : gl;
                 for (int i = 0; i < n; ++i) ch[c][i] += tc[c][i] * g;
+            }
+        }
+        if ((P.send1 || P.send2) && F.on && F.m.loaded()) {   // the sends: the whole track into FX1 / FX2
+            const float s1 = P.send1 / 127.f, s2 = P.send2 / 127.f;
+            for (int i = 0; i < n; ++i) {
+                const float tl = (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl;
+                const float tr = (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr;
+                ch[0][i] += tl * s1; ch[1][i] += tr * s1;
+                ch[4][i] += tl * s2; ch[5][i] += tr * s2;
             }
         }
     }
