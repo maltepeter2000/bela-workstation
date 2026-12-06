@@ -224,6 +224,56 @@ Ein neues Wavesample bekommt wie am EPS die Tasten A0 bis C8. REPLACE WS behält
 
 Ein gedrehter Wert bleibt bis zum nächsten SMPL im Display stehen. Der Speicher fasst wie am EPS 1024K Wörter samt Instrument.
 
+### epsp: die Performance-Version
+
+**epsp.i\~** ist eps.i\~ mit 16 Tracks und Plugins: `[epsp.i~ <Kanal> <Pad-Kanal> <Library>]`. Tracks 1–8 sind die EPS-Bank, Tracks 9–16 halten EPS-Instrumente oder Plugins (juno, tx81z, pdoly8). Ein Plugin wird erst erzeugt, wenn es geladen wird; nur was spielt, kostet CPU.
+
+**TRACK MODE** ist die PLAY-Ebene von epsp. TRK> und \<TRK (Pad 2 / Pad 10) wählen den Track 1–16, der lädt, auf den Tasten spielt und bearbeitet wird; die Tasten Track < / Track > des Launchkey tun dasselbe (CC 103 / 102 auf Kanal 16, am Mini Shift + Up / Down, noch nicht an der Hardware geprüft). Das Display zeigt TRK n und das Instrument.
+
+| CC-Seite | Encoder 1–8 |
+| --- | --- |
+| 1: T1 TRACK | VOLUME, PAN, FX1 SEND, FX2 SEND, MIDI IN, MIDI OUT, –, OUTPUT |
+| 2: P1 PERFORM | wie bei eps\~ |
+| 3: P2 PLAY | wie bei eps\~ |
+
+- **FX1 / FX2 SEND:** schickt den ganzen Track zusätzlich zu seinem Ausgang in Bus 1 bzw. 2 des Effekts, z. B. Ausgang DRY und die Sends auf.
+- **MIDI OUT:** der Kanal, auf dem der Track weitergibt, was er empfängt (Noten, Controller), z. B. an ein echtes Gerät.
+- **OUTPUT:** WS BUS, FX1, FX2, DRY, AUX oder ein DAC-Paar wie auf der Seite E1T.
+- **Gespeichert:** Pan und Ausgang mit der Bank (Ausgang als BUS1–3 bzw. AUX wie am EPS; ein Track mit Sends bekommt den Bus des größeren Sends), Volume, Sends und MIDI OUT mit der Performance.
+
+### Plugins
+
+Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein Ordner auf der Platte): JUNO, TX81Z, PDOLY8. OPEN auf einem Plugin setzt es auf den gewählten Track (nur 9–16) und zeigt seine Presets; > < spielen ein Preset sofort, EXIT geht zurück. Ein EPS-Instrument, das auf denselben Track geladen wird, ersetzt das Plugin.
+
+| Plugin | Presets | User-Plätze | User-Bank |
+| --- | --- | --- | --- |
+| juno | Werkspresets mit Namen | USER 11–78 | junouser-bank.syx |
+| tx81z | A01–D32 (ROM), I01–I32 (Battery-RAM) | USER 01–64 | txuser-bank.syx |
+| pdoly8 | Programme 11–88 | USER 01–64 | p8user-bank.txt (neben epsp-slot) |
+
+Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat Volume, Pan, die Sends und den ESP-Effekt wie jeder Track; WS BUS und DRY legen das Plugin auf DRY, FX1, FX2 und AUX auf diesen Bus, Effekt aus auf AUX.
+
+**EDIT auf einem Plugin-Track** (MODE): Die Pads 1–n wählen die Reihen des Plugins, wie in seinem Editor; die Encoder 1–8 stellen deren Parameter, das Display zeigt den Wert so, wie das Plugin ihn meldet. Pad 15 CMD: INIT (zweimal drücken; juno, tx81z). Pad 16 MODE: zurück in den TRACK MODE.
+
+| Plugin | Reihen (Pad 1 …) |
+| --- | --- |
+| juno | PERFORM, DCO, ENV / LFO / VCF / VCA, VCA, SETUP, VOICES |
+| tx81z | PERFORM (Makros, mod A = Obertongehalt), LEVEL / WAVE, COARSE / FINE, LFO / ATTACK, DECAY 1 / D1 LEVEL, VOICE / VELOCITY, DECAY 2 / RELEASE, LFO+ / RATE SCALE, FIXED / LEVEL SCALE, DETUNE / AM, EG SHIFT / BIAS, MOD / WHEEL |
+| pdoly8 | PLAY, FILTER, OSC, WALSH-RING, SYNC-XMOD, MG, DELAY-EQ, PLAY MODE, MORE |
+
+Beim tx81z folgen die Pads 2–7 den drei Farbebenen des Stereoping Synth Controller 81Z und leuchten rot, rot, grün, grün, blau, blau.
+
+**SAVE auf einem Plugin-Track** (zweimal): speichert den Klang in die User-Bank des Plugins, auf den gewählten oder zuletzt gespeicherten Platz. Die User-Plätze stehen im Ordner PLUGINS nach den Presets.
+
+### Performances
+
+Eine Performance hält den ganzen Aufbau von epsp fest. Sie liegt im Browser im Ordner **PERFS** ganz oben, auf der Platte als Textdatei `PERFS/<NAME>.PRF` im Library-Ordner.
+
+- **Inhalt:** die zuletzt geladene Bank (Tracks 1–8 und ihr Effekt), die Instrumente der übrigen Tracks, die Plugins mit ihren Presets, je Track Volume, Pan, Sends, MIDI IN und OUT, Ausgang und Effekt an/aus, und der gewählte Track.
+- **Speichern:** SAVE, bei SAVE TO? den Ordner PERFS wählen, SAVE: eine neue Performance (PERF01, PERF02 …).
+- **Laden:** OPEN auf einer Performance in PERFS.
+- **Ohne Launchkey:** `perfsave [Name]`, `perfload <Name>`.
+
 ### Plugins und externe Instrumente sampeln (epsp)
 
 In epsp lassen sich die Plugins der Tracks 9–16 und externe Instrumente sampeln: von Hand über SAMPLE oder selbständig mit AUTO SAMPLE. Ziel ist immer der gewählte EPS-Track (ein Track ohne Plugin).
