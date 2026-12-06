@@ -311,6 +311,8 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     }
 }
 
+void lk_smpl_show(t_eps* x);
+
 void lk_send(t_eps* x, const std::string& msg) {
     t_binbuf* b = binbuf_new();
     binbuf_text(b, msg.c_str(), msg.size());
@@ -668,6 +670,37 @@ void lk_do(t_eps* x, const eps::Surface::Actions& acts) {
             else lk_screen(x, 10, "DELETE?  SEL: YES", a1, b1);
         } else if (a == "@fxcmd") {
             lk_show_page(x);
+        } else if (a == "@smplask") {                 // SMPL: the next question
+            eps::Surface& S = *x->lk;
+            if (!x->sampler || x->sampler->instrument().layers.empty()) {   // nothing loaded: a new instrument
+                S.smplAsk = 0;
+                lk_send(x, "rec dest 3");
+                lk_send(x, "rec start");
+            } else if (S.smplAsk == 1) {
+                S.smplLayer = x->editor->layer;
+                S.smplNewLayer = false;
+                S.smplWs = 0;
+                lk_smpl_show(x);
+            } else {
+                lk_send(x, "sel layer " + std::to_string(S.smplLayer + 1));   // the wavesamples of that layer
+                S.smplWs = 0;
+                lk_smpl_show(x);
+            }
+        } else if (a == "@smplgo") {                  // the answers: record
+            eps::Surface& S = *x->lk;
+            if (S.smplNewLayer) lk_send(x, "rec dest 2");
+            else {
+                lk_send(x, "sel layer " + std::to_string(S.smplLayer + 1));
+                if (S.smplWs > 0) {
+                    lk_send(x, "sel ws " + std::to_string(S.smplWs));
+                    lk_send(x, "rec dest 1");
+                } else {
+                    lk_send(x, "rec dest 0");
+                }
+            }
+            lk_send(x, "rec start");
+        } else if (a == "@smplcancel") {
+            if (!lk_text(x, "SAMPLE", "CANCELLED")) out_display_text(x, "Sample", "cancelled");
         } else if (a == "@trkask") {
             const char* q = kTrkCmdNames[std::clamp(x->lk->trkCmd, 0, eps::Surface::kTrkCmds - 1)];
             const std::string t = q + std::string(" ") + std::to_string(x->sel + 1);
@@ -718,7 +751,50 @@ void eps_lk_tick(t_eps* x) {
 }
 
 // An encoder of the Launchkey: true if the surface took it.
+// SMPL's questions before recording: INTO LAYER? (the layers, NEW LAYER), NEW SAMPLE? (NEW
+// SAMPLE, REPLACE WS k of that layer)
+void lk_smpl_show(t_eps* x) {
+    eps::Surface& S = *x->lk;
+    const eps::Instrument& in = x->sampler->instrument();
+    const int layers = int(in.layers.size());
+    std::string q, a;
+    if (S.smplAsk == 1) {
+        q = "INTO LAYER?";
+        a = S.smplNewLayer ? "NEW LAYER" : "LAYER " + std::to_string(S.smplLayer + 1);
+        if (!S.smplNewLayer && S.smplLayer < layers) {
+            std::string nm = in.layers[size_t(S.smplLayer)].name;
+            while (!nm.empty() && nm.back() == ' ') nm.pop_back();
+            a = "L" + std::to_string(S.smplLayer + 1) + " " + nm;
+        }
+    } else {
+        q = "NEW SAMPLE?";
+        a = S.smplWs == 0 ? "NEW SAMPLE" : "REPLACE WS" + std::to_string(S.smplWs);
+    }
+    if (!lk_drawing(x)) { out_display_text(x, q, a); return; }
+    std::string a1, b1;
+    lk_split(a, a1, b1);
+    lk_screen(x, 10, q + " SMPL: NEXT", a1, b1);
+}
+
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (x->lk->smplAsk && x->sampler) {             // SMPL's questions: encoder 1 chooses
+        int pg = 0, enc = 0;
+        if (eps::Surface::ccPage(cc, pg, enc) && enc == 0) {
+            eps::Surface& S = *x->lk;
+            const eps::Instrument& in = x->sampler->instrument();
+            const int layers = int(in.layers.size());
+            if (S.smplAsk == 1) {
+                const int k = lk_k127(v, layers + (layers < 8 ? 1 : 0));
+                S.smplNewLayer = k >= layers;
+                S.smplLayer = std::min(k, layers - 1);
+            } else {
+                const int n = S.smplLayer < layers ? int(x->editor->layerWaveSamples(in).size()) : 0;
+                S.smplWs = lk_k127(v, n + 1);
+            }
+            lk_smpl_show(x);
+        }
+        return true;
+    }
     if (x->wave->other) {                           // a result to keep: encoder 1 OLD / NEW
         int pg = 0, enc = 0;
         if (eps::Surface::ccPage(cc, pg, enc) && enc == 0 && x->lk->mode == eps::Surface::Edit) {

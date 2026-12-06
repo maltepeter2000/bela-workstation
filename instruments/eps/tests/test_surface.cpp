@@ -120,10 +120,21 @@ int main() {
     CHECK(S.pad(44, true, 12500, st).size() && !S.selHeld);                // ENV2, not SEL
     // SMPL: the page and the level display, then record, then stop
     CHECK(has(S.pad(50, true, 13000, st), "rec level 1") && S.page == page("E18"));
-    st.rec = 1;
-    CHECK(has(S.pad(50, true, 13100, st), "rec start"));
+    st.rec = 1;                            // INTO LAYER?, NEW SAMPLE?, then record
+    CHECK(has(S.pad(50, true, 13100, st), "@smplask") && S.smplAsk == 1);
+    CHECK(has(S.pad(50, true, 13110, st), "@smplask") && S.smplAsk == 2);
+    CHECK(has(S.pad(50, true, 13120, st), "@smplgo") && S.smplAsk == 0);
+    S.pad(50, true, 13130, st);
+    S.smplNewLayer = true;                 // NEW LAYER: no NEW SAMPLE? question
+    CHECK(has(S.pad(50, true, 13140, st), "@smplgo"));
+    S.smplNewLayer = false;
+    S.pad(50, true, 13150, st);
+    CHECK(has(S.pad(40, true, 13160, st), "@smplcancel") && S.smplAsk == 0 && S.page == page("E18"));   // another pad
     st.rec = 3;
     CHECK(has(S.pad(50, true, 13200, st), "rec stop"));
+    CHECK(has(S.pad(40, true, 13210, st), "rec cancel"));
+    st.rec = 4;                            // ROOT KEY?: SMPL is C3
+    CHECK(has(S.pad(50, true, 13220, st), "rec root 60"));
     st.rec = 1;
     CHECK(has(S.pad(36, true, 13300, st), "rec level 0") && S.page == page("E1"));   // leaving SAMPLE
     st.rec = 0;

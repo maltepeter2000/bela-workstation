@@ -165,7 +165,7 @@ int placeRecording(Instrument &in, RecordDest dest, int layer, int ws, const std
     w.rootNote = root;
     setPoints(w, n, false);
     in.waveSamples[idx] = std::move(w);
-    splitAtRoot(in, layer, idx);
+    setKeyRange(in, layer, idx, 21, 108);      // A0 to C8, as the EPS does
     return idx;
 }
 

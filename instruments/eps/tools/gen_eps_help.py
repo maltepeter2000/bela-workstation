@@ -367,15 +367,13 @@ SAMPLING = [
     "level shows the input as bars, the star is the threshold. threshold 0 records at once "
     "on rec, 1 to 19 (-54 to 0 dB in steps of 3) waits until the input crosses it, pre ms "
     "keeps that much from before (10 to 20 ms are usually right). stop ends the recording "
-    "(full memory too), then the editor says PLAY ROOT KEY: the next key you play is the "
-    "key at which the recording plays back as recorded, it does not sound. Then PLAY LOW KEY "
-    "and PLAY HIGH KEY: the next two keys set the range of the new wavesample, a Launchkey pad "
-    "(or rec learn 0) keeps the keys it got.",
-    "Key mapping as on the EPS: a new wavesample gets the keys between its root key and "
-    "the root keys of its neighbours in the layer, split at the midpoints (the whole "
-    "keyboard when it is the first). Change it with root key, low key and high key (the "
-    "next key played sets it for the selected wavesample) or the cells WS key low / high: "
-    "keys it gives up go to its neighbour.",
+    "(full memory too), then the editor says ROOT KEY?: the next key you play is the "
+    "key at which the recording plays back as recorded, it does not sound (the Launchkey's "
+    "SMPL pad: C3).",
+    "Key range as on the EPS: a new wavesample gets A0 to C8 in its layer (the keys of the "
+    "others there go to it), a replaced one keeps its keys and parameters. Change it with "
+    "root key, low key and high key (the next key played sets it for the selected "
+    "wavesample) or the cells WS key low / high: keys it gives up go to its neighbour.",
     "The recording is in the instrument that plays, not yet on disk: save it with replace, "
     "save copy or save as (a new instrument with save as or save copy). The file is the "
     "EPS's own: the original operating system loads and plays what eps~ recorded.",
@@ -541,8 +539,10 @@ LAUNCHKEY = [
     "chooses LOAD EFFECT (the file chosen on FX TYPE into the bank effect), COPY TO BANK, COPY "
     "TO INST, SAVE BANK EFFECT, DELETE INST EFFECT, CMD pressed twice runs it. The values as "
     "the EPS shows them.",
-    "SMPL: the SAMPLE page E18 and the level display, pressed again: record (from the "
-    "threshold), again: stop, then play the root key. After a wavesample command encoder 1 "
+    "SMPL: the SAMPLE page E18 and the level display. Pressed again: INTO LAYER? (encoder 1: "
+    "the layers, NEW LAYER), again: NEW SAMPLE? (NEW SAMPLE or REPLACE WS k of that layer, not "
+    "after NEW LAYER), again: record (from the threshold), again: stop, then ROOT KEY? (a key, "
+    "or SMPL: C3). Any other pad cancels. Without an instrument it samples a new one. After a wavesample command encoder 1 "
     "plays the old (left) or the new version (right), CMD (now green) keeps the one playing.",
     "The display: one small line (page, layer, wavesample), then two big lines of 10, the "
     "chosen option underlined, or a picture (envelope, filters, LFO). After a page change it "

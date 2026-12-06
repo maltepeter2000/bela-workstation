@@ -86,21 +86,20 @@ int main(int argc, char **argv) {
     CHECK(in.waveSamples[1].sampleEnd == uint32_t(29762 / 4));
     int w2 = rec(RecordDest::NewWaveSample, 0, 0, 72, 523.3);
     CHECK(w2 == 2);
-    CHECK(key(in, 0, 66) == 1 && key(in, 0, 67) == 2 && key(in, 0, 108) == 2);   // split at (60 + 72) / 2
+    CHECK(key(in, 0, 21) == 2 && key(in, 0, 108) == 2);   // A0 to C8, as the EPS
     int w3 = rec(RecordDest::NewWaveSample, 0, 0, 48, 130.8);
-    CHECK(w3 == 3 && key(in, 0, 54) == 3 && key(in, 0, 55) == 1 && key(in, 0, 21) == 3);
-    CHECK(in.waveSamples[1].keyLow == 55 && in.waveSamples[1].keyHigh == 66);
+    CHECK(w3 == 3 && key(in, 0, 21) == 3 && key(in, 0, 108) == 3);
     // replace keeps keys and parameters
     in.waveSamples[2].filterCutoff[0] = 77;
     CHECK(rec(RecordDest::Replace, 0, 2, 74, 587.3) == 2);
-    CHECK(in.waveSamples[2].filterCutoff[0] == 77 && in.waveSamples[2].rootNote == 74 && key(in, 0, 67) == 2);
+    CHECK(in.waveSamples[2].filterCutoff[0] == 77 && in.waveSamples[2].rootNote == 74 && key(in, 0, 67) == 3);
     // new layer
     CHECK(rec(RecordDest::NewLayer, 0, 0, 60, 440) == 4 && layer == 1 && in.layers.size() == 2);
     CHECK((in.patches[0] & 2) && key(in, 1, 30) == 4);
-    // key range: shrink 1 to 58..64, its other keys go to the neighbours
+    // key range: 1 gets 58..64 back, the neighbour keeps the rest
     setKeyRange(in, 0, 1, 58, 64);
-    CHECK(key(in, 0, 55) == 3 && key(in, 0, 57) == 3 && key(in, 0, 58) == 1 && key(in, 0, 64) == 1 && key(in, 0, 65) == 2);
-    CHECK(in.waveSamples[3].keyHigh == 57 && in.waveSamples[2].keyLow == 65);
+    CHECK(key(in, 0, 57) == 3 && key(in, 0, 58) == 1 && key(in, 0, 64) == 1 && key(in, 0, 65) == 3);
+    CHECK(in.waveSamples[1].keyLow == 58 && in.waveSamples[1].keyHigh == 64);
 
     // the file: read back, what plays is the same
     Instrument back;

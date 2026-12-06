@@ -100,6 +100,11 @@ public:
     // CMD: the commands of the area pressed last (as the EPS's COMMAND + page button):
     // 0 INST 1 LAYER 2 WAVE 5 AMP 6 LFO, kAreaEffect the effect's; others have none
     int cmdArea = 2;
+    // SMPL, before recording: 1 INTO LAYER?, 2 NEW SAMPLE? (encoder 1 chooses, eps~ fills these)
+    int smplAsk = 0;
+    int smplLayer = 0;       // the layer chosen (0-based)
+    bool smplNewLayer = false;
+    int smplWs = 0;          // 0 a new wavesample, k: replace wavesample k of the layer (position)
     int cmdPick = 0;         // the command chosen in that list (eps~ keeps the list)
     static bool hasCommands(int area);
     int fxCmd = 0;           // FX CMD: 0 LOAD 1 COPY TO BANK 2 COPY TO INST 3 SAVE BANK FX 4 DELETE INST FX

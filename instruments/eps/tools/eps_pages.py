@@ -102,7 +102,7 @@ PAGES = [
                         ("KBS", "KEY SCALE", "e:e_kbs"), ("VSW", "VEL SWITCH", "e:e_vsw")]),
     ("E18", "SAMPLE", 8, [("RATE", "RATE", "r:rate"), ("THRS", "THRESHOLD", "r:thresh"),
                           ("PRE", "PRE TRIG", "r:pre"), ("IN", "INPUT", "r:input"),
-                          ("DEST", "DEST", "r:dest"), ("MON", "MONITOR", "r:monitor"),
+                          None, ("MON", "MONITOR", "r:monitor"),
                           None, None]),
     ("E19", "COMMAND", 9, [("CMD", "COMMAND", "x:cmd"), ("RNG", "RANGE", "x:range"),
                            ("DPTH", "DEPTH", "x:depth"), ("ZONE", "FADE ZONE", "x:zone"),

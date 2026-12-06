@@ -1465,8 +1465,7 @@ void eps_poll(t_eps* x) {
                 SETFLOAT(&r[0], x->rec->result->ws);
                 SETFLOAT(&r[1], x->rec->result->layer + 1);
                 outlet_anything(x->info, gensym("sampled"), 2, r);
-                x->rec->learn = 2;                         // then the range: low key, high key
-                x->rec->asking = true;
+                // the range: A0 to C8 as the EPS sets it (a replaced one keeps its own)
             }
             t_atom a[3];
             SETSYMBOL(&a[0], gensym(in.modelName()));
@@ -2142,7 +2141,7 @@ void rec_stop(t_eps* x) {
         char b[48];
         std::snprintf(b, sizeof b, "%.2fs_PLAY_ROOT_KEY", R.len / R.recSr);
         out_recstate(x, b);
-        out_display(x, "PLAY ROOT KEY", "");
+        out_display(x, "ROOT KEY?", "key / SMPL: C3");
         return;
     }
     if (R.state == Recorder::RootKey) R.buf.clear();
@@ -2247,6 +2246,13 @@ void rec_command(t_eps* x, int argc, t_atom* argv) {
         return;
     } else if (w == "stop") {
         rec_stop(x);
+        return;
+    } else if (w == "cancel") {                      // armed, recording, root key: drop it
+        if (R.state == Recorder::Armed || R.state == Recorder::Recording || R.state == Recorder::RootKey) {
+            R.state = Recorder::RootKey;             // rec_stop then cancels
+            rec_stop(x);
+            rec_level_mode(x, true);
+        }
         return;
     } else if (w == "root") {
         if (R.state == Recorder::RootKey && argc > 1) rec_place(x, std::clamp(n, 0, 127));

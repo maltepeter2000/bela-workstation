@@ -94,14 +94,20 @@ Surface::Actions Surface::setPage(int p) {
 
 Surface::Actions Surface::smpl(const Status &st) {
     if (mode != Edit || kPages[page].area != kAreaSample) {
+        smplAsk = 0;
         Actions a = setPage(kAreas[kAreaSample].first);
         if (st.rec == 0) a.push_back("rec level 1");
         return a;
     }
     switch (st.rec) {
-        case 0: return {"rec level 1"};
-        case 1: return {"rec start"};
-        default: return {"rec stop"};             // armed, recording: stop; root key: cancel
+        case 0: smplAsk = 0; return {"rec level 1"};
+        case 1:                                      // INTO LAYER?, NEW SAMPLE?, then record
+            if (smplAsk == 0) { smplAsk = 1; return {"@smplask"}; }
+            if (smplAsk == 1 && !smplNewLayer) { smplAsk = 2; return {"@smplask"}; }
+            smplAsk = 0;
+            return {"@smplgo"};
+        case 4: return {"rec root 60"};              // ROOT KEY?: SMPL is C3
+        default: return {"rec stop"};             // armed: cancel, recording: stop
     }
 }
 
@@ -112,6 +118,11 @@ Surface::Actions Surface::pad(int note, bool down, double now, const Status &st)
         selHeld = false;
         selNote_ = -1;
         return {};
+    }
+    const bool smplPad = mode == Play ? i == 5 : i == 14;
+    if (down && !smplPad && (smplAsk || st.rec >= 2)) {   // another pad cancels sampling
+        if (smplAsk) { smplAsk = 0; return {"@smplcancel"}; }
+        return {"rec cancel"};
     }
     const bool sel = mode == Play && i == 12;       // SEL: PLAY only
     if (down && delAsk) {                        // DELETE?: SEL is yes, any other pad no
