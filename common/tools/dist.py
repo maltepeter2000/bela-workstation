@@ -33,7 +33,7 @@ IGNORE = """# your own files beside the externals: git pull never touches them
 *.nvram
 d50_pcm.bin
 tx81z-v1.6.bin
-eps/
+/eps/
 *.rom
 *.bin
 .DS_Store
@@ -60,9 +60,17 @@ Bela Gem (with network; else clone on the Mac and copy the folder, see `bela-syn
     git clone -b pd --single-branch https://github.com/maltepeter2000/bela-workstation.git bela-workstation
 
 and in the project's `_main.pd`: `[declare -path ../pd-externals/bela-workstation]`. Ready
-projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, and rack4: juno,
-d50, cz4 and pdoly8 at once on channels 1-4): copy one to
-`/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` in the project folder).
+projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, rack4: juno,
+d50, cz4 and pdoly8 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
+tracks and plugins of epsp, its library in `/root/eps-lib`): copy one to
+`/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` beside the externals).
+
+From the Mac (git pull there, then copy to the Bela over the network):
+
+    cd ~/Documents/Pd/externals/bela-workstation
+    git pull
+    sh bela-sync.sh                          # the externals
+    sh bela-sync.sh root@bela-multi.local eps    # the externals and the project eps
 
 ## Update
 
@@ -78,9 +86,13 @@ go into this folder too; they are not in git, so `git pull` never touches them.
 
 SYNC = r"""#!/bin/sh
 # Copies this folder from the Mac to the Bela Gem (when the Bela has no network for git pull).
-# usage: sh bela-sync.sh [host]        (default: root@bela-multi.local)
-# Your files on the Bela (user banks, ROMs, nvram) stay: rsync only adds and updates.
+# usage: sh bela-sync.sh [host] [project ...]   (default host: root@bela-multi.local)
+#   the externals into /root/Bela/projects/pd-externals/bela-workstation, and each project
+#   named (a folder of bela-projects: juno, tx81zn-pd, tx81z-pd, rack4, eps) into
+#   /root/Bela/projects/<project>
+# Your files on the Bela (user banks, ROMs, nvram, the EPS library) stay: only adds and updates.
 HOST=${1:-root@bela-multi.local}
+[ $# -gt 0 ] && shift
 DIR=/root/Bela/projects/pd-externals/bela-workstation
 cd "$(dirname "$0")" || exit 1
 ssh "$HOST" "mkdir -p $DIR" || exit 1
@@ -89,6 +101,12 @@ if ssh "$HOST" "command -v rsync" >/dev/null 2>&1; then
 else          # no rsync on the board: copy what is in git (your files there stay)
   git ls-files | grep -v '\.pd_darwin$' | tar cf - -T - | ssh "$HOST" "tar xf - -C $DIR"
 fi
+for P in "$@"; do              # the projects named: their files, nothing of yours there goes
+  [ -d "bela-projects/$P" ] || { echo "bela-sync: no project $P in bela-projects"; continue; }
+  ssh "$HOST" "mkdir -p /root/Bela/projects/$P" || exit 1
+  tar cf - -C "bela-projects/$P" . | ssh "$HOST" "tar xf - -C /root/Bela/projects/$P"
+  echo "bela-sync: project $P -> /root/Bela/projects/$P"
+done
 """
 
 
@@ -119,7 +137,7 @@ def collect():
         if n.endswith(".pd") or n == "vrs23-clap.wav":
             put(n, os.path.join(fx, n))
     for proj in ("instruments/juno/bela/juno", "instruments/tx81z/bela/tx81zn-pd",
-                 "instruments/tx81z/bela/tx81z-pd", "rack/bela/rack4"):
+                 "instruments/tx81z/bela/tx81z-pd", "rack/bela/rack4", "instruments/eps/bela/eps"):
         src = os.path.join(REPO, proj)
         files["bela-projects/" + os.path.basename(proj)] = src
     return files
