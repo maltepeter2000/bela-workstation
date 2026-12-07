@@ -57,8 +57,11 @@
 //   Pd's audio input 0 none, 1 in 1 (default), 2 in 2, 3 both; inlet 2 always; 4 RESAMPLE;
 //   5-12 the plugin of track 9-16, dry, (L+R)/2: while the level display, armed or
 //   recording, the keys play that plugin), rec status.
-// fxthread 0/1: the effect (ES5510) on a core of its own, one block late (on by default with more
-//   than one core); fxthread: reports fxthread <on> <blocks it was late> <cores>.
+// fxthread 0/1: the effect (ES5510) on a core of its own, one block late (off by default: it
+//   only pays when the effect costs less than the voices); fxthread: reports fxthread <on>
+//   <blocks it was late> <cores>. fxidle 0/1: the chip sleeps when its input has been silent
+//   longer than its delay memory holds and its output stands still or stays within -72 dB (on
+//   by default); fxidle: reports fxidle <on> <asleep> <s of silent input> <s of still output>.
 // AUTO SAMPLE (epsp): a plugin track or an external instrument sampled key by key into a new
 //   instrument on the selected EPS track. autosample src 9-16 (a plugin track) or 8 / ext (an
 //   instrument on MIDI: autosample ch 1-16 its channel, the notes go out of outlet 3 as bytes,
@@ -998,6 +1001,11 @@ struct t_eps {
         bool picking = false;            // fxsel: browsing the effect files, fxload loads
         int pick = 0;
         FxWork* work = nullptr;          // fxthread 1: the effect on its own core
+        // idle (fxidle 1, default): the chip sleeps when its input has been silent longer than
+        // its delay memory holds and its output has stood still for half a second
+        bool idleOn = true, asleep = false;
+        double quietIn = 0, quietOut = 0;    // Pd samples
+        int16_t lastL = 0, lastR = 0;        // the last ESP output
     }* fx;
     t_clock* fxclock;                    // the effect's real-time routine, 77 Hz
     Part* parts;                         // the instrument locations 1-8
@@ -1438,6 +1446,8 @@ void fx_store(t_eps* x, eps::Instrument& in) {
 }
 
 void fx_reset_audio(t_eps::Fx& F) {
+    F.quietIn = F.quietOut = 0;
+    F.asleep = false;
     F.clock = F.next = F.t0 = F.t1 = 0;
     std::fill(F.prev, F.prev + 6, 0.f);
     F.o0[0] = F.o0[1] = F.o1[0] = F.o1[1] = 0;
@@ -1446,6 +1456,19 @@ void fx_reset_audio(t_eps::Fx& F) {
 // The ESP for one block: six inputs (FX1 L R, FX2 L R, DRY L R) at Pd's rate, resampled to the
 // ESP's rate and back (its output one ESP frame late, between the last two outputs) -> el, er.
 void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, float* er) {
+    // idle: the input of this block silent (below half a 16-bit step: the ESP sees 0)?
+    constexpr float kQuiet = 1.0f / 65536.f;
+    bool silent = true;
+    for (int c = 0; c < 6 && silent; ++c)
+        for (int i = 0; i < n; ++i) if (std::fabs(in[c][i]) >= kQuiet) { silent = false; break; }
+    if (!silent || !F.idleOn) { F.quietIn = 0; F.asleep = false; }
+    else F.quietIn += n;
+    if (F.asleep) {                              // the output stays where it was (a reverb leaves a
+        std::fill(el, el + n, F.o1[0]);          // few steps of DC): no step when it sleeps or wakes
+        std::fill(er, er + n, F.o1[1]);
+        return;
+    }
+    bool outQuiet = true;
     const double step = sr / F.m.rate();         // Pd samples per ESP frame
     auto pcm = [](float v) { v *= 32768.f; return int16_t(v > 32767.f ? 32767 : (v < -32768.f ? -32768 : std::lrint(v))); };
     for (int i = 0; i < n; ++i) {
@@ -1457,6 +1480,11 @@ void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, f
             for (int k = 0; k < 6; ++k) s6[k] = pcm(F.prev[k] + (cur[k] - F.prev[k]) * f);
             int16_t ol, orr;
             F.m.frame(s6, ol, orr);
+            // still: unchanged, or within 8 steps of zero (-72 dB; a chorus keeps the last
+            // steps of a reverb moving)
+            if ((ol != F.lastL || orr != F.lastR) && (std::abs(ol) > 8 || std::abs(orr) > 8)) outQuiet = false;
+            F.lastL = ol;
+            F.lastR = orr;
             F.o0[0] = F.o1[0]; F.o0[1] = F.o1[1];
             F.o1[0] = ol / 32768.f; F.o1[1] = orr / 32768.f;
             F.t0 = F.t1;
@@ -1472,6 +1500,13 @@ void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, f
         er[i] = F.o0[1] + (F.o1[1] - F.o0[1]) * g;
     }
     if (F.clock > 1e9) { F.clock -= 1e9; F.next -= 1e9; F.t0 -= 1e9; F.t1 -= 1e9; }
+    // sleep when nothing can come out any more (an effect that sounds on its own never has a
+    // output that moves, so it never sleeps)
+    F.quietOut = outQuiet ? F.quietOut + n : 0;
+    if (F.idleOn && F.quietIn > 0) {
+        const double memory = double(F.m.esp().delayWords()) / F.m.rate() + 0.5;
+        if (F.quietIn >= memory * sr && F.quietOut >= 0.5 * sr) F.asleep = true;
+    }
 }
 
 // Wait for a block the effect's core is doing (before anything changes the machine): only after
@@ -4730,6 +4765,14 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         std::string nm = atom_getsymbol(argv)->s_name;
         if (nm == "none" || nm == "-") nm.clear();
         plug_set(x, k, nm);
+    } else if (is("fxidle")) {      // fxidle 0/1: the chip sleeps when nothing comes out; fxidle: status
+        if (argc > 0 && argv[0].a_type == A_FLOAT) { fx_sync(x); x->fx->idleOn = atom_getfloat(argv) != 0; }
+        t_atom a[4];
+        SETFLOAT(&a[0], x->fx->idleOn ? 1 : 0);
+        SETFLOAT(&a[1], x->fx->asleep ? 1 : 0);
+        SETFLOAT(&a[2], float(x->fx->quietIn / x->sr));     // seconds of silent input, of still output
+        SETFLOAT(&a[3], float(x->fx->quietOut / x->sr));
+        outlet_anything(x->info, gensym("fxidle"), 4, a);
     } else if (is("fxthread")) {    // fxthread 0/1: the effect on a core of its own; fxthread: status
         if (argc > 0 && argv[0].a_type == A_FLOAT) fx_thread(x, atom_getfloat(argv) != 0);
         t_atom a[3];
@@ -5519,7 +5562,6 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
         std::copy(x->value, x->value + kCtlCount, x->parts[k].value);
     }
     x->fxclock = clock_new(x, reinterpret_cast<t_method>(fx_tick));
-    if (std::thread::hardware_concurrency() > 1) fx_thread(x, true);   // the effect on a core of its own
     clock_delay(x->fxclock, 13);
     x->sxclock = clock_new(x, reinterpret_cast<t_method>(eps_sx_tick));
     x->recclock = clock_new(x, reinterpret_cast<t_method>(eps_rec_tick));
