@@ -784,15 +784,19 @@ struct Recorder {
 };
 
 // The effect (ES5510) on a core of its own (fxthread 1, the default with more than one core,
-// e.g. the Bela Gem's 4): perform hands it the block's six ESP inputs and takes its output of
-// the block before (the effect one block late, the dry signal not). No locks, no system calls
-// on the audio side; whatever changes the machine (messages, the 77 Hz routine, loading)
-// first waits for a running block (fx_sync).
+// e.g. the Bela Gem's 4). Within one perform: at its start the worker takes the ESP inputs of
+// the block before, while eps~ renders its voices; at its end perform waits for it (at most a
+// block) and mixes its output in (the effect one block late, the dry signal not). Between two
+// performs the worker is idle, so messages, the 77 Hz routine and loading never meet it; only
+// a block it did not finish in time makes them wait (fx_sync, bounded). No locks, no system
+// calls on the audio side. The worker keeps off the core of the audio thread.
 struct FxWork {
     std::thread th;
     std::atomic<int> state{0};                   // 0 idle, 1 a block to do, 2 done
     std::atomic<bool> quit{false};
+    std::atomic<int> audioCpu{-1};               // the core perform runs on (the worker avoids it)
     std::vector<float> in[6], out[2];
+    bool pending = false;                        // in[] holds a block to do
     int n = 0;
     double sr = 44100;
     long overruns = 0;                           // blocks it was not done in time
@@ -1470,11 +1474,13 @@ void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, f
     if (F.clock > 1e9) { F.clock -= 1e9; F.next -= 1e9; F.t0 -= 1e9; F.t1 -= 1e9; }
 }
 
-// Wait for a block the effect's core is doing (before anything changes the machine).
+// Wait for a block the effect's core is doing (before anything changes the machine): only after
+// a block it was late with, at most 50 ms (then it goes on: the worker cannot run at all).
 void fx_sync(t_eps* x) {
     FxWork* W = x->fx->work;
-    if (!W) return;
-    while (W->state.load(std::memory_order_acquire) == 1) {}
+    if (!W || W->state.load(std::memory_order_acquire) != 1) return;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+    while (W->state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
 }
 
 void fx_worker_loop(t_eps::Fx* F) {
@@ -1484,7 +1490,20 @@ void fx_worker_loop(t_eps::Fx* F) {
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // if allowed; else a normal thread
 #endif
     FxWork& W = *F->work;
+    int avoided = -1;
     while (!W.quit.load(std::memory_order_acquire)) {
+#ifdef __linux__
+        const int ac = W.audioCpu.load(std::memory_order_relaxed);
+        if (ac >= 0 && ac != avoided) {          // every core but the audio thread's
+            avoided = ac;
+            cpu_set_t set;
+            CPU_ZERO(&set);
+            const int cores = int(std::thread::hardware_concurrency());
+            for (int c = 0; c < cores; ++c)
+                if (c != ac) CPU_SET(c, &set);
+            if (cores > 1) pthread_setaffinity_np(pthread_self(), sizeof set, &set);
+        }
+#endif
         if (W.state.load(std::memory_order_acquire) == 1) {
             const float* in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
             fx_esp(*F, W.sr, in, W.n, W.out[0].data(), W.out[1].data());
@@ -5295,6 +5314,22 @@ t_int* eps_perform(t_int* w) {
         std::fill(r, r + n, 0.f);
         return w + 6;
     }
+    FxWork* W = F.work;
+    bool started = false;                            // the worker does the block before, meanwhile
+    if (W && static_cast<int>(W->in[0].size()) >= n) {
+#ifdef __linux__
+        if (W->audioCpu.load(std::memory_order_relaxed) < 0) W->audioCpu.store(sched_getcpu(), std::memory_order_relaxed);
+#endif
+        const int st = W->state.load(std::memory_order_acquire);
+        if (st == 2) W->state.store(0, std::memory_order_release);   // a late block: dropped
+        if (st != 1 && W->pending) {
+            W->n = n;
+            W->sr = x->sr;
+            W->pending = false;
+            W->state.store(1, std::memory_order_release);
+            started = true;
+        }
+    }
     float* ch[8];
     for (int c = 0; c < 8; ++c) { ch[c] = F.ch[c].data(); std::fill(ch[c], ch[c] + n, 0.f); }
     bool any = false;
@@ -5347,33 +5382,26 @@ t_int* eps_perform(t_int* w) {
         }
     }
     static const int kIn[6] = {0, 1, 4, 5, 6, 7};
-    FxWork* W = F.work;
     const bool esp = any && F.on && F.m.loaded();
     float* el = T[8].data();
     float* er = T[9].data();
     bool wetHere = false;                            // el, er hold the effect's output
     if (W && static_cast<int>(W->in[0].size()) >= n) {
-        // on its own core: the block before (wait for it, at most about a block), then this one
-        if (W->state.load(std::memory_order_acquire) == 1) {
+        if (started) {                               // its block: wait for it (at most a block), take it
             const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(1e6 * n / x->sr));
             while (W->state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
-        }
-        const int st = W->state.load(std::memory_order_acquire);
-        if (st == 1) {
-            ++W->overruns;                           // not done: its output is lost, it goes on
-        } else {
-            if (st == 2) {
+            if (W->state.load(std::memory_order_acquire) == 2) {
                 std::copy(W->out[0].begin(), W->out[0].begin() + n, el);
                 std::copy(W->out[1].begin(), W->out[1].begin() + n, er);
                 wetHere = true;
+                W->state.store(0, std::memory_order_release);
+            } else {
+                ++W->overruns;                       // late: its output is lost (dropped when done)
             }
-            W->state.store(0, std::memory_order_release);
-            if (esp) {
-                for (int k = 0; k < 6; ++k) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
-                W->n = n;
-                W->sr = x->sr;
-                W->state.store(1, std::memory_order_release);
-            }
+        }
+        if (esp && W->state.load(std::memory_order_acquire) == 0) {   // this block for the next perform
+            for (int k = 0; k < 6; ++k) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
+            W->pending = true;
         }
     } else if (esp) {
         const float* in6[6];
@@ -5423,6 +5451,7 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     if (FxWork* W = x->fx->work) {                   // a running block first (the buffers change)
         fx_sync(x);
         W->state.store(0);
+        W->pending = false;
         for (auto& c : W->in) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
         for (auto& c : W->out) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     }
