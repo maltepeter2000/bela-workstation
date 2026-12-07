@@ -19,9 +19,17 @@ Bela Gem (with network; else clone on the Mac and copy the folder, see `bela-syn
     git clone -b pd --single-branch https://github.com/maltepeter2000/bela-workstation.git bela-workstation
 
 and in the project's `_main.pd`: `[declare -path ../pd-externals/bela-workstation]`. Ready
-projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, and rack4: juno,
-d50, cz4 and pdoly8 at once on channels 1-4): copy one to
-`/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` in the project folder).
+projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, rack4: juno,
+d50, cz4 and pdoly8 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
+tracks and plugins of epsp, its library in `/root/eps-lib`): copy one to
+`/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` beside the externals).
+
+From the Mac (git pull there, then copy to the Bela over the network):
+
+    cd ~/Documents/Pd/externals/bela-workstation
+    git pull
+    sh bela-sync.sh                          # the externals
+    sh bela-sync.sh root@bela-multi.local eps    # the externals and the project eps
 
 ## Update
 
@@ -37,6 +45,8 @@ go into this folder too; they are not in git, so `git pull` never touches them.
 | `cz1~` | Mac | Bela Gem | `cz1~-help.pd` |
 | `cz4~` | Mac | Bela Gem | `cz4~-help.pd` |
 | `d50~` | Mac | Bela Gem | `d50~-help.pd` |
+| `epsfx~` | Mac | Bela Gem | `epsfx~-help.pd` |
+| `eps~` | Mac | Bela Gem | `eps~-help.pd` |
 | `juno~` | Mac | Bela Gem | `juno~-help.pd` |
 | `pdoly8~` | Mac | Bela Gem | `pdoly8~-help.pd` |
 | `sverb~` | Mac | Bela Gem | `sverb~-help.pd` |
