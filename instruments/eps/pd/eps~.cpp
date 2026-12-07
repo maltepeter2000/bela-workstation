@@ -57,6 +57,8 @@
 //   Pd's audio input 0 none, 1 in 1 (default), 2 in 2, 3 both; inlet 2 always; 4 RESAMPLE;
 //   5-12 the plugin of track 9-16, dry, (L+R)/2: while the level display, armed or
 //   recording, the keys play that plugin), rec status.
+// fxthread 0/1: the effect (ES5510) on a core of its own, one block late (on by default with more
+//   than one core); fxthread: reports fxthread <on> <blocks it was late> <cores>.
 // AUTO SAMPLE (epsp): a plugin track or an external instrument sampled key by key into a new
 //   instrument on the selected EPS track. autosample src 9-16 (a plugin track) or 8 / ext (an
 //   instrument on MIDI: autosample ch 1-16 its channel, the notes go out of outlet 3 as bytes,
@@ -99,6 +101,10 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#ifndef _WIN32
+#include <pthread.h>
+#include <time.h>
+#endif
 #include <vector>
 
 #ifndef _WIN32
@@ -777,6 +783,21 @@ struct Recorder {
     std::shared_ptr<Result> result;
 };
 
+// The effect (ES5510) on a core of its own (fxthread 1, the default with more than one core,
+// e.g. the Bela Gem's 4): perform hands it the block's six ESP inputs and takes its output of
+// the block before (the effect one block late, the dry signal not). No locks, no system calls
+// on the audio side; whatever changes the machine (messages, the 77 Hz routine, loading)
+// first waits for a running block (fx_sync).
+struct FxWork {
+    std::thread th;
+    std::atomic<int> state{0};                   // 0 idle, 1 a block to do, 2 done
+    std::atomic<bool> quit{false};
+    std::vector<float> in[6], out[2];
+    int n = 0;
+    double sr = 44100;
+    long overruns = 0;                           // blocks it was not done in time
+};
+
 // AUTO SAMPLE: the settings and the takes being recorded (eps~ plays the plugin key by key)
 struct AutoS {
     int src = 9, lo = 36, hi = 84, count = 5, vel = 1, hold = 20, rel = 10, root = 0;   // root 0 center, 1 bottom
@@ -972,6 +993,7 @@ struct t_eps {
         std::string bankName;
         bool picking = false;            // fxsel: browsing the effect files, fxload loads
         int pick = 0;
+        FxWork* work = nullptr;          // fxthread 1: the effect on its own core
     }* fx;
     t_clock* fxclock;                    // the effect's real-time routine, 77 Hz
     Part* parts;                         // the instrument locations 1-8
@@ -1386,7 +1408,9 @@ void fx_page_out(t_eps* x) {
 }
 
 // The effect block, with the parameters as they are now, back into the instrument (for saving).
+void fx_sync(t_eps* x);
 void fx_store(t_eps* x, eps::Instrument& in) {
+    fx_sync(x);
     const t_eps::Fx& F = *x->fx;
     const std::vector<uint8_t> b = F.mode == 1 && F.m.loaded() ? F.m.block() : F.inst;
     if (F.instSet) {                         // another effect copied in: a new block in the file
@@ -1415,8 +1439,86 @@ void fx_reset_audio(t_eps::Fx& F) {
     F.o0[0] = F.o0[1] = F.o1[0] = F.o1[1] = 0;
 }
 
+// The ESP for one block: six inputs (FX1 L R, FX2 L R, DRY L R) at Pd's rate, resampled to the
+// ESP's rate and back (its output one ESP frame late, between the last two outputs) -> el, er.
+void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, float* er) {
+    const double step = sr / F.m.rate();         // Pd samples per ESP frame
+    auto pcm = [](float v) { v *= 32768.f; return int16_t(v > 32767.f ? 32767 : (v < -32768.f ? -32768 : std::lrint(v))); };
+    for (int i = 0; i < n; ++i) {
+        float cur[6];
+        for (int k = 0; k < 6; ++k) cur[k] = in[k][i];
+        while (F.next <= F.clock + 1.0) {        // the ESP frames between the last sample and this one
+            const float f = float(F.next - F.clock);
+            int16_t s6[6];
+            for (int k = 0; k < 6; ++k) s6[k] = pcm(F.prev[k] + (cur[k] - F.prev[k]) * f);
+            int16_t ol, orr;
+            F.m.frame(s6, ol, orr);
+            F.o0[0] = F.o1[0]; F.o0[1] = F.o1[1];
+            F.o1[0] = ol / 32768.f; F.o1[1] = orr / 32768.f;
+            F.t0 = F.t1;
+            F.t1 = F.next;
+            F.next += step;
+        }
+        std::copy(cur, cur + 6, F.prev);
+        F.clock += 1.0;
+        const double span = F.t1 - F.t0;
+        float g = span > 0 ? float((F.clock - 1.0 - F.t0) / span) : 1.f;
+        g = g < 0.f ? 0.f : (g > 1.f ? 1.f : g);
+        el[i] = F.o0[0] + (F.o1[0] - F.o0[0]) * g;
+        er[i] = F.o0[1] + (F.o1[1] - F.o0[1]) * g;
+    }
+    if (F.clock > 1e9) { F.clock -= 1e9; F.next -= 1e9; F.t0 -= 1e9; F.t1 -= 1e9; }
+}
+
+// Wait for a block the effect's core is doing (before anything changes the machine).
+void fx_sync(t_eps* x) {
+    FxWork* W = x->fx->work;
+    if (!W) return;
+    while (W->state.load(std::memory_order_acquire) == 1) {}
+}
+
+void fx_worker_loop(t_eps::Fx* F) {
+#ifndef _WIN32
+    sched_param sp{};
+    sp.sched_priority = 50;
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // if allowed; else a normal thread
+#endif
+    FxWork& W = *F->work;
+    while (!W.quit.load(std::memory_order_acquire)) {
+        if (W.state.load(std::memory_order_acquire) == 1) {
+            const float* in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
+            fx_esp(*F, W.sr, in, W.n, W.out[0].data(), W.out[1].data());
+            W.state.store(2, std::memory_order_release);
+            continue;
+        }
+#ifndef _WIN32
+        timespec ts{0, 100000};                  // 0.1 ms: a block of 64 at 44.1 kHz is 1.45 ms
+        nanosleep(&ts, nullptr);
+#else
+        std::this_thread::sleep_for(std::chrono::microseconds(100));
+#endif
+    }
+}
+
+void fx_thread(t_eps* x, bool on) {
+    t_eps::Fx& F = *x->fx;
+    if (on && !F.work) {
+        F.work = new FxWork();
+        for (auto& c : F.work->in) c.assign(4096, 0.f);           // blocks up to 4096 (dsp sizes them anew)
+        for (auto& c : F.work->out) c.assign(4096, 0.f);
+        F.work->th = std::thread(fx_worker_loop, &F);
+    } else if (!on && F.work) {
+        fx_sync(x);
+        F.work->quit.store(true, std::memory_order_release);
+        if (F.work->th.joinable()) F.work->th.join();
+        delete F.work;
+        F.work = nullptr;
+    }
+}
+
 // The ROM and OS into the machine when they were read again; false (said once) without them.
 bool fx_system(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     if (F.generation != g_fxGeneration) {
         F.generation = g_fxGeneration;
@@ -1498,6 +1600,7 @@ std::string fx_folder_text(const std::string& f) { return f.empty() ? "OTHER" : 
 
 // What plays goes back to its place: the instrument's or the bank effect, as edited.
 void fx_park(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     if (!F.m.loaded()) return;
     if (F.mode == 1) F.inst = F.m.block();
@@ -1506,6 +1609,7 @@ void fx_park(t_eps* x) {
 
 // The effect of the mode into the ESP (a ROM effect with its default values).
 void fx_play(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     F.m.unload();
     fx_reset_audio(F);
@@ -1528,6 +1632,7 @@ void fx_play(t_eps* x) {
 }
 
 void fx_set_mode(t_eps* x, int mode) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     fx_park(x);
     F.mode = std::clamp(mode, 0, fx_mode_count() - 1);
@@ -1539,6 +1644,7 @@ void fx_set_mode(t_eps* x, int mode) {
 
 // Editing a ROM effect: as on the EPS it becomes the bank effect first.
 void fx_edit_prepare(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     if (F.mode < 3 || !F.m.loaded()) return;
     F.bank = F.m.block();
@@ -1548,6 +1654,7 @@ void fx_edit_prepare(t_eps* x) {
 
 // A new instrument: its effect is the INST effect; it plays when FX=INST (BANK and ROM stay).
 void fx_load(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     if (F.mode != 1) fx_park(x);
     F.inst.clear();
@@ -1564,6 +1671,7 @@ void fx_load(t_eps* x) {
 
 // An effect file into the bank effect (as LOAD EFFECT on the EPS), FX=BANK.
 bool fx_load_file(t_eps* x, int k) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     F.picking = false;
     if (k >= 0 && k < fx_file_count() && g_fxFileList[size_t(k)].rom >= 0) {   // a ROM effect: FX=ROM n
@@ -1587,6 +1695,7 @@ bool fx_load_file(t_eps* x, int k) {
 // COPY CURRENT EFFECT: TO BANK (what plays into the bank effect) or TO INST (the bank effect
 // into the instrument, saved with it).
 bool fx_copy(t_eps* x, bool toBank, std::string& err) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     fx_park(x);
     if (toBank) {
@@ -1607,6 +1716,7 @@ bool fx_copy(t_eps* x, bool toBank, std::string& err) {
 }
 
 void fx_tick(t_eps* x) {
+    fx_sync(x);
     t_eps::Fx& F = *x->fx;
     if (F.m.loaded()) {
         F.m.setMod(4, int(std::lround(64 + x->bend * 63)));
@@ -3968,6 +4078,7 @@ void part_midi(t_eps* x, int k, int status, int d1, int d2) {
 }
 
 void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
+    fx_sync(x);
     const char* c = s->s_name;
     const t_float f = argc > 0 ? atom_getfloat(argv) : 0;
     const int n = static_cast<int>(f);
@@ -4600,6 +4711,13 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         std::string nm = atom_getsymbol(argv)->s_name;
         if (nm == "none" || nm == "-") nm.clear();
         plug_set(x, k, nm);
+    } else if (is("fxthread")) {    // fxthread 0/1: the effect on a core of its own; fxthread: status
+        if (argc > 0 && argv[0].a_type == A_FLOAT) fx_thread(x, atom_getfloat(argv) != 0);
+        t_atom a[3];
+        SETFLOAT(&a[0], x->fx->work ? 1 : 0);
+        SETFLOAT(&a[1], x->fx->work ? float(x->fx->work->overruns) : 0.f);
+        SETFLOAT(&a[2], float(std::thread::hardware_concurrency()));
+        outlet_anything(x->info, gensym("fxthread"), 3, a);
     } else if (is("autosample")) {
         as_command(x, argc, argv);
     } else if (is("plugmsg")) {
@@ -5228,44 +5346,59 @@ t_int* eps_perform(t_int* w) {
             }
         }
     }
-    if (any && F.on && F.m.loaded()) {
-        // the chip's channels: 0, 2, 3 into the ESP (at its rate), 1 (aux) dry
-        const double step = x->sr / F.m.rate();   // Pd samples per ESP frame
-        static const int kIn[6] = {0, 1, 4, 5, 6, 7};
-        const float wet = float(x->value[kC_fxmix]) / 127.f;
-        auto pcm = [](float v) { v *= 32768.f; return int16_t(v > 32767.f ? 32767 : (v < -32768.f ? -32768 : std::lrint(v))); };
-        for (int i = 0; i < n; ++i) {
-            float cur[6];
-            for (int k = 0; k < 6; ++k) cur[k] = ch[kIn[k]][i];
-            // the ESP frames that fall between the last sample and this one
-            while (F.next <= F.clock + 1.0) {
-                const float f = float(F.next - F.clock);
-                int16_t s[6];
-                for (int k = 0; k < 6; ++k) s[k] = pcm(F.prev[k] + (cur[k] - F.prev[k]) * f);
-                int16_t ol, orr;
-                F.m.frame(s, ol, orr);
-                F.o0[0] = F.o1[0]; F.o0[1] = F.o1[1];
-                F.o1[0] = ol / 32768.f; F.o1[1] = orr / 32768.f;
-                F.t0 = F.t1;
-                F.t1 = F.next;
-                F.next += step;
+    static const int kIn[6] = {0, 1, 4, 5, 6, 7};
+    FxWork* W = F.work;
+    const bool esp = any && F.on && F.m.loaded();
+    float* el = T[8].data();
+    float* er = T[9].data();
+    bool wetHere = false;                            // el, er hold the effect's output
+    if (W && static_cast<int>(W->in[0].size()) >= n) {
+        // on its own core: the block before (wait for it, at most about a block), then this one
+        if (W->state.load(std::memory_order_acquire) == 1) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(1e6 * n / x->sr));
+            while (W->state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
+        }
+        const int st = W->state.load(std::memory_order_acquire);
+        if (st == 1) {
+            ++W->overruns;                           // not done: its output is lost, it goes on
+        } else {
+            if (st == 2) {
+                std::copy(W->out[0].begin(), W->out[0].begin() + n, el);
+                std::copy(W->out[1].begin(), W->out[1].begin() + n, er);
+                wetHere = true;
             }
-            std::copy(cur, cur + 6, F.prev);
-            F.clock += 1.0;
-            // the output, one ESP frame late: between the last two outputs
-            const double span = F.t1 - F.t0;
-            float g = span > 0 ? float((F.clock - 1.0 - F.t0) / span) : 1.f;
-            g = g < 0.f ? 0.f : (g > 1.f ? 1.f : g);
-            const float el = F.o0[0] + (F.o1[0] - F.o0[0]) * g, er = F.o0[1] + (F.o1[1] - F.o0[1]) * g;
-            if (wet < 1.f) {   // FX mix: towards the voices that went into the ESP, without it
-                l[i] = el * wet + (cur[0] + cur[2] + cur[4]) * (1.f - wet) + ch[2][i];
-                r[i] = er * wet + (cur[1] + cur[3] + cur[5]) * (1.f - wet) + ch[3][i];
-            } else {
-                l[i] = el + ch[2][i];
-                r[i] = er + ch[3][i];
+            W->state.store(0, std::memory_order_release);
+            if (esp) {
+                for (int k = 0; k < 6; ++k) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
+                W->n = n;
+                W->sr = x->sr;
+                W->state.store(1, std::memory_order_release);
             }
         }
-        if (F.clock > 1e9) { F.clock -= 1e9; F.next -= 1e9; F.t0 -= 1e9; F.t1 -= 1e9; }
+    } else if (esp) {
+        const float* in6[6];
+        for (int k = 0; k < 6; ++k) in6[k] = ch[kIn[k]];
+        fx_esp(F, x->sr, in6, n, el, er);
+        wetHere = true;
+    }
+    if (esp || wetHere) {
+        // the chip's channels: 0, 2, 3 into the ESP, 1 (aux) dry; FX mix towards the voices
+        // that went into the ESP, without it
+        const float wet = float(x->value[kC_fxmix]) / 127.f;
+        for (int i = 0; i < n; ++i) {
+            const float wl = wetHere ? el[i] : 0.f, wr = wetHere ? er[i] : 0.f;
+            const float dl = ch[0][i] + ch[4][i] + ch[6][i], dr = ch[1][i] + ch[5][i] + ch[7][i];
+            if (!esp) {                              // the effect's last block, the voices dry
+                l[i] = wl * wet + dl + ch[2][i];
+                r[i] = wr * wet + dr + ch[3][i];
+            } else if (wet < 1.f) {
+                l[i] = wl * wet + dl * (1.f - wet) + ch[2][i];
+                r[i] = wr * wet + dr * (1.f - wet) + ch[3][i];
+            } else {
+                l[i] = wl + ch[2][i];
+                r[i] = wr + ch[3][i];
+            }
+        }
     } else {
         for (int i = 0; i < n; ++i) {
             l[i] = ch[0][i] + ch[2][i] + ch[4][i] + ch[6][i];
@@ -5287,6 +5420,12 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     x->sr = sp[0]->s_sr;
     x->rec->mon.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     for (auto& c : x->fx->ch) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
+    if (FxWork* W = x->fx->work) {                   // a running block first (the buffers change)
+        fx_sync(x);
+        W->state.store(0);
+        for (auto& c : W->in) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
+        for (auto& c : W->out) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
+    }
     for (int c = 0; c < 10; ++c) x->tmp[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     if (x->sampler) x->sampler->setSampleRate(x->sr);
     for (int k = 0; k < kParts; ++k)
@@ -5351,6 +5490,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
         std::copy(x->value, x->value + kCtlCount, x->parts[k].value);
     }
     x->fxclock = clock_new(x, reinterpret_cast<t_method>(fx_tick));
+    if (std::thread::hardware_concurrency() > 1) fx_thread(x, true);   // the effect on a core of its own
     clock_delay(x->fxclock, 13);
     x->sxclock = clock_new(x, reinterpret_cast<t_method>(eps_sx_tick));
     x->recclock = clock_new(x, reinterpret_cast<t_method>(eps_rec_tick));
@@ -5421,6 +5561,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
 void eps_free(t_eps* x) {
     clock_free(x->poll);
     clock_free(x->fxclock);
+    fx_thread(x, false);
     delete x->fx;
     clock_free(x->sxclock);
     clock_free(x->recclock);
