@@ -6,7 +6,8 @@ usage: python3 tools/gen_eps_bela.py [outfile]
 - [eps~] on the bus eps / eps-out, channel 1, the library in the folder eps beside the patch,
   audio on outputs 1 / 2, the AUX outlets (track OUTPUT DAC 3-4 ...) on dac~ 3 4 .. 9 10,
   the sampling input from adc~ 1
-- MIDI from Bela (Bela gives Pd parsed MIDI): notes, CC, bend, program change and pressure are put
+- MIDI from Bela (hw:1,0,0 the Launchkey on the USB host port, and hw:0,0,0 the computer over
+  USB, bela_setMidi; Bela gives Pd parsed MIDI): notes, CC, bend, program change and pressure are put
   back together as bytes for eps~'s raw MIDI inlet, the pads (channel 10) too: eps~ drives the
   Launchkey itself (lk 1, padchannel 10), its display with [lkdisplay] (custom firmware)
 - outlet 3 floats -> [midiout]: the Launchkey's LEDs and encoder values, SysEx
@@ -137,6 +138,11 @@ def build():
     top.note("<- the library's folder on the Bela: change the path here (in the IDE: _main.pd, "
              "the line with library)", 520, 110)
     st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, lk 1", 300, 140); top.con(tb, 1, st, 0)
+    # MIDI from the computer over USB (the Bela as a MIDI device, f_midi): Bela opens only
+    # hw:1,0,0 (the device on its USB host port, the Launchkey) by itself
+    um = top.msg("; bela_setMidi hw 0 0 0", 600, 140); top.con(lb, 0, um, 0)
+    top.note("<- MIDI from the computer (USB): Bela itself opens only hw:1,0,0 (the Launchkey); "
+             "amidi -l on the Bela lists the devices", 600, 165)
     r = top.add("r eps", 10, 70)
     rr = top.add("r eps-raw", 150, 70)
     adc = top.add("adc~ 1", 230, 100)
