@@ -23,6 +23,10 @@ effects/
   sverb/              sverb~   Signalsmith reverb (FDN), send effect, mono or stereo in
   epsfx/              epsfx~   the EPS-16 PLUS effects (ROM and effect files) on their own,
                                with the ROM and OS of your EPS (not included)
+  dep5/               dep5~    Roland DEP-5 reverb / delay / chorus: its firmware on Gearmulator's
+                               emulation of the unit, with the ROM of your DEP-5 (not included);
+                               the engine (third_party/gearmulator, GPL-3.0) and rlfx.h are shared
+  re3/                re3~     Roland RE-3 Space Echo, the same way (the engine of dep5)
 common/tools/         shared generators: ctlayer.py (controller layer), ctpads.py (pads and
                       their colours), ctnav.py (pad translator), lkdisplay.py (Launchkey
                       display), instobj.py (the instrument objects <x>.i~), helpdraw.py
