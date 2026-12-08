@@ -620,6 +620,14 @@ void lk_screen(t_eps* x, int kind, const std::string& small, const std::string& 
 
 bool lk_drawing(const t_eps* x) { return x->lkOn && x->gfx->on; }
 
+// The big lines of HOME: the instrument's name, a plugin's name, or TRK n EMPTY.
+void lk_home_name(const t_eps* x, std::string& a, std::string& b) {
+    if (x->sampler) { lk_split(x->sampler->instrument().name, a, b); return; }
+    a = "TRK " + std::to_string(x->sel + 1);
+    const std::string& pl = x->parts[x->sel].plugin;
+    b = pl.empty() ? "EMPTY" : lk_up(pl, 10);
+}
+
 void lk_show_page(t_eps* x) {
     if (!lk_drawing(x)) {
         out_display_text(x, x->lk->current().id, x->lk->current().title);
@@ -628,7 +636,7 @@ void lk_show_page(t_eps* x) {
     const int ar = x->lk->area();
     if (ar == eps::kAreaHome) {                     // the patch name, L and WS above
         std::string a, b;
-        lk_split(x->sampler ? x->sampler->instrument().name : std::string("NO INSTRUMENT"), a, b);
+        lk_home_name(x, a, b);
         lk_screen(x, 10, lk_context(x), a, b);
         return;
     }
@@ -666,7 +674,7 @@ void lk_show_home(t_eps* x) {
     if (x->lk->mode == eps::Surface::Edit) { lk_show_page(x); return; }
     if (!lk_drawing(x)) return;
     std::string a, b;
-    lk_split(x->sampler ? x->sampler->instrument().name : std::string("NO INSTRUMENT"), a, b);
+    lk_home_name(x, a, b);
     const std::string folder = folder_text(*x->bfile, *x->bdir);
     static const char* const kPat[4] = {"00", "0*", "*0", "**"};
     lk_screen(x, 10, lk_up(folder, 17) + " " + kPat[x->value[kC_patch] & 3], a, b);
