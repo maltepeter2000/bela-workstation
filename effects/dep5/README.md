@@ -40,8 +40,9 @@ des Patches legen (oder `[dep5~ roms]`). Der Branch `pd` ignoriert `*.bin`, `git
 
 ## CPU
 
-Auf x86 (Xeon) mit Platzhalter-ROM rund 10 % eines Kerns; auf dem Cortex-A53 grob geschätzt 50–70 %, also
-**ein eigener Kern pro Instanz**. Gemessen ist das auf dem Gem noch nicht: `make bench-gem` baut
+Mit der echten Firmware 1.6 auf x86 (Xeon): 6 % eines Kerns, Boot 0,01 s (rlfx-bench, Clap alle 2 s).
+Auf dem Cortex-A53 grob geschätzt 30–50 %, also ein eigener Kern pro Instanz. Gemessen ist das auf dem Gem
+noch nicht: `make bench-gem` baut
 `../../build/bela-gem/rlfx-bench`; auf dem Bela mit den ROMs `./rlfx-bench <rom-ordner>` zeigt Bootzeit und
 Kernanteil von dep5~ und re3~.
 
