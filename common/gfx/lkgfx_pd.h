@@ -18,6 +18,10 @@
 #define LKG_PD_PER_MS 2
 #define LKG_PD_QMAX   (LKG_PAGES * 4 + 2)
 
+#ifndef LKG_PD_RESEND
+#define LKG_PD_RESEND 4                 /* every 4th keep (4 s): the whole picture */
+#endif
+
 typedef void (*lkg_draw_fn)(void *owner, lkg_t *g, int kind);
 
 typedef struct {
@@ -30,6 +34,7 @@ typedef struct {
     int on, kind;                   /* kind: the instrument's picture, 0 none */
     double gap;                     /* > 0: ms between two messages, else LKG_PD_PER_MS a ms */
     int hold;                       /* keep the picture up: "show" again every second */
+    int keeps;                      /* counts the keeps: every LKG_PD_RESEND-th sends the whole picture */
     t_clock *kclk;
     char title[96];
     unsigned char q[LKG_PD_QMAX][LKG_MSG_MAX];
@@ -62,8 +67,15 @@ static inline void lkg_pd_keep(lkg_pd_t *p)
 {
     if (!p->hold || !p->on || !p->kind) return;
     if (p->qn) { clock_delay(p->kclk, 200.0); return; }
-    static const unsigned char show[6] = {0xF0, 0x7D, 0x4C, 0x4B, 0x03, 0xF7};
-    lkg_pd_qsend(p, show, 6);
+    if (++p->keeps >= LKG_PD_RESEND) {
+        /* the whole picture again: the Launchkey's copy can get lost (hardware test 2026-12-08:
+         * black after about 30 s of one picture; a new picture brought it back) */
+        p->keeps = 0;
+        lkg_flush(&p->g, 1, lkg_pd_qsend, p);
+    } else {
+        static const unsigned char show[6] = {0xF0, 0x7D, 0x4C, 0x4B, 0x03, 0xF7};
+        lkg_pd_qsend(p, show, 6);
+    }
     p->last = clock_getlogicaltime();
     lkg_pd_qtick(p);
     clock_delay(p->kclk, 1000.0);
