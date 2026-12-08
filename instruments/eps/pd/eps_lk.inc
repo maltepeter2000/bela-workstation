@@ -1134,7 +1134,14 @@ void eps_lk_tick(t_eps* x) {
         x->legendUntil = 0;
         lk_show_home(x);
     }
+    if (x->lkResyncN > 0 && x->lkOn && now >= x->lkResync) {
+        lk_refresh(x, true);
+        lk_show_home(x);
+        x->lkResync = now + 2500.0;
+        --x->lkResyncN;
+    }
     lk_refresh(x, false);
+    if (x->lkResyncN > 0 && x->lkOn) clock_delay(x->lkclock, 100);
 }
 
 // An encoder of the Launchkey: true if the surface took it.
@@ -1386,6 +1393,10 @@ void lk_message(t_eps* x, int argc, t_atom* argv) {
         if (x->lkOn) {
             lk_refresh(x, true);
             lk_show_home(x);
+            // and again after 1.5 and 4 s: at the start (Bela: loadbang) MIDI out may not run yet
+            x->lkResync = clock_gettimesince(0) + 1500.0;
+            x->lkResyncN = 2;
+            clock_delay(x->lkclock, 100);
         }
         return;
     }

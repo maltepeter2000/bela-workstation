@@ -968,6 +968,8 @@ struct t_eps {
     int fbSent[8];                       // encoder values sent back (-1 = send again)
     int ledSent[16];                     // pad colours sent
     t_clock* lkclock;
+    double lkResync;                     // lk 1: the pads and values again then (MIDI out may not run yet)
+    int lkResyncN;
     LkScreen* scr;
     double legendUntil;                  // the pad legend shows until then
     double plugCmdArm;                   // EDIT on a plugin track: CMD pressed once (INIT)
@@ -5596,6 +5598,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->touchedOffset = 0;
     x->lk = new eps::Surface();
     x->lkOn = false;
+    x->lkResync = 0;
+    x->lkResyncN = 0;
     x->padch = 10;
     for (int& v : x->fbSent) v = -1;
     for (int& v : x->ledSent) v = -1;
