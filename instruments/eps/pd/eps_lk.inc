@@ -345,8 +345,6 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
             if (n == "out") return lk_n127(P.out, trk_out_count());
             if (n == "fx") return P.fx ? 127 : 0;
             if (n == "vol") return P.vol;
-            if (n == "send1") return P.send1;
-            if (n == "send2") return P.send2;
             if (n == "send3") return P.send3;
             if (n == "mout") return lk_n127(P.mout, 17);
             return lk_n127(x->lk->trkCmd, eps::Surface::kTrkCmds);
@@ -380,14 +378,25 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == 't') {
         const Part& P = x->parts[x->sel];
         const std::string n = c.target;
-        names = n != "pan" && n != "vol" && n != "send1" && n != "send2" && n != "send3";
+        names = n != "pan" && n != "vol" && n != "send3";
         if (n == "sel") return std::to_string(x->sel + 1) + " " + part_name(x, x->sel);
         if (n == "ch") return P.channel ? std::to_string(P.channel) : "KEYS ONLY";
-        if (n == "vol" || n == "send1" || n == "send2" || n == "send3")
-            return std::to_string(n == "vol" ? P.vol : n == "send1" ? P.send1 : n == "send2" ? P.send2 : P.send3);
+        if (n == "vol" || n == "send3") return std::to_string(n == "vol" ? P.vol : P.send3);
         if (n == "mout") return P.mout ? "CH " + std::to_string(P.mout) : "OFF";
         if (n == "pan") return trk_pan_name(P.pan);
-        if (n == "out") return trk_out_name(P.out);
+        if (n == "out") {                            // FX1 / FX2: what the bus does in the effect playing
+            std::string o = trk_out_name(P.out);
+            if ((P.out == 1 || P.out == 2) && x->fx->m.loaded() && x->fx->mode != 0) {
+                std::string legend, b1, b2;
+                g_fxCats.category(fx_mode_name(x, x->fx->mode), &legend);
+                if (legend.empty()) g_fxCats.category(x->fx->m.name(), &legend);
+                if (!legend.empty()) {
+                    eps::fxBusSplit(legend, b1, b2);
+                    o += " " + (P.out == 1 ? b1 : b2);
+                }
+            }
+            return o;
+        }
         if (n == "fx") return P.fx ? "ON" : "OFF";
         return kTrkCmdNames[std::clamp(x->lk->trkCmd, 0, eps::Surface::kTrkCmds - 1)];
     }
@@ -1311,7 +1320,7 @@ bool lk_encoder(t_eps* x, int cc, int v) {
             lk_send(x, "trk out " + std::to_string(lk_k127(v, trk_out_count())));
         } else if (n == "fx") {
             lk_send(x, std::string("trk fx ") + (v >= 64 ? "1" : "0"));
-        } else if (n == "vol" || n == "send1" || n == "send2" || n == "send3") {
+        } else if (n == "vol" || n == "send3") {
             lk_send(x, "trk " + n + " " + std::to_string(v));
         } else if (n == "mout") {
             lk_send(x, "trk mout " + std::to_string(lk_k127(v, 17)));

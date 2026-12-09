@@ -877,8 +877,9 @@ struct Part {
     bool fx = true;                      // off: dry (AUX), past the effect
     // TRACK MODE (epsp): the mixer of the track, after the bus routing above
     int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
-    int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
-    int send3 = 0;                       // and to FX3 (the FX track's third effect, epsp: sverb~)
+    // FX1 / FX2: as on the EPS, by the bus the track plays on (out), the effect's MIX page sets
+    // how much of each bus it gets; no sends
+    int send3 = 0;                       // the send to FX3 (the FX track's third effect, epsp: sverb~ vrs23~)
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
     int pidx = -1;                       // the plugin's preset chosen in the browser
     int prow = 0;                        // EDIT: the row of the plugin shown (kPlugDefs)
@@ -2352,7 +2353,8 @@ void bank_next(t_eps* x) {
 //   bank <file>|<path>                  the bank loaded last (tracks 1-8, their effect)
 //   eps <k> <file>|<path>               an instrument of the library on track k (not from the bank)
 //   plugin <k> <name> <preset>          a plugin and its preset (-1: none chosen)
-//   mix <k> <vol> <pan> <send1> <send2> <ch> <mout> <out> <fx> <send3>
+//   mix <k> <vol> <pan> 0 0 <ch> <mout> <out> <fx> <send3>   (the two 0: the FX1 / FX2 sends of
+//                                       before; an old performance with them: out = the bus of the larger)
 //   fxtrk <follow> <fx1 level> <fx2 level> <on>   the FX track: the EPS effect (the effect itself is
 //                                       the bank effect, saved with the bank)
 //   fxprog rom <n> | file <name> | inst  the EPS effect that plays (FX=OFF: the one before)
@@ -2375,7 +2377,7 @@ bool perf_save(t_eps* x, const std::string& name, std::string& err) {
             const LibEntry& e = k == x->sel ? *x->entry : P.entry;
             if (!e.file.empty()) std::fprintf(f, "eps %d %s|%s\n", k + 1, e.file.c_str(), e.path.c_str());
         }
-        std::fprintf(f, "mix %d %d %d %d %d %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.send1, P.send2, P.channel, P.mout, P.out,
+        std::fprintf(f, "mix %d %d %d 0 0 %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.channel, P.mout, P.out,
                      P.fx ? 1 : 0, P.send3);
     }
     fxt_perf_save(x, f);
@@ -2459,9 +2461,10 @@ void perf_load(t_eps* x, const std::string& name) {
         if (m.k < 1 || m.k > kParts) continue;
         Part& P = x->parts[m.k - 1];
         P.vol = std::clamp(m.vol, 0, 127); P.pan = std::clamp(m.pan, -64, 63);
-        P.send1 = std::clamp(m.s1, 0, 127); P.send2 = std::clamp(m.s2, 0, 127); P.send3 = std::clamp(m.s3, 0, 127);
+        P.send3 = std::clamp(m.s3, 0, 127);
         P.channel = std::clamp(m.ch, 0, 16); P.mout = std::clamp(m.mout, 0, 16);
         P.out = std::clamp(m.out, 0, trk_out_count() - 1); P.fx = m.fx != 0;
+        if ((m.s1 > 0 || m.s2 > 0) && P.out == 0) P.out = m.s1 >= m.s2 ? 1 : 2;   // the sends of before: that bus
     }
     fxt_perf_load(x, fxtLines);
     x->bankFirst = std::clamp(sel, 1, kParts) - 1;
@@ -2527,10 +2530,9 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
         k.volume = std::clamp(int(std::lround(v[kC_volume] * 127.0 / 100.0)), 0, 127);
         k.pan = std::clamp(0x80 + 2 * x->parts[t].pan, 0, 0xFF);
         {   // the output (bank: 0 WS, 1-3 BUS1-3 = FX1 FX2 DRY, 4 AUX, 5 ROTATE): the track's, a
-            // DAC pair as WS; with sends the bus of the larger one (the EPS knows no sends)
+            // DAC pair as WS
             const Part& P = x->parts[t];
-            if (P.send1 || P.send2) k.output = P.send1 >= P.send2 ? 1 : 2;
-            else if (P.out >= 0 && P.out <= 4) k.output = P.out;
+            if (P.out >= 0 && P.out <= 4) k.output = P.out;
             else if (k.output != 5) k.output = 0;
         }
         b.track[t] = k;
@@ -4785,11 +4787,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_part(x, x->sel);
         }
     } else if (is("trk")) {
-        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send1 / send2 / send3 0..127 | mout 0..16:
+        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send3 0..127 | mout 0..16:
         // the TRACK of the selected location (or trk <what> <v> <k>: of track k). out: 0 WS
-        // BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...; send1 / send2: the track (after pan
+        // BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...; send3: the track (after pan
         // and volume) also into FX1 / FX2; mout: the notes it plays also out on that channel
-        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|mout <value> [track]"); return; }
+        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx|vol|send3|mout <value> [track]"); return; }
         const std::string w = atom_getsymbol(argv)->s_name;
         const int v = static_cast<int>(atom_getfloat(argv + 1));
         const int k = argc >= 3 ? std::clamp(static_cast<int>(atom_getfloat(argv + 2)) - 1, 0, kParts - 1) : x->sel;
@@ -4798,16 +4800,14 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         else if (w == "out") P.out = std::clamp(v, 0, trk_out_count() - 1);
         else if (w == "fx") P.fx = v != 0;
         else if (w == "vol") P.vol = std::clamp(v, 0, 127);
-        else if (w == "send1") P.send1 = std::clamp(v, 0, 127);
-        else if (w == "send2") P.send2 = std::clamp(v, 0, 127);
         else if (w == "send3") P.send3 = std::clamp(v, 0, 127);
         else if (w == "mout") P.mout = std::clamp(v, 0, 16);
-        else { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|send3|mout"); return; }
+        else { pd_error(x, "eps~: trk pan|out|fx|vol|send3|mout (FX1 / FX2: trk out 1 / 2, the bus)"); return; }
         t_atom a[3];
         SETFLOAT(&a[0], k + 1);
         SETSYMBOL(&a[1], gensym(w.c_str()));
         SETFLOAT(&a[2], w == "pan" ? P.pan : w == "out" ? P.out : w == "fx" ? P.fx : w == "vol" ? P.vol :
-                        w == "send1" ? P.send1 : w == "send2" ? P.send2 : w == "send3" ? P.send3 : P.mout);
+                        w == "send3" ? P.send3 : P.mout);
         outlet_anything(x->info, gensym("trk"), 3, a);
         return;
     } else if (is("plugin")) {
@@ -5482,15 +5482,6 @@ t_int* eps_perform(t_int* w) {
             for (int i = 0; i < n; ++i) {
                 ol[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * s3;
                 orr[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * s3;
-            }
-        }
-        if ((P.send1 || P.send2) && F.on && F.m.loaded()) {   // the sends: the whole track into FX1 / FX2
-            const float s1 = P.send1 / 127.f, s2 = P.send2 / 127.f;
-            for (int i = 0; i < n; ++i) {
-                const float tl = (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl;
-                const float tr = (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr;
-                ch[0][i] += tl * s1; ch[1][i] += tr * s1;
-                ch[4][i] += tl * s2; ch[5][i] += tr * s2;
             }
         }
     }

@@ -385,10 +385,12 @@ MESSAGES = [
     "trk pan -64..63, trk out n, trk fx 0/1 [k]: the TRACK of",
     "  the selected location (or k). out 0 WS BUS, 1-4 FX1 FX2",
     "  DRY AUX, 5.. DAC 3-4 5-6 ... (outlet trk k what value).",
-    "trk vol 0-127 (127 = as the instrument plays), trk send1 /",
-    "  send2 0-127: the track (after pan and volume) also into",
-    "  FX1 / FX2 of the effect, trk send3 0-127: into FX3 (the",
-    "  FX track's third effect, outlets 12-13), trk mout 0-16:",
+    "trk vol 0-127 (127 = as the instrument plays). FX1 / FX2:",
+    "  as on the EPS the bus the track plays on (trk out 1 / 2),",
+    "  how much effect each bus gets: the effect's MIX page.",
+    "  trk send3 0-127: the track (after pan and volume) also",
+    "  into FX3 (the FX track's third effect, outlets 12-13),",
+    "  trk mout 0-16:",
     "  what the track receives also out on that channel",
     "  (outlet 3, 0 off) [k].",
     "fxtrk 0 / 1: the FX track on the Launchkey (after track 16),",
@@ -603,17 +605,17 @@ LAUNCHKEY = [
     "the track (1-16) that loads, plays on the keys and is edited, as do the Launchkey's Track < "
     "and Track > (CC 103 / 102 on channel 16, the Mini: Shift + Up / Down) in TRACK MODE and EDIT. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
-    "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 3 FX1 send, 4 FX2 send, 5 MIDI in, "
-    "6 MIDI out, 7 FX3 send, 8 output (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
+    "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 5 MIDI in, "
+    "6 MIDI out, 7 FX3 send, 8 output: the bus, FX1 / FX2 shown with what that bus does in the effect playing (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
     "P1 PERFORM, page 3 is P2 PLAY.",
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "
     "DRY AUX: all onto that bus, DAC 3-4 ...: past the effect onto Pd's DACs, as many pairs "
-    "as Pd has), 6 effect on or off (off: dry), 7 FX1 send, 8 FX2 send (the whole track into "
-    "that bus of the effect, in addition to its output: e.g. output DRY and the sends up). Pan "
+    "as Pd has), 6 effect on or off (off: dry). As on the EPS a track has no sends to FX1 / "
+    "FX2: it plays on its bus, the effect's MIX page sets how much effect each bus gets. Pan "
     "and output stay with the track and are saved in the bank (output: WS, FX1 FX2 DRY = BUS1-3, "
-    "AUX, as the EPS, a track with sends gets the bus of the larger send, a DAC pair WS), volume, "
-    "sends and MIDI out with the performance.",
+    "AUX, as the EPS, a DAC pair WS), volume, the FX3 send and MIDI out with the performance "
+    "(a performance of before with FX1 / FX2 sends: the track goes onto the bus of the larger).",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
     "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX, AUTO SAMPLE, AUTO SMPL SETUP), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
@@ -698,7 +700,7 @@ EPSP = [
     "plugin <name> [track] puts a plugin on track 9-16 (the selected one by default), plugin "
     "none removes it, loading an EPS instrument there replaces it. Each plugin track is an "
     "[epsp-slot k] inside: it makes the plugin only when it is loaded (only what plays costs "
-    "CPU) and sends its audio back into eps~, so it has volume, pan, the FX1 / FX2 sends and "
+    "CPU) and sends its audio back into eps~, so it has volume, pan, its bus (FX1 FX2 DRY AUX), the FX3 send and "
     "the ESP effect like every track. The track's MIDI (its channel, or the keys when it is "
     "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 FX2 "
     "AUX onto that bus, effect off onto AUX, DAC pairs past the effect.",
@@ -762,7 +764,7 @@ EPSP = [
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "
-    "and every track's volume, pan, sends, MIDI in and out, output, effect on/off, and the track "
+    "and every track's volume, pan, FX3 send, MIDI in and out, output, effect on/off, and the track "
     "selected. SAVE TO? -> PERFS, SAVE: a new one (PERF01 ...), OPEN on one loads it. Messages: "
     "perfsave [name], perfload <name>.",
 ]

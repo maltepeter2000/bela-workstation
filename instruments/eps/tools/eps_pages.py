@@ -30,8 +30,7 @@ import eps_edit_params as E                       # noqa: E402
 
 # id, title (<= 10), area (-1 = PLAY, else the EDIT area), cells
 PAGES = [
-    ("T1", "TRACK", -1, [("VOL", "VOLUME", "t:vol"), ("PAN", "PAN", "t:pan"),
-                         ("FX1", "FX1 SEND", "t:send1"), ("FX2", "FX2 SEND", "t:send2"),
+    ("T1", "TRACK", -1, [("VOL", "VOLUME", "t:vol"), ("PAN", "PAN", "t:pan"), None, None,
                          ("CHIN", "MIDI IN", "t:ch"), ("CHOU", "MIDI OUT", "t:mout"),
                          ("FX3", "FX3 SEND", "t:send3"), ("OUT", "OUTPUT", "t:out")]),
     ("P1", "PERFORM", -1, [("CUT", "CUTOFF", "c:cut"), ("CUT2", "CUTOFF 2", "c:cut2"),
@@ -47,8 +46,7 @@ PAGES = [
                        ("MOUT", "MIDI OUT", "e:i_mout"), ("XCTL", "XCTRL CC", "c:xcc")]),
     ("E1T", "TRACK", 0, [("TRK", "TRACK", "t:sel"), ("CH", "MIDI CHAN", "t:ch"),
                          ("VOL", "VOLUME", "c:volume"), ("PAN", "PAN", "t:pan"),
-                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"),
-                         ("FX1", "FX1 SEND", "t:send1"), ("FX2", "FX2 SEND", "t:send2")]),
+                         ("OUT", "OUTPUT", "t:out"), ("FX", "EFFECT", "t:fx"), None, None]),
     ("E2", "LAYER", 1, [("VLO", "VEL LOW", "e:l_vello"), ("VHI", "VEL HIGH", "e:l_velhi"),
                         ("GLMD", "GLIDE MODE", "e:l_glmode"), ("GLTM", "GLIDE TIME", "e:l_gltime"),
                         ("DLY", "DELAY", "e:l_delay"), ("DVEL", "DELAY VEL", "e:l_dlyvel"),
@@ -161,7 +159,7 @@ for pid, title, area, cells in PAGES:
         assert tg == "-" or (k == "c" and n in T.CONTROLS) or (k == "e" and n in E.P) or \
             (k == "r" and n in REC) or (k == "x" and n in CMD) or (k in "ka" and n) or \
             (k == "f" and n.isdigit()) or (k == "y" and n in ("sel", "file", "cmd")) or \
-            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "send1", "send2", "send3", "mout")) or \
+            (k == "s" and n == "ws") or (k == "t" and n in ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "send3", "mout")) or \
             (k == "q" and n in ("src", "note", "frac")), c
 for a in range(len(AREAS)):
     assert any(p[2] == a for p in PAGES), AREAS[a]
