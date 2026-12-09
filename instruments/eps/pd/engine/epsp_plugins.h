@@ -14,12 +14,20 @@ constexpr int kPlugDefCount = 3;
 // FX3 of the FX track (epsp-fx3): an effect plugin on the FX3 send. Controls: the names of
 // its messages <name> <0-127> and their labels; presets: messages, ',' between two; pages:
 // control indices, -1 = none.
-struct Fx3Def { const char *name; int n; const char *ctl[16]; const char *label[16]; int def[16];
+// lo / hi: the range the effect takes (the encoder's 0-127 spread over it), dump: the place of
+// the control in the effect's dump.
+struct Fx3Def { const char *name; int n; const char *ctl[24]; const char *label[24]; int def[24];
+                int lo[24]; int hi[24]; int dump[24];
                 int presets; const char *preset[8]; const char *presetMsg[8];
                 int pages; const char *pageTitle[4]; int page[4][8]; };
 static const Fx3Def kFx3Defs[] = {
     {"sverb", 10, {"dry", "wet", "room", "decay", "early", "detune", "lowcut", "lowdamp", "highcut", "highdamp"}, {"DRY", "WET", "ROOM", "DECAY", "EARLY", "DETUNE", "LOW CUT", "LOW DAMP", "HIGH CUT", "HIGH DAMP"}, {0, 64, 50, 41, 88, 35, 64, 41, 106, 78},
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {127, 127, 127, 127, 127, 127, 127, 127, 127, 127}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
      2, {"DEFAULT", "AMBIENT"}, {"defaults", "defaults,preset ambient"},
      2, {"REVERB", "TONE"}, {{2, 3, 4, 5, 1, 0, -1, -1}, {6, 7, 8, 9, -1, -1, -1, -1}}},
+    {"vrs23", 24, {"inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph", "nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"}, {"INPUT", "REGEN", "DELAY KEY", "REVERB", "FINE", "SWEEP", "DEPTH", "TONE", "RETURN", "MIX", "VOLUME", "FX ON", "FX LEVEL", "ECHO MAX", "REV MAX", "EMPHASIS", "NOISE", "DRIVE", "CLOCK ART", "BIAS", "IN CLIP", "COMP CLIP", "AA FILTER", "RK FILTER"}, {64, 0, 127, 0, 0, 40, 0, 64, 100, 127, 100, 127, 64, 100, 70, 127, 50, 64, 0, 78, 58, 54, 64, 64},
+     {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {127, 127, 3, 1, 127, 127, 127, 127, 127, 127, 127, 1, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 28, 26, 27, 21, 15, 16, 22, 29, 30, 31, 17, 19},
+     3, {"DEFAULT", "ECHO", "REVERB"}, {"defaults,mix 127", "defaults,mix 127,mode 0,key 2,regn 70", "defaults,mix 127,mode 1,key 3,regn 90"},
+     3, {"FRONT", "OUT", "BBD"}, {{0, 1, 2, 3, 4, 5, 6, 7}, {8, 9, 10, 11, 12, 13, 14, 15}, {16, 17, 18, 19, 20, 21, 22, 23}}},
 };
-constexpr int kFx3DefCount = 1;
+constexpr int kFx3DefCount = 2;

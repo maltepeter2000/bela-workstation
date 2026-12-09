@@ -7,8 +7,8 @@
 //        (HALL REVERB, 44KHZ REVERB ...): it loads when the turning stops. Encoder 4 INST FX
 //        FOLLOW / IGNORE (an instrument's own effect plays or not), 5 / 6 the level of FX1 / FX2
 //        into the effect, 8 bypass (FX=OFF).
-//   FX3  an effect of epsp.i~ (epsp-fx3, kFx3Defs: sverb~) on the FX3 send of the tracks
-//        (TRACK MODE encoder 7): encoder 1 the effect (NONE, SVERB), 2 its preset, 5 its
+//   FX3  an effect of epsp.i~ (epsp-fx3, kFx3Defs: sverb~, vrs23~) on the FX3 send of the tracks
+//        (TRACK MODE encoder 7): encoder 1 the effect (NONE, SVERB, VRS23), 2 its preset, 5 its
 //        level, 8 bypass.
 // TRACK MODE: pad 1 EPS, pad 2 FX3, pad 10 <TRK, pad 16 MODE. EDIT: the pads the pages of the
 // slot (EPS: MIX, then by part, eps_fxpages.h; FX3: its pages), the encoders their parameters,
@@ -110,6 +110,13 @@ void fx3_out(t_eps* x, const std::string& msg) {
     }
     outlet_anything(x->info, gensym("fx3"), int(a.size()), a.data());
 }
+// control i: the encoder's place 0-127 <-> the value the effect takes (lo..hi)
+int fx3_raw(const Fx3Def* d, int i, int pos) {
+    return d->hi[i] > d->lo[i] ? d->lo[i] + (std::clamp(pos, 0, 127) * (d->hi[i] - d->lo[i]) + 63) / 127 : d->lo[i];
+}
+int fx3_pos(const Fx3Def* d, int i, int raw) {
+    return d->hi[i] > d->lo[i] ? std::clamp(((raw - d->lo[i]) * 127 + (d->hi[i] - d->lo[i]) / 2) / (d->hi[i] - d->lo[i]), 0, 127) : 0;
+}
 void fx3_level_out(t_eps* x) {
     const FxTrk& T = *x->fxt;
     char b[48];
@@ -119,7 +126,7 @@ void fx3_level_out(t_eps* x) {
 void fx3_values_out(t_eps* x) {
     const Fx3Def* d = fx3_def(x);
     if (!d) return;
-    for (int i = 0; i < d->n; ++i) fx3_out(x, std::string("ctl ") + d->ctl[i] + " " + std::to_string(x->fxt->fx3val[i]));
+    for (int i = 0; i < d->n; ++i) fx3_out(x, std::string("ctl ") + d->ctl[i] + " " + std::to_string(fx3_raw(d, i, x->fxt->fx3val[i])));
 }
 // FX3 = effect k (1 .. kFx3DefCount, 0 none): made in epsp-fx3, its defaults, the level
 void fx3_set(t_eps* x, int k, bool defaults = true) {
@@ -128,6 +135,7 @@ void fx3_set(t_eps* x, int k, bool defaults = true) {
     const Fx3Def* d = fx3_def(x);
     fx3_out(x, std::string("load ") + (d ? d->name : "-"));
     if (!d) return;
+    fx3_out(x, "ctl defaults");                      // all its controls, also those not on a page
     if (defaults) {
         T.fx3preset = 0;
         for (int i = 0; i < d->n; ++i) { T.fx3val[i] = d->def[i]; T.fx3text[i].clear(); }
@@ -337,9 +345,9 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         T.fx3text[c].clear();
         T.last = d->ctl[c];
         T.said = false;
-        fx3_out(x, std::string("ctl ") + d->ctl[c] + " " + std::to_string(v));
-        // one screen only: the value as the effect says it (fx3msg display, at once), else 0-127
-        if (!T.said) fxt_value(x, d->label[c], std::to_string(v));
+        fx3_out(x, std::string("ctl ") + d->ctl[c] + " " + std::to_string(fx3_raw(d, c, v)));
+        // one screen only: the value as the effect says it (fx3msg display, at once), else its value
+        if (!T.said) fxt_value(x, d->label[c], std::to_string(fx3_raw(d, c, v)));
         return true;
     }
     if (T.slot == 0) {
@@ -625,7 +633,10 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
     if (w == "fx3ctl") {                             // fx3ctl <name> <0-127>
         const Fx3Def* d = fx3_def(x);
         for (int i = 0; d && i < d->n; ++i)
-            if (sym(0) == d->ctl[i]) { T.fx3val[i] = std::clamp(num(1, 0), 0, 127); fx3_out(x, "ctl " + sym(0) + " " + std::to_string(T.fx3val[i])); }
+            if (sym(0) == d->ctl[i]) {
+                T.fx3val[i] = std::clamp(num(1, 0), 0, 127);
+                fx3_out(x, "ctl " + sym(0) + " " + std::to_string(fx3_raw(d, i, T.fx3val[i])));
+            }
         return true;
     }
     if (w == "fx3preset") { fx3_preset(x, num(0, 0)); return true; }
@@ -635,7 +646,8 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
         const std::string what = sym(0);
         const Fx3Def* d = fx3_def(x);
         if (what == "dump" && d) {
-            for (int i = 0; i < d->n && i + 2 < argc; ++i) T.fx3val[i] = std::clamp(num(i + 2, 0), 0, 127);
+            for (int i = 0; i < d->n; ++i)           // each control from its place in the dump
+                if (d->dump[i] + 2 < argc) T.fx3val[i] = fx3_pos(d, i, num(d->dump[i] + 2, 0));
             if (T.on) lk_refresh(x, false);
         } else if (what == "display" && argc >= 3) {
             std::string v;

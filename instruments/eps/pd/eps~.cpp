@@ -931,8 +931,8 @@ struct FxTrk {
     int fx3preset = 0;
     int fx3lvl = 100;
     bool fx3byp = false;
-    int fx3val[16] = {};
-    std::string fx3text[16];             // the values as the plugin says them
+    int fx3val[24] = {};                 // the encoders' places 0-127 (the effect gets lo..hi)
+    std::string fx3text[24];             // the values as the plugin says them
 };
 
 struct t_eps {

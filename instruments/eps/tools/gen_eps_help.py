@@ -394,9 +394,9 @@ MESSAGES = [
     "fxtrk 0 / 1: the FX track on the Launchkey (after track 16),",
     "  fxtrk slot 0 / 1: EPS / FX3. fxlevel 1 / 2 0-127: FX1 /",
     "  FX2 into the effect. fxfollow 0 / 1: INST FX FOLLOW.",
-    "fx3 <name> / none: the FX3 effect (sverb), fx3ctl <name>",
-    "  0-127, fx3preset k, fx3level 0-127, fx3bypass 0 / 1 (to",
-    "  epsp-fx3 as fx3 load / ctl / level on outlet 3).",
+    "fx3 <name> / none: the FX3 effect (sverb, vrs23), fx3ctl",
+    "  <name> 0-127, fx3preset k, fx3level 0-127, fx3bypass",
+    "  0 / 1 (to epsp-fx3 as fx3 load / ctl / level, outlet 3).",
     "banksave [name]: SAVE BANK into the folder shown, of an",
     "  image or of the library (an EFE bank, its instruments",
     "  EFE files in that folder): the locations (a copy",
@@ -750,12 +750,13 @@ EPSP = [
     "(the effect stays when an instrument with an effect of its own loads) or FOLLOW (FX=INST), "
     "5 / 6 the level of FX1 / FX2 into the effect, 8 BYPASS (FX=OFF). FX3 is an effect of "
     "epsp.i~ on the FX3 send of the tracks (TRACK MODE encoder 7): encoder 1 the effect (NONE, "
-    "SVERB: sverb~, made when chosen), 2 its preset (DEFAULT, AMBIENT), 5 its level, 8 BYPASS. "
+    "SVERB: sverb~, VRS23: vrs23~ the Dynacord VRS 23 echo / reverb, made when chosen), 2 its preset (sverb DEFAULT, "
+    "AMBIENT, vrs23 DEFAULT, ECHO, REVERB), 5 its level, 8 BYPASS. "
     "EDIT (pad 16) on the FX track: the pads are the pages of the slot, the encoders their "
     "parameters. EPS: page 1 MIX (the variation, the mixes and levels of the buses), then one "
     "page per part of the program as its parameter names tell (REVERB, CHORUS, DELAY, DIST, "
     "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. FX3: its pages "
-    "(sverb: REVERB, TONE). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
+    "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
     "COPY TO INST, INIT - FX3: INIT), CMD again runs it. A performance keeps the FX track (the "
     "EPS program, levels, INST FX, FX3 and its values).",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "

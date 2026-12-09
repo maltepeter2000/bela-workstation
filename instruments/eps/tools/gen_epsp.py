@@ -52,15 +52,42 @@ def sverb_cc(lo, mid, hi, v):
     return round(t / (a - t * (a - 1)) * 127)
 
 
+# vrs23~ (effects/vrs23, Pd vanilla): its controls in the order of its dump (tools/build.py PARAMS)
+VRS23_DUMP = ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn", "fx", "mix", "vol", "cmpd", "ctau",
+              "trck", "nois", "drv", "aafc", "aaq", "rkfc", "rkq", "emph", "clka", "rclk", "rnge", "lfom", "gmax",
+              "rvgm", "fxlv", "bias", "iclp", "cclp"]
+
+# name: obj (object text), input ("stereo": L R into inlets 1 2, messages into 3; "mono": (L+R)/2
+# into inlet 1, messages into 2), ctls [(message name, label, lo, hi, default, place in its dump)],
+# presets [(name, messages)], pages [(title, control names)]. The encoders turn 0-127, the effect
+# gets lo..hi.
 FX3 = {
-    "sverb": ("sverb~",
-              [("dry", "DRY"), ("wet", "WET"), ("room", "ROOM"), ("decay", "DECAY"), ("early", "EARLY"),
-               ("detune", "DETUNE"), ("lowcut", "LOW CUT"), ("lowdamp", "LOW DAMP"), ("highcut", "HIGH CUT"),
-               ("highdamp", "HIGH DAMP")],
-              [sverb_cc(lo, mid, hi, d) for _, lo, mid, hi, d in SVERB_TABLE],
-              [("DEFAULT", ["defaults"]), ("AMBIENT", ["defaults", "preset ambient"])],
-              [("REVERB", ["room", "decay", "early", "detune", "wet", "dry"]),
-               ("TONE", ["lowcut", "lowdamp", "highcut", "highdamp"])]),
+    "sverb": {"obj": "sverb~", "input": "stereo",
+              "ctls": [(n, lb, 0, 127, sverb_cc(lo, mid, hi, d), i) for i, ((n, lb), (_, lo, mid, hi, d)) in enumerate(zip(
+                  [("dry", "DRY"), ("wet", "WET"), ("room", "ROOM"), ("decay", "DECAY"), ("early", "EARLY"),
+                   ("detune", "DETUNE"), ("lowcut", "LOW CUT"), ("lowdamp", "LOW DAMP"), ("highcut", "HIGH CUT"),
+                   ("highdamp", "HIGH DAMP")], SVERB_TABLE))],
+              "presets": [("DEFAULT", ["defaults"]), ("AMBIENT", ["defaults", "preset ambient"])],
+              "pages": [("REVERB", ["room", "decay", "early", "detune", "wet", "dry"]),
+                        ("TONE", ["lowcut", "lowdamp", "highcut", "highdamp"])]},
+    # as a send effect: mix 127 (effect only)
+    "vrs23": {"obj": "vrs23~", "input": "mono",
+              "ctls": [(n, lb, lo, hi, d, VRS23_DUMP.index(n)) for n, lb, lo, hi, d in [
+                  ("inp", "INPUT", 0, 127, 64), ("regn", "REGEN", 0, 127, 0), ("key", "DELAY KEY", 0, 3, 3),
+                  ("mode", "REVERB", 0, 1, 0), ("fine", "FINE", 0, 127, 0), ("swp", "SWEEP", 0, 127, 40),
+                  ("dpth", "DEPTH", 0, 127, 0), ("tone", "TONE", 0, 127, 64),
+                  ("rtrn", "RETURN", 0, 127, 100), ("mix", "MIX", 0, 127, 127), ("vol", "VOLUME", 0, 127, 100),
+                  ("fx", "FX ON", 0, 1, 1), ("fxlv", "FX LEVEL", 0, 127, 64), ("gmax", "ECHO MAX", 0, 127, 100),
+                  ("rvgm", "REV MAX", 0, 127, 70), ("emph", "EMPHASIS", 0, 127, 127),
+                  ("nois", "NOISE", 0, 127, 50), ("drv", "DRIVE", 0, 127, 64), ("clka", "CLOCK ART", 0, 127, 0),
+                  ("bias", "BIAS", 0, 127, 78), ("iclp", "IN CLIP", 0, 127, 58), ("cclp", "COMP CLIP", 0, 127, 54),
+                  ("aafc", "AA FILTER", 0, 127, 64), ("rkfc", "RK FILTER", 0, 127, 64)]],
+              "presets": [("DEFAULT", ["defaults", "mix 127"]),
+                          ("ECHO", ["defaults", "mix 127", "mode 0", "key 2", "regn 70"]),
+                          ("REVERB", ["defaults", "mix 127", "mode 1", "key 3", "regn 90"])],
+              "pages": [("FRONT", ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone"]),
+                        ("OUT", ["rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph"]),
+                        ("BBD", ["nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"])]},
 }
 
 
@@ -187,14 +214,20 @@ def fx3_lines():
     con(rw, 0, sel, 0)
     host = f"pd-{BS}$1-host"
     for k, nm in enumerate(names):
-        obj = FX3[nm][0]
-        objs = [f"r~ {BS}$1-inL", f"r~ {BS}$1-inR", f"r {BS}$1-ctl", obj, f"r {BS}$1-lvl", "line~", "*~", "*~",
+        D = FX3[nm]
+        objs = [f"r~ {BS}$1-inL", f"r~ {BS}$1-inR", f"r {BS}$1-ctl", D["obj"], f"r {BS}$1-lvl", "line~", "*~", "*~",
                 f"throw~ {BS}$1-L", f"throw~ {BS}$1-R", f"s {BS}$1-info"]
-        conns = [(0, 0, 3, 0), (1, 0, 3, 1), (2, 0, 3, 2), (3, 0, 6, 0), (3, 1, 7, 0), (4, 0, 5, 0), (5, 0, 6, 1),
-                 (5, 0, 7, 1), (6, 0, 8, 0), (7, 0, 9, 0), (3, 2, 10, 0)]
+        conns = [(3, 0, 6, 0), (3, 1, 7, 0), (4, 0, 5, 0), (5, 0, 6, 1), (5, 0, 7, 1), (6, 0, 8, 0), (7, 0, 9, 0),
+                 (3, 2, 10, 0)]
+        if D["input"] == "stereo":
+            conns += [(0, 0, 3, 0), (1, 0, 3, 1), (2, 0, 3, 2)]
+        else:                                           # mono: (L + R) / 2 into inlet 1
+            objs += ["+~", "*~ 0.5"]
+            conns += [(0, 0, 11, 0), (1, 0, 11, 1), (11, 0, 12, 0), (12, 0, 3, 0), (2, 0, 3, 1)]
         parts = [f"{host} clear"]
         parts += [f"{host} obj 10 {10 + 30 * i} {o}" for i, o in enumerate(objs)]
         parts += [f"{host} connect {a} {o} {b} {i}" for a, o, b, i in conns]
+        parts += [f"{host} loadbang"]                   # made by messages: its loadbangs (vrs23~)
         y = 220 + k * 60
         f0 = add(f"#X obj {10 + k * 20} {y} f {BS}$0;")
         mm = add(f"#X msg {10 + k * 20} {y + 25}{SEMI}" + SEMI.join(parts) + ";")
@@ -290,18 +323,27 @@ def write_rows_header(path):
     L += ["// FX3 of the FX track (epsp-fx3): an effect plugin on the FX3 send. Controls: the names of",
           "// its messages <name> <0-127> and their labels; presets: messages, ',' between two; pages:",
           "// control indices, -1 = none.",
-          "struct Fx3Def { const char *name; int n; const char *ctl[16]; const char *label[16]; int def[16];",
+          "// lo / hi: the range the effect takes (the encoder's 0-127 spread over it), dump: the place of",
+          "// the control in the effect's dump.",
+          "struct Fx3Def { const char *name; int n; const char *ctl[24]; const char *label[24]; int def[24];",
+          "                int lo[24]; int hi[24]; int dump[24];",
           "                int presets; const char *preset[8]; const char *presetMsg[8];",
           "                int pages; const char *pageTitle[4]; int page[4][8]; };",
           "static const Fx3Def kFx3Defs[] = {"]
-    for nm, (obj, ctls, defs, presets, pages) in FX3.items():
-        names = [c for c, _ in ctls]
+    for nm, D in FX3.items():
+        ctls, presets, pages = D["ctls"], D["presets"], D["pages"]
+        assert len(ctls) <= 24 and len(pages) <= 4 and len(presets) <= 8
+        names = [c[0] for c in ctls]
+        # the default as the encoder's place 0-127
+        defs = [round((d - lo) * 127 / (hi - lo)) if hi > lo else 0 for _, _, lo, hi, d, _ in ctls]
         q = lambda v: "{" + ", ".join(f'"{e}"' for e in v) + "}"
+        iv = lambda v: "{" + ", ".join(map(str, v)) + "}"
         pg = []
         for _, cs in pages:
             idx = [names.index(c) for c in cs] + [-1] * (8 - len(cs))
             pg.append("{" + ", ".join(map(str, idx)) + "}")
-        L.append(f'    {{"{nm}", {len(ctls)}, {q(names)}, {q([lb for _, lb in ctls])}, {{{", ".join(map(str, defs))}}},')
+        L.append(f'    {{"{nm}", {len(ctls)}, {q(names)}, {q([c[1] for c in ctls])}, {iv(defs)},')
+        L.append(f'     {iv([c[2] for c in ctls])}, {iv([c[3] for c in ctls])}, {iv([c[5] for c in ctls])},')
         L.append(f'     {len(presets)}, {q([p for p, _ in presets])}, {q([",".join(m) for _, m in presets])},')
         L.append(f'     {len(pages)}, {q([t for t, _ in pages])}, {{{", ".join(pg)}}}}},')
     L.append("};")
