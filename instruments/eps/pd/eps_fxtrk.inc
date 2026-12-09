@@ -295,7 +295,18 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
     x->lk->fwPage = pg;
     FxTrk& T = *x->fxt;
     t_eps::Fx& F = *x->fx;
+    const int prev = x->fbSent[i];
     x->fbSent[i] = v;
+    // a list (bus 1, bus 2, program, FX3 effect and preset): one entry per step of the encoder,
+    // not the 0-127 range spread over the list (that took many steps per entry); the value
+    // sent back is the entry's place, so the next step goes on from there
+    auto pick = [&](int cur, int n) {
+        if (n <= 1) return 0;
+        if (prev < 0) return lk_k127(v, n);
+        const int d = v > prev ? 1 : v < prev ? -1 : 0;
+        x->fbSent[i] = -1;                           // sent again: where the entry is
+        return std::clamp(cur + d, 0, n - 1);
+    };
     if (x->lk->mode == eps::Surface::Edit) {
         if (T.cmdArm > 0 && i == 0) {                // CMD shown: encoder 1 the command
             const int n = T.slot == 0 ? 3 : 1;
@@ -334,12 +345,12 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         if (l1.empty() && i <= 2) { fxt_value(x, "EFFECTS", "NONE"); return true; }
         switch (i) {
             case 0: case 1: case 2: {
-                if (i == 0) { const int b = lk_k127(v, int(l1.size())); if (b != T.b1) { T.b1 = b; T.b2 = 0; T.prog = 0; } }
+                if (i == 0) { const int b = pick(std::clamp(T.b1, 0, int(l1.size()) - 1), int(l1.size())); if (b != T.b1) { T.b1 = b; T.b2 = 0; T.prog = 0; } }
                 const std::string b1 = l1[size_t(std::clamp(T.b1, 0, int(l1.size()) - 1))];
                 const std::vector<std::string> l2 = fxt_b2_list(b1);
-                if (i == 1) { const int b = lk_k127(v, int(l2.size())); if (b != T.b2) { T.b2 = b; T.prog = 0; } }
+                if (i == 1) { const int b = pick(std::clamp(T.b2, 0, int(l2.size()) - 1), int(l2.size())); if (b != T.b2) { T.b2 = b; T.prog = 0; } }
                 const std::vector<int> pr = fxt_progs(b1, l2[size_t(std::clamp(T.b2, 0, int(l2.size()) - 1))]);
-                if (i == 2) T.prog = lk_k127(v, int(pr.size()));
+                if (i == 2) T.prog = pick(std::clamp(T.prog, 0, int(pr.size()) - 1), int(pr.size()));
                 const int k = fxt_prog(x);
                 if (k >= 0) {
                     T.pendingLoad = k;               // loads when the turning stops
@@ -376,7 +387,7 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
     const Fx3Def* d = fx3_def(x);
     switch (i) {
         case 0: {
-            const int k = lk_k127(v, kFx3DefCount + 1);
+            const int k = pick(T.fx3, kFx3DefCount + 1);
             if (k != T.fx3) fx3_set(x, k);
             fxt_show(x);
             for (int& f : x->fbSent) f = -1;
@@ -385,8 +396,12 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         }
         case 1:
             if (!d) return true;
-            if (lk_k127(v, d->presets) != T.fx3preset) fx3_preset(x, lk_k127(v, d->presets));
+            {
+                const int p = pick(T.fx3preset, d->presets);
+                if (p != T.fx3preset) fx3_preset(x, p);
+            }
             fxt_show(x);
+            lk_refresh(x, false);
             return true;
         case 4:
             T.fx3lvl = v;
