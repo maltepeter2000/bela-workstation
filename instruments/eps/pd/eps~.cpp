@@ -102,6 +102,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <thread>
 #ifndef _WIN32
@@ -129,6 +130,7 @@ extern "C" {
 #include "eps_ptable.h"
 #include "eps_surface.h"
 #include "eps_fxcat.h"
+#include "eps_fxpages.h"
 #include "eps_fx.h"
 #include "eps_bank.h"
 #include "../../../common/gfx/lkgfx_pd.h"
@@ -876,6 +878,7 @@ struct Part {
     // TRACK MODE (epsp): the mixer of the track, after the bus routing above
     int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
     int send1 = 0, send2 = 0;            // sends of the track (stereo, after pan) to FX1 / FX2
+    int send3 = 0;                       // and to FX3 (the FX track's third effect, epsp: sverb~)
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
     int pidx = -1;                       // the plugin's preset chosen in the browser
     int prow = 0;                        // EDIT: the row of the plugin shown (kPlugDefs)
@@ -907,6 +910,28 @@ std::string trk_pan_name(int p) {
 // A bank being loaded: one location after the other through the loader.
 struct BankJob {
     int part = 0, lib = -1, volume = 100;
+};
+
+// The FX track of epsp (after track 16): slot 1 the EPS effect (FX1 + FX2), slot 2 FX3 (an
+// effect plugin of epsp.i~ on the FX3 send, sverb~). eps_fxtrk.inc.
+struct FxTrk {
+    bool on = false;                     // the FX track is shown (instead of track sel)
+    int slot = 0;                        // 0 EPS, 1 FX3
+    int page = 0;                        // EDIT: the page of the slot shown
+    int b1 = 0, b2 = 0, prog = 0;        // EPS: bus 1 function, bus 2 function, program (indices)
+    int pendingLoad = -1;                // the program to load (g_fxFileList), after the turning stops
+    bool follow = false;                 // INST FX FOLLOW: an instrument's own effect plays (FX=INST)
+    int lvl1 = 127, lvl2 = 127;          // FX1 / FX2 into the effect
+    double cmdArm = -1e9;
+    int cmd = 0;                         // EDIT CMD: the command chosen (encoder 1)
+    std::string last;                    // FX3: the parameter turned last (its value shown)
+    // FX3
+    int fx3 = 0;                         // index into kFx3Defs + 1, 0 none
+    int fx3preset = 0;
+    int fx3lvl = 100;
+    bool fx3byp = false;
+    int fx3val[16] = {};
+    std::string fx3text[16];             // the values as the plugin says them
 };
 
 struct t_eps {
@@ -1014,6 +1039,9 @@ struct t_eps {
     int sel;                             // the selected one (0-7)
     std::vector<float>* tmp;             // the other locations' audio, one block (10 channels)
     t_sample* aux[2 * kAuxPairs];        // the AUX outlets (DAC 3-4 ...), this block
+    t_sample* fx3o[2];                   // the FX3 send outlets (L R), this block
+    FxTrk* fxt;                          // the FX track (epsp)
+    t_clock* fxtclock;                   // the FX track: load the program chosen when the turning stops
     t_sample* pin[2 * 8];                // the plugin inlets (tracks 9-16, L R), this block
     std::vector<float>* pbuf;            // their copies (Pd may give an outlet the same memory)
     std::vector<BankJob>* bankq;         // a bank loading: the locations still to load
@@ -1021,6 +1049,10 @@ struct t_eps {
     eps::Bank* bank;                     // the bank loaded last (its header is kept on saving)
     int bankDevice;                      // the device written into a bank (-1: as loaded / guessed)
 };
+
+void fxt_perf_save(t_eps* x, FILE* f);
+void fxt_perf_load(t_eps* x, const std::vector<std::string>& lines);
+void fxt_tick(t_eps* x);
 
 void out_value(t_eps* x, const char* key, t_float v) {
     t_atom a;
@@ -1335,13 +1367,23 @@ void fx_info(t_eps* x) {
 }
 
 // The parameters on pages of 8, the variation first (as on the EPS): k-th of a page -> index.
+// The effect's parameters in pages of eight (eps_fxpages.h: MIX first, then by part, MOD
+// last): eight entries per page, -1 = an empty cell.
+std::vector<eps::FxPage> fx_pages(const eps::FxMachine& m) {
+    std::vector<std::string> names;
+    std::vector<bool> var;
+    for (const auto& p : m.params()) { names.push_back(p.name); var.push_back(p.variation); }
+    return eps::fxPages(names, var);
+}
 std::vector<int> fx_cells(const eps::FxMachine& m) {
     std::vector<int> v;
-    for (size_t i = 0; i < m.params().size(); ++i)
-        if (m.params()[i].variation) v.push_back(int(i));
-    for (size_t i = 0; i < m.params().size(); ++i)
-        if (!m.params()[i].variation) v.push_back(int(i));
+    for (const eps::FxPage& p : fx_pages(m))
+        for (int c : p.cell) v.push_back(c);
     return v;
+}
+std::string fx_page_title(const eps::FxMachine& m, int page) {
+    const std::vector<eps::FxPage> p = fx_pages(m);
+    return page >= 0 && page < int(p.size()) ? p[size_t(page)].title : std::string();
 }
 
 // The effect modes: 0 OFF, 1 INST, 2 BANK, 3.. ROM 1-13.
@@ -1407,7 +1449,7 @@ void fx_page_out(t_eps* x) {
         const size_t c = size_t(F.page * 8 + k);
         t_atom b[4];
         SETFLOAT(&b[0], k);
-        if (c < cells.size()) {
+        if (c < cells.size() && cells[c] >= 0) {
             const auto& p = F.m.params()[size_t(cells[c])];
             SETSYMBOL(&b[1], gensym(spaces_to_underscore(p.name.empty() ? "-" : p.name).c_str()));
             SETFLOAT(&b[2], fx_to127(p));
@@ -2309,7 +2351,11 @@ void bank_next(t_eps* x) {
 //   bank <file>|<path>                  the bank loaded last (tracks 1-8, their effect)
 //   eps <k> <file>|<path>               an instrument of the library on track k (not from the bank)
 //   plugin <k> <name> <preset>          a plugin and its preset (-1: none chosen)
-//   mix <k> <vol> <pan> <send1> <send2> <ch> <mout> <out> <fx>
+//   mix <k> <vol> <pan> <send1> <send2> <ch> <mout> <out> <fx> <send3>
+//   fxtrk <follow> <fx1 level> <fx2 level> <on>   the FX track: the EPS effect (the effect itself is
+//                                       the bank effect, saved with the bank)
+//   fxprog rom <n> | file <name> | inst  the EPS effect that plays (FX=OFF: the one before)
+//   fx3 <name|-> <preset> <level> <bypass> <v0 ..>  the FX track's third effect and its values
 //   sel <k>                             the track selected
 bool perf_save(t_eps* x, const std::string& name, std::string& err) {
     if (g_lib_dir.empty()) { err = "no library"; return false; }
@@ -2328,8 +2374,10 @@ bool perf_save(t_eps* x, const std::string& name, std::string& err) {
             const LibEntry& e = k == x->sel ? *x->entry : P.entry;
             if (!e.file.empty()) std::fprintf(f, "eps %d %s|%s\n", k + 1, e.file.c_str(), e.path.c_str());
         }
-        std::fprintf(f, "mix %d %d %d %d %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.send1, P.send2, P.channel, P.mout, P.out, P.fx ? 1 : 0);
+        std::fprintf(f, "mix %d %d %d %d %d %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.send1, P.send2, P.channel, P.mout, P.out,
+                     P.fx ? 1 : 0, P.send3);
     }
+    fxt_perf_save(x, f);
     std::fprintf(f, "sel %d\n", x->sel + 1);
     std::fclose(f);
     return true;
@@ -2340,8 +2388,9 @@ void perf_load(t_eps* x, const std::string& name) {
     FILE* f = std::fopen(path.c_str(), "r");
     if (!f) { out_display(x, "PERF", "NOT FOUND " + name); return; }
     if (x->loader->state.load() != 0 || x->pending || !x->bankq->empty()) { std::fclose(f); out_display(x, "PERF", "BUSY"); return; }
-    struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx; };
+    struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx, s3; };
     std::vector<Mix> mix;
+    std::vector<std::string> fxtLines;
     std::vector<std::pair<int, std::string>> eps, plugs;
     std::vector<int> pidx;
     std::string bank;
@@ -2359,7 +2408,10 @@ void perf_load(t_eps* x, const std::string& name) {
             if (std::sscanf(line, "plugin %d %63s %d", &k, b, &pi) >= 2) { plugs.push_back({k, b}); pidx.push_back(pi); }
         } else if (ws == "mix") {
             Mix m{};
-            if (std::sscanf(line, "mix %d %d %d %d %d %d %d %d %d", &m.k, &m.vol, &m.pan, &m.s1, &m.s2, &m.ch, &m.mout, &m.out, &m.fx) == 9) mix.push_back(m);
+            if (std::sscanf(line, "mix %d %d %d %d %d %d %d %d %d %d", &m.k, &m.vol, &m.pan, &m.s1, &m.s2, &m.ch, &m.mout, &m.out,
+                            &m.fx, &m.s3) >= 9) mix.push_back(m);
+        } else if (ws == "fxtrk" || ws == "fx3" || ws == "fxprog") {
+            fxtLines.push_back(line);
         } else if (ws == "sel") std::sscanf(line, "sel %d", &sel);
     }
     std::fclose(f);
@@ -2406,10 +2458,11 @@ void perf_load(t_eps* x, const std::string& name) {
         if (m.k < 1 || m.k > kParts) continue;
         Part& P = x->parts[m.k - 1];
         P.vol = std::clamp(m.vol, 0, 127); P.pan = std::clamp(m.pan, -64, 63);
-        P.send1 = std::clamp(m.s1, 0, 127); P.send2 = std::clamp(m.s2, 0, 127);
+        P.send1 = std::clamp(m.s1, 0, 127); P.send2 = std::clamp(m.s2, 0, 127); P.send3 = std::clamp(m.s3, 0, 127);
         P.channel = std::clamp(m.ch, 0, 16); P.mout = std::clamp(m.mout, 0, 16);
         P.out = std::clamp(m.out, 0, trk_out_count() - 1); P.fx = m.fx != 0;
     }
+    fxt_perf_load(x, fxtLines);
     x->bankFirst = std::clamp(sel, 1, kParts) - 1;
     out_display(x, "PERF " + name, "loading");
     bank_next(x);
@@ -3583,6 +3636,7 @@ void out_part(t_eps* x, int k) {
 // Select location k (as an INSTRUMENT button): what was selected keeps playing on its channel.
 bool select_part(t_eps* x, int k) {
     if (k < 0 || k >= kParts) return false;
+    x->fxt->on = false;                              // a track chosen: off the FX track
     const std::string label = "INST " + std::to_string(k + 1);
     if (k == x->sel) { out_display(x, label, part_name(x, k)); return true; }
     if (x->loader->state.load() != 0 || x->pending || x->rec->waiting || x->rec->state != Recorder::Off) {
@@ -4140,6 +4194,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     const int n = static_cast<int>(f);
     auto is = [c](const char* k) { return std::strcmp(c, k) == 0; };
     const Control* touched = nullptr;
+    if (fxt_command(x, c, argc, argv)) return;       // the FX track (eps_fxtrk.inc)
 
     if (const Control* ctl = find_control(c)) {
         if (argc > 0) {
@@ -4718,8 +4773,8 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_value(x, "instsel", x->sel + 1);
             for (int k = 0; k < kParts; ++k) out_part(x, k);
         }
-    } else if (is("inststep")) { // inststep 1 / -1: the next / previous location
-        select_part(x, ((x->sel + (n < 0 ? -1 : 1)) % kParts + kParts) % kParts);
+    } else if (is("inststep")) { // inststep 1 / -1: the next / previous location (after 16 the FX track)
+        fxt_step(x, n < 0 ? -1 : 1);
     } else if (is("instch")) {   // instch k ch: the MIDI channel of location k (0 = only selected);
         if (argc >= 2 && n >= 1 && n <= kParts) {   // instch ch: of the selected one
             x->parts[n - 1].channel = std::clamp(static_cast<int>(atom_getfloat(argv + 1)), 0, 16);
@@ -4729,7 +4784,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_part(x, x->sel);
         }
     } else if (is("trk")) {
-        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send1 / send2 0..127 | mout 0..16:
+        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send1 / send2 / send3 0..127 | mout 0..16:
         // the TRACK of the selected location (or trk <what> <v> <k>: of track k). out: 0 WS
         // BUS, 1-4 FX1 FX2 DRY AUX, 5.. DAC 3-4, 5-6 ...; send1 / send2: the track (after pan
         // and volume) also into FX1 / FX2; mout: the notes it plays also out on that channel
@@ -4744,13 +4799,14 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         else if (w == "vol") P.vol = std::clamp(v, 0, 127);
         else if (w == "send1") P.send1 = std::clamp(v, 0, 127);
         else if (w == "send2") P.send2 = std::clamp(v, 0, 127);
+        else if (w == "send3") P.send3 = std::clamp(v, 0, 127);
         else if (w == "mout") P.mout = std::clamp(v, 0, 16);
-        else { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|mout"); return; }
+        else { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|send3|mout"); return; }
         t_atom a[3];
         SETFLOAT(&a[0], k + 1);
         SETSYMBOL(&a[1], gensym(w.c_str()));
         SETFLOAT(&a[2], w == "pan" ? P.pan : w == "out" ? P.out : w == "fx" ? P.fx : w == "vol" ? P.vol :
-                        w == "send1" ? P.send1 : w == "send2" ? P.send2 : P.mout);
+                        w == "send1" ? P.send1 : w == "send2" ? P.send2 : w == "send3" ? P.send3 : P.mout);
         outlet_anything(x->info, gensym("trk"), 3, a);
         return;
     } else if (is("plugin")) {
@@ -5021,7 +5077,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("fxcell")) {   // fxcell k 0-127: parameter k of the page shown
         const std::vector<int> cells = fx_cells(x->fx->m);
         const size_t c = size_t(x->fx->page * 8 + n);
-        if (argc >= 2 && n >= 0 && n < 8 && c < cells.size()) {
+        if (argc >= 2 && n >= 0 && n < 8 && c < cells.size() && cells[c] >= 0) {
             const bool wasRom = x->fx->mode >= 3;
             fx_edit_prepare(x);
             const auto& p = x->fx->m.params()[size_t(cells[c])];
@@ -5164,7 +5220,8 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
     // the Mini: Shift + Up / Down; from the Programmer's Reference Guide, not yet tried with the
     // own firmware): the previous / next track, in TRACK MODE and in EDIT
     if (x->lkOn && type == 0xB0 && (d1 == 102 || d1 == 103) && d2 > 0 && (status & 0x0F) == 15 && lk_channel(x) != 16) {
-        select_part(x, ((x->sel + (d1 == 102 ? 1 : -1)) % kParts + kParts) % kParts);
+        fxt_step(x, d1 == 102 ? 1 : -1);            // after track 16 the FX track
+        if (x->fxt->on) return;
         if (lk_plug_edit(x)) { lk_plug_show(x); lk_refresh(x, true); }
         else lk_show_home(x);
         return;
@@ -5354,6 +5411,7 @@ t_int* eps_perform(t_int* w) {
     std::vector<float>* T = x->tmp;
     const bool tmpOk = static_cast<int>(T[0].size()) >= n && static_cast<int>(F.ch[0].size()) >= n;
     for (float* a : x->aux) if (a) std::fill(a, a + n, 0.f);
+    for (float* a : x->fx3o) if (a) std::fill(a, a + n, 0.f);
     if (!tmpOk) {
         std::fill(l, l + n, 0.f);
         std::fill(r, r + n, 0.f);
@@ -5416,6 +5474,15 @@ t_int* eps_perform(t_int* w) {
                 for (int i = 0; i < n; ++i) ch[c][i] += tc[c][i] * g;
             }
         }
+        if (P.send3 && x->fx3o[0] && x->fx3o[1]) {   // FX3: the whole track to the FX3 outlets (sverb~)
+            const float s3 = P.send3 / 127.f;
+            float* ol = x->fx3o[0];
+            float* orr = x->fx3o[1];
+            for (int i = 0; i < n; ++i) {
+                ol[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * s3;
+                orr[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * s3;
+            }
+        }
         if ((P.send1 || P.send2) && F.on && F.m.loaded()) {   // the sends: the whole track into FX1 / FX2
             const float s1 = P.send1 / 127.f, s2 = P.send2 / 127.f;
             for (int i = 0; i < n; ++i) {
@@ -5427,6 +5494,8 @@ t_int* eps_perform(t_int* w) {
         }
     }
     static const int kIn[6] = {0, 1, 4, 5, 6, 7};
+    const float g1 = x->fxt->lvl1 / 127.f, g2 = x->fxt->lvl2 / 127.f;   // the FX track: FX1 / FX2 in
+    const float kInGain[6] = {g1, g1, g2, g2, 1.f, 1.f};
     const bool esp = any && F.on && F.m.loaded();
     float* el = T[8].data();
     float* er = T[9].data();
@@ -5445,12 +5514,23 @@ t_int* eps_perform(t_int* w) {
             }
         }
         if (esp && W->state.load(std::memory_order_acquire) == 0) {   // this block for the next perform
-            for (int k = 0; k < 6; ++k) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
+            for (int k = 0; k < 6; ++k) {
+                const float g = kInGain[k];
+                if (g == 1.f) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
+                else for (int i = 0; i < n; ++i) W->in[k][size_t(i)] = ch[kIn[k]][i] * g;
+            }
             W->pending = true;
         }
     } else if (esp) {
         const float* in6[6];
-        for (int k = 0; k < 6; ++k) in6[k] = ch[kIn[k]];
+        for (int k = 0; k < 6; ++k) {
+            in6[k] = ch[kIn[k]];
+            if (kInGain[k] != 1.f) {                 // the FX track's FX1 / FX2 level: a scaled copy
+                float* t = T[k].data();
+                for (int i = 0; i < n; ++i) t[i] = ch[kIn[k]][i] * kInGain[k];
+                in6[k] = t;
+            }
+        }
         fx_esp(F, x->sr, in6, n, el, er);
         wetHere = true;
     }
@@ -5505,13 +5585,14 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].sampler) x->parts[k].sampler->setSampleRate(x->sr);
     // sp[0]: the audio to sample (inlet 4), sp[1 .. 16]: the plugins of tracks 9-16 (L R),
-    // sp[17], sp[18]: left, right, sp[19 ..]: the AUX outlets
+    // sp[17], sp[18]: left, right, sp[19 ..]: the AUX outlets, then the FX3 send (L R)
     const int P0 = 1, O0 = 1 + 2 * kPlugTracks;
     for (int c = 0; c < 2 * kPlugTracks; ++c) {
         x->pin[c] = sp[P0 + c]->s_vec;
         x->pbuf[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     }
     for (int c = 0; c < 2 * kAuxPairs; ++c) x->aux[c] = sp[O0 + 2 + c]->s_vec;
+    for (int c = 0; c < 2; ++c) x->fx3o[c] = sp[O0 + 2 + 2 * kAuxPairs + c]->s_vec;
     dsp_add(eps_perform, 5, x, sp[0]->s_vec, sp[O0]->s_vec, sp[O0 + 1]->s_vec, static_cast<t_int>(sp[0]->s_n));
 }
 
@@ -5592,6 +5673,12 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
         outlet_new(&x->obj, &s_signal);
         x->aux[c] = nullptr;
     }
+    for (int c = 0; c < 2; ++c) {                    // outlets 12-13: the FX3 send (epsp: sverb~)
+        outlet_new(&x->obj, &s_signal);
+        x->fx3o[c] = nullptr;
+    }
+    x->fxt = new FxTrk();
+    x->fxtclock = clock_new(x, reinterpret_cast<t_method>(fxt_tick));
     x->gfx = new lkg_pd_t();
     lkg_pd_init(x->gfx, x->info, gfx_draw, x);
     lkg_pd_hold(x->gfx, 1);                          // the screen stays until the next one
@@ -5663,6 +5750,8 @@ void eps_free(t_eps* x) {
     delete[] x->tmp;
     delete[] x->pbuf;
     delete x->plugLast;
+    clock_free(x->fxtclock);
+    delete x->fxt;
     delete x->bankRef;
     delete x->bankq;
     delete x->bank;

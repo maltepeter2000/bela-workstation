@@ -347,6 +347,7 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
             if (n == "vol") return P.vol;
             if (n == "send1") return P.send1;
             if (n == "send2") return P.send2;
+            if (n == "send3") return P.send3;
             if (n == "mout") return lk_n127(P.mout, 17);
             return lk_n127(x->lk->trkCmd, eps::Surface::kTrkCmds);
         }
@@ -379,10 +380,11 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == 't') {
         const Part& P = x->parts[x->sel];
         const std::string n = c.target;
-        names = n != "pan" && n != "vol" && n != "send1" && n != "send2";
+        names = n != "pan" && n != "vol" && n != "send1" && n != "send2" && n != "send3";
         if (n == "sel") return std::to_string(x->sel + 1) + " " + part_name(x, x->sel);
         if (n == "ch") return P.channel ? std::to_string(P.channel) : "KEYS ONLY";
-        if (n == "vol" || n == "send1" || n == "send2") return std::to_string(n == "vol" ? P.vol : n == "send1" ? P.send1 : P.send2);
+        if (n == "vol" || n == "send1" || n == "send2" || n == "send3")
+            return std::to_string(n == "vol" ? P.vol : n == "send1" ? P.send1 : n == "send2" ? P.send2 : P.send3);
         if (n == "mout") return P.mout ? "CH " + std::to_string(P.mout) : "OFF";
         if (n == "pan") return trk_pan_name(P.pan);
         if (n == "out") return trk_out_name(P.out);
@@ -670,7 +672,9 @@ void lk_fx_type_show(t_eps* x) {
     else lk_screen(x, 10, head, a, b);
 }
 
+void fxt_show(t_eps* x);
 void lk_show_home(t_eps* x) {
+    if (x->fxt->on) { fxt_show(x); return; }
     if (x->lk->mode == eps::Surface::Edit) { lk_show_page(x); return; }
     if (!lk_drawing(x)) return;
     std::string a, b;
@@ -947,8 +951,11 @@ void lk_plug_colours(t_eps* x, int col[16]) {
     col[15] = base[15];
 }
 
+#include "eps_fxtrk.inc"
+
 void lk_refresh(t_eps* x, bool force) {
     if (!x->lkOn) return;
+    if (x->fxt->on) { fxt_refresh(x, force); return; }   // the FX track
     eps::Surface& S = *x->lk;
     const eps::Page& p = S.current();
     if (lk_plug_edit(x)) {                           // a plugin's row: its values and pads
@@ -1211,6 +1218,7 @@ void lk_smpl_show(t_eps* x) {
 }
 
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (x->fxt->on) return fxt_encoder(x, cc, v);
     if (lk_plug_edit(x)) return lk_plug_encoder(x, cc, v);
     if (x->lk->morphSel) {                         // SELECT WS: encoder 1 the wavesample
         int pg = 0, enc = 0;
@@ -1303,7 +1311,7 @@ bool lk_encoder(t_eps* x, int cc, int v) {
             lk_send(x, "trk out " + std::to_string(lk_k127(v, trk_out_count())));
         } else if (n == "fx") {
             lk_send(x, std::string("trk fx ") + (v >= 64 ? "1" : "0"));
-        } else if (n == "vol" || n == "send1" || n == "send2") {
+        } else if (n == "vol" || n == "send1" || n == "send2" || n == "send3") {
             lk_send(x, "trk " + n + " " + std::to_string(v));
         } else if (n == "mout") {
             lk_send(x, "trk mout " + std::to_string(lk_k127(v, 17)));
@@ -1368,6 +1376,10 @@ void lk_pad(t_eps* x, int note, bool down) {
         x->lk->morphSel = false;
         x->lk->morphList.clear();
         if (!lk_text(x, "TRANSWAVE", "CANCELLED")) out_display_text(x, "Transwave", "cancelled");
+        return;
+    }
+    if (x->fxt->on) {                                // the FX track
+        if (down && note >= 36 && note <= 51) fxt_pad(x, note - 36);
         return;
     }
     if (lk_plug_edit(x)) {                           // EDIT on a plugin track

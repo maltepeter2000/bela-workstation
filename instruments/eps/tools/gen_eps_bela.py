@@ -157,11 +157,15 @@ def build():
     for i in range(8):
         sl = top.add(f"epsp-slot {9 + i}", 10 + 100 * (i % 4), 160 + 25 * (i // 4))
         top.con(j, 2, sl, 0); top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i); top.con(sl, 2, j, 0)
+    # the FX track's FX3 effect (sverb~ ...) on the FX3 send (outlets 12-13), its return to the outputs
+    f3 = top.add("epsp-fx3", 120, 245)
+    top.con(j, 2, f3, 0); top.con(j, 11, f3, 1); top.con(j, 12, f3, 2)
+    top.con(f3, 0, d, 0); top.con(f3, 1, d, 1); top.con(f3, 2, j, 0)
     so = top.add("s eps-out", 400, 270); top.con(j, 2, so, 0)
     rf = top.add("route float", 500, 270); top.con(j, 2, rf, 0)
     mo = top.add("midiout", 500, 350); top.con(rf, 0, mo, 0)
     lk = top.add("lkdisplay", 590, 310); top.con(rf, 1, lk, 0); top.con(lk, 0, mo, 0)
-    top.note("epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]), their externals "
+    top.note("epsp-fx3: FX3 of the FX track (sverb~ on the FX3 send). epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]), their externals "
              "from bela-workstation too. dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the "
              "two audio outputs). midiout, the first MIDI port (the Launchkey): LEDs, encoder "
              "values, display.", 10, 360)

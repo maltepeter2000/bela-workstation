@@ -387,8 +387,16 @@ MESSAGES = [
     "  DRY AUX, 5.. DAC 3-4 5-6 ... (outlet trk k what value).",
     "trk vol 0-127 (127 = as the instrument plays), trk send1 /",
     "  send2 0-127: the track (after pan and volume) also into",
-    "  FX1 / FX2 of the effect, trk mout 0-16: what the track",
-    "  receives also out on that channel (outlet 3, 0 off) [k].",
+    "  FX1 / FX2 of the effect, trk send3 0-127: into FX3 (the",
+    "  FX track's third effect, outlets 12-13), trk mout 0-16:",
+    "  what the track receives also out on that channel",
+    "  (outlet 3, 0 off) [k].",
+    "fxtrk 0 / 1: the FX track on the Launchkey (after track 16),",
+    "  fxtrk slot 0 / 1: EPS / FX3. fxlevel 1 / 2 0-127: FX1 /",
+    "  FX2 into the effect. fxfollow 0 / 1: INST FX FOLLOW.",
+    "fx3 <name> / none: the FX3 effect (sverb), fx3ctl <name>",
+    "  0-127, fx3preset k, fx3level 0-127, fx3bypass 0 / 1 (to",
+    "  epsp-fx3 as fx3 load / ctl / level on outlet 3).",
     "banksave [name]: SAVE BANK into the folder shown, of an",
     "  image or of the library (an EFE bank, its instruments",
     "  EFE files in that folder): the locations (a copy",
@@ -596,7 +604,7 @@ LAUNCHKEY = [
     "and Track > (CC 103 / 102 on channel 16, the Mini: Shift + Up / Down) in TRACK MODE and EDIT. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
     "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 3 FX1 send, 4 FX2 send, 5 MIDI in, "
-    "6 MIDI out, 8 output (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
+    "6 MIDI out, 7 FX3 send, 8 output (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
     "P1 PERFORM, page 3 is P2 PLAY.",
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1 FX2 "
@@ -730,6 +738,26 @@ EPSP = [
     "(AROUND the root or FROM ROOT up), 6 MAX SIZE (0.1-2.0 MB, 2.0 MB = the whole 1024K words "
     "of the EPS-16 PLUS: each take gets its share, longer ones are cut and faded), 7 RATE (the "
     "rate of SAMPLE). The display shows L2 C3 14/36, any pad cancels.",
+    "The FX track: after track 16 (TRK> or Track >, before track 1 with Track <) the "
+    "effects have a track of their own with two slots, TRACK MODE pad 1 EPS and pad 2 FX3 "
+    "(pad 10 <TRK back to track 16, pad 16 MODE). EPS is the EPS-16 PLUS effect on FX1 and FX2. "
+    "It is one program with two inputs, the program decides what each bus does (CHORUS+REVERB: "
+    "bus 1 chorus into the reverb, bus 2 only the reverb), so it is chosen by that: encoder 1 "
+    "BUS 1 (what bus 1 does: CHO>REV, HALL, DDL ...), encoder 2 BUS 2 (only what goes with "
+    "bus 1 in a program), encoder 3 the program if several fit (HALL REVERB, 44KHZ REVERB). It "
+    "loads when the turning stops (a ROM effect plays as FX=ROM n, a file goes into the bank "
+    "effect). The display: the program, 1 and 2 what the buses do. Encoder 4 INST FX: IGNORE "
+    "(the effect stays when an instrument with an effect of its own loads) or FOLLOW (FX=INST), "
+    "5 / 6 the level of FX1 / FX2 into the effect, 8 BYPASS (FX=OFF). FX3 is an effect of "
+    "epsp.i~ on the FX3 send of the tracks (TRACK MODE encoder 7): encoder 1 the effect (NONE, "
+    "SVERB: sverb~, made when chosen), 2 its preset (DEFAULT, AMBIENT), 5 its level, 8 BYPASS. "
+    "EDIT (pad 16) on the FX track: the pads are the pages of the slot, the encoders their "
+    "parameters. EPS: page 1 MIX (the variation, the mixes and levels of the buses), then one "
+    "page per part of the program as its parameter names tell (REVERB, CHORUS, DELAY, DIST, "
+    "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. FX3: its pages "
+    "(sverb: REVERB, TONE). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
+    "COPY TO INST, INIT - FX3: INIT), CMD again runs it. A performance keeps the FX track (the "
+    "EPS program, levels, INST FX, FX3 and its values).",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "

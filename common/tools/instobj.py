@@ -131,7 +131,7 @@ def bank_rewrite(lines, f):
 def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkdisplay=None,
           midi=("raw", 2), pads_channel_rule=True, more_edits=(), save=True, store_writes=False,
           editor_bank=None, channel_msg="channel", clock=False, dir_msgs=(), sig_in=None, adc_in=False,
-          surface=False, arg3=None, aux_dac=0, plugins=None):
+          surface=False, arg3=None, aux_dac=0, plugins=None, fx3=None):
     """obj: 'juno.i~', ext: the external with its arguments ('juno~'), short: bus name,
     edit / cc / pads / nav / lkdisplay: paths of the generated abstractions,
     edit_title: the title of the bare editor ('juno~ editor'), more_edits: [(path, name)] more
@@ -154,7 +154,10 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     (eps~: libarg, the library folder).
     plugins: (slot abstraction, first track, count, first signal inlet) (epsp.i~: epsp-slot,
     9, 8, 4): one [slot <track>] per track, fed by the external's messages, its two signal
-    outlets into the external's inlets first + 2k, first + 2k + 1."""
+    outlets into the external's inlets first + 2k, first + 2k + 1.
+    fx3: (abstraction, first signal outlet) (epsp.i~: epsp-fx3, 11): an effect on two signal
+    outlets of the external (its FX3 send), fed by its messages; its return goes into the
+    object's outlets, what it reports back to the external over the bus."""
     bus = "\\$0-" + short
     extname = ext.split()[0]
     title_re = r"^(#X obj \d+ \d+ cnv 10 10 10 empty empty )" + re.escape(edit_title.replace(" ", "\\ ")) + "(?= )"
@@ -343,6 +346,12 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     so = add(f"#X obj {X + 210} {jy + 60} s {bus}-out;")
     o3 = add(f"#X obj {X + 320} {jy + 60} outlet;")
     con(jn, 0, o1, 0); con(jn, 1, o2, 0); con(jn, 2, rf, 0)
+    if fx3:                                      # the FX3 effect: between the external and the outlets
+        fab, fo = fx3
+        fx = add(f"#X obj {X + 430} {jy + 30} {fab};")
+        fs = add(f"#X obj {X + 430} {jy + 60} s {bus};")
+        con(jn, 2, fx, 0); con(jn, fo, fx, 1); con(jn, fo + 1, fx, 2)
+        con(fx, 0, o1, 0); con(fx, 1, o2, 0); con(fx, 2, fs, 0)
     con(rf, 0, mo, 0)                            # MIDI bytes: SysEx, thru
     con(rf, 1, so, 0); con(rf, 1, o3, 0)
     if aux_dac:                                  # the external's AUX outlets (after the message

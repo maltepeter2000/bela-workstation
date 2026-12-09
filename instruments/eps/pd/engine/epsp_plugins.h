@@ -11,3 +11,15 @@ static const PlugDef kPlugDefs[] = {
     {"pdoly8", 9, {{"PLAY", {"har1", "oct1", "har2", "oct2", "env1", "env2", "lev1", "lev2"}}, {"FILTER", {"cut", "res", "egi", "kbd", "env3", "vcut", "drv", "drvp"}}, {"OSC", {"intv", "detn", "pw1", "pw2", "pwm1", "pwm2", "drft", "nois"}}, {"WALSH-RING", {"wsh1", "wsh2", "wmx1", "wmx2", "wse", "wsm", "ring", "rmf"}}, {"SYNC-XMOD", {"sync", "swp2", "swe", "swm", "xmod", "extfm", "xme", "xmm"}}, {"MG", {"mgr", "mgd", "mgi", "mgv", "hmg", "mgw", "mgk", ""}}, {"DELAY-EQ", {"dtim", "dfb", "dmf", "dmi", "dlev", "dgld", "treb", "bass"}}, {"PLAY MODE", {"port", "pmod", "mono", "retr", "vamp", "bnd", "sprd", "mrph"}}, {"MORE", {"atk", "rel", "vol", "tone", "leak", "pol", "trg", "dsyn"}}}, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
 };
 constexpr int kPlugDefCount = 3;
+// FX3 of the FX track (epsp-fx3): an effect plugin on the FX3 send. Controls: the names of
+// its messages <name> <0-127> and their labels; presets: messages, ',' between two; pages:
+// control indices, -1 = none.
+struct Fx3Def { const char *name; int n; const char *ctl[16]; const char *label[16]; int def[16];
+                int presets; const char *preset[8]; const char *presetMsg[8];
+                int pages; const char *pageTitle[4]; int page[4][8]; };
+static const Fx3Def kFx3Defs[] = {
+    {"sverb", 10, {"dry", "wet", "room", "decay", "early", "detune", "lowcut", "lowdamp", "highcut", "highdamp"}, {"DRY", "WET", "ROOM", "DECAY", "EARLY", "DETUNE", "LOW CUT", "LOW DAMP", "HIGH CUT", "HIGH DAMP"}, {0, 64, 50, 41, 88, 35, 64, 41, 106, 78},
+     2, {"DEFAULT", "AMBIENT"}, {"defaults", "defaults,preset ambient"},
+     2, {"REVERB", "TONE"}, {{2, 3, 4, 5, 1, 0, -1, -1}, {6, 7, 8, 9, -1, -1, -1, -1}}},
+};
+constexpr int kFx3DefCount = 1;
