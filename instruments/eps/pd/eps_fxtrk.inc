@@ -1,20 +1,21 @@
 // The FX track of epsp: part of eps~.cpp, included by eps_lk.inc (it uses the surface's display).
 //
-// After track 16 (Track > / TRK>, before track 1 with Track <) comes the FX track with two slots:
-//   EPS  the EPS-16 PLUS effect (the ESP) on FX1 and FX2. It is chosen by what each bus does:
-//        encoder 1 the function of bus 1 (CHO>REV, HALL, DDL ...), encoder 2 the function of bus 2
-//        (only those that go with bus 1 in an effect), encoder 3 the program, if several fit
-//        (HALL REVERB, 44KHZ REVERB ...): it loads when the turning stops. Encoder 4 INST FX
-//        FOLLOW / IGNORE (an instrument's own effect plays or not), 5 / 6 the level of FX1 / FX2
-//        into the effect, 8 bypass (FX=OFF).
-//   FX3  an effect of epsp.i~ (epsp-fx3, kFx3Defs: sverb~, vrs23~) on the FX3 send of the tracks
-//        (TRACK MODE encoder 7): encoder 1 the effect (NONE, SVERB, VRS23), 2 its preset, 5 its
-//        level, 8 bypass.
-// TRACK MODE: pad 1 EPS, pad 2 FX3, pad 10 <TRK, pad 16 MODE. EDIT: the pads the pages of the
-// slot (EPS: MIX, then by part, eps_fxpages.h; FX3: its pages), the encoders their parameters,
-// pad 15 CMD (EPS: SAVE EFFECT, COPY TO INST, INIT; FX3: INIT), pressed again: run, pad 16 MODE.
-// Messages: fxtrk 0|1 (show it), fxtrk slot 0|1, fxlevel 1|2 <0-127>, fxfollow 0|1, fx3 <name>|none,
-// fx3ctl <name> <0-127>, fx3preset <k>, fx3level <0-127>, fx3bypass 0|1; fx3msg ... from epsp-fx3.
+// After track 16 (Track > / TRK>, before track 1 with Track <) comes the FX track with three
+// slots, one per effect bus (the tracks choose the bus with OUTPUT, no sends, as on the EPS):
+//   EPS  FX1: the EPS-16 PLUS effect (the ESP). It is chosen by what its buses do: encoder 1 the
+//        function of bus 1 (CHO>REV, HALL, DDL ...), encoder 2 the function of bus 2 (only those
+//        that go with bus 1 in an effect; bus 2 gets what the wavesamples put on it), encoder 3
+//        the program, if several fit (HALL REVERB, 44KHZ REVERB ...): it loads when the turning
+//        stops. Encoder 4 INST FX FOLLOW / IGNORE, 5 / 6 the level of bus 1 / 2 into the
+//        effect, 8 bypass (FX=OFF).
+//   FX2, FX3  an effect of epsp.i~ each (epsp-fx 2 / 3, kFx3Defs: sverb~, vrs23~): encoder 1 the
+//        effect (NONE, SVERB, VRS23), 2 its preset, 5 its level, 8 bypass.
+// TRACK MODE: pad 1 EPS, pad 2 FX2, pad 3 FX3, pad 10 <TRK, pad 16 MODE. EDIT: the pads the pages
+// of the slot (EPS: MIX, then by part, eps_fxpages.h), the encoders their parameters, pad 15 CMD
+// (EPS: SAVE EFFECT, COPY TO INST, INIT; FX2 / FX3: INIT), pressed again: run, pad 16 MODE.
+// Messages: fxtrk 0|1 (show it), fxtrk slot 0-2, fxlevel 1|2 <0-127>, fxfollow 0|1, fx2 | fx3
+// <name>|none, fx2ctl | fx3ctl <name> <0-127>, fx2preset <k>, fx2level <0-127>, fx2bypass 0|1
+// (fx3 ... the same); fxpmsg 2|3 ... from epsp-fx; to it: fxp 2|3 load|ctl|level ...
 
 namespace {
 constexpr int kFxtOff = 16, kFxtWhite = 1, kFxtOrange = 3, kFxtGreen = 5, kFxtCyan = 6, kFxtBlue = 7,
@@ -85,13 +86,14 @@ void fxt_sync_picker(t_eps* x) {
 }
 
 // ---- FX3 ---------------------------------------------------------------------------------
-const Fx3Def* fx3_def(const t_eps* x) {
-    const int k = x->fxt->fx3 - 1;
+const Fx3Def* fx3_def(const t_eps* x, int cp) {
+    const int k = x->fxt->fx[cp] - 1;
     return k >= 0 && k < kFx3DefCount ? &kFx3Defs[k] : nullptr;
 }
-// fx3 <words ...> to epsp-fx3 (outlet 3; numbers as floats)
-void fx3_out(t_eps* x, const std::string& msg) {
-    std::vector<t_atom> a;
+// fxp <2|3> <words ...> to epsp-fx 2 / 3 (outlet 3; numbers as floats)
+void fx3_out(t_eps* x, int cp, const std::string& msg) {
+    std::vector<t_atom> a(1);
+    SETFLOAT(&a[0], static_cast<t_float>(cp + 2));   // fxp 2|3 ...: to epsp-fx 2 / 3
     size_t i = 0;
     while (i < msg.size()) {
         while (i < msg.size() && msg[i] == ' ') ++i;
@@ -108,7 +110,7 @@ void fx3_out(t_eps* x, const std::string& msg) {
         }
         i = j;
     }
-    outlet_anything(x->info, gensym("fx3"), int(a.size()), a.data());
+    outlet_anything(x->info, gensym("fxp"), int(a.size()), a.data());
 }
 // control i: the encoder's place 0-127 <-> the value the effect takes (lo..hi)
 int fx3_raw(const Fx3Def* d, int i, int pos) {
@@ -117,45 +119,46 @@ int fx3_raw(const Fx3Def* d, int i, int pos) {
 int fx3_pos(const Fx3Def* d, int i, int raw) {
     return d->hi[i] > d->lo[i] ? std::clamp(((raw - d->lo[i]) * 127 + (d->hi[i] - d->lo[i]) / 2) / (d->hi[i] - d->lo[i]), 0, 127) : 0;
 }
-void fx3_level_out(t_eps* x) {
+void fx3_level_out(t_eps* x, int cp) {
     const FxTrk& T = *x->fxt;
     char b[48];
-    std::snprintf(b, sizeof b, "level %g", T.fx3byp ? 0.0 : T.fx3lvl / 127.0);
-    fx3_out(x, b);
+    // bypassed: its tracks play dry (eps~ puts them on the dry bus), the effect gets nothing
+    std::snprintf(b, sizeof b, "level %g", T.fxByp[cp] ? 0.0 : T.fxLvl[cp] / 127.0);
+    fx3_out(x, cp, b);
 }
-void fx3_values_out(t_eps* x) {
-    const Fx3Def* d = fx3_def(x);
+void fx3_values_out(t_eps* x, int cp) {
+    const Fx3Def* d = fx3_def(x, cp);
     if (!d) return;
-    for (int i = 0; i < d->n; ++i) fx3_out(x, std::string("ctl ") + d->ctl[i] + " " + std::to_string(fx3_raw(d, i, x->fxt->fx3val[i])));
+    for (int i = 0; i < d->n; ++i) fx3_out(x, cp, std::string("ctl ") + d->ctl[i] + " " + std::to_string(fx3_raw(d, i, x->fxt->fxVal[cp][i])));
 }
 // FX3 = effect k (1 .. kFx3DefCount, 0 none): made in epsp-fx3, its defaults, the level
-void fx3_set(t_eps* x, int k, bool defaults = true) {
+void fx3_set(t_eps* x, int cp, int k, bool defaults = true) {
     FxTrk& T = *x->fxt;
-    T.fx3 = std::clamp(k, 0, kFx3DefCount);
-    const Fx3Def* d = fx3_def(x);
-    fx3_out(x, std::string("load ") + (d ? d->name : "-"));
+    T.fx[cp] = std::clamp(k, 0, kFx3DefCount);
+    const Fx3Def* d = fx3_def(x, cp);
+    fx3_out(x, cp, std::string("load ") + (d ? d->name : "-"));
     if (!d) return;
-    fx3_out(x, "ctl defaults");                      // all its controls, also those not on a page
+    fx3_out(x, cp, "ctl defaults");                      // all its controls, also those not on a page
     if (defaults) {
-        T.fx3preset = 0;
-        for (int i = 0; i < d->n; ++i) { T.fx3val[i] = d->def[i]; T.fx3text[i].clear(); }
+        T.fxPreset[cp] = 0;
+        for (int i = 0; i < d->n; ++i) { T.fxVal[cp][i] = d->def[i]; }
     }
-    fx3_values_out(x);
-    fx3_level_out(x);
+    fx3_values_out(x, cp);
+    fx3_level_out(x, cp);
 }
-void fx3_preset(t_eps* x, int p) {
-    const Fx3Def* d = fx3_def(x);
+void fx3_preset(t_eps* x, int cp, int p) {
+    const Fx3Def* d = fx3_def(x, cp);
     if (!d) return;
     FxTrk& T = *x->fxt;
-    T.fx3preset = std::clamp(p, 0, d->presets - 1);
-    std::string m = d->presetMsg[T.fx3preset];
+    T.fxPreset[cp] = std::clamp(p, 0, d->presets - 1);
+    std::string m = d->presetMsg[T.fxPreset[cp]];
     for (size_t a = 0; a <= m.size();) {             // its messages, ',' between two
         size_t b = m.find(',', a);
         if (b == std::string::npos) b = m.size();
-        if (b > a) fx3_out(x, "ctl " + m.substr(a, b - a));
+        if (b > a) fx3_out(x, cp, "ctl " + m.substr(a, b - a));
         a = b + 1;
     }
-    fx3_out(x, "ctl dump");                          // its values back (fx3msg dump ...)
+    fx3_out(x, cp, "ctl dump");                          // its values back (fxpmsg 2|3 dump ...)
 }
 
 // ---- moving onto and off the FX track ------------------------------------------------------
@@ -192,13 +195,15 @@ void fxt_step(t_eps* x, int dir) {
 // ---- the display -------------------------------------------------------------------------
 std::string fxt_ctx(const t_eps* x) {
     const FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     if (T.slot == 0) return "FX EPS";
-    const Fx3Def* d = fx3_def(x);
-    return std::string("FX3 ") + (d ? d->name : "NONE");
+    const Fx3Def* d = fx3_def(x, cp);
+    return std::string(cp ? "FX3 " : "FX2 ") + (d ? d->name : "NONE");
 }
 void fxt_show(t_eps* x) {
     if (!x->lkOn) return;
     const FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     const t_eps::Fx& F = *x->fx;
     std::string small, a, b;
     if (T.slot == 0) {
@@ -224,13 +229,13 @@ void fxt_show(t_eps* x) {
             b = "2 " + b2;
         }
     } else {
-        const Fx3Def* d = fx3_def(x);
+        const Fx3Def* d = fx3_def(x, cp);
         small = fxt_ctx(x);
         if (x->lk->mode == eps::Surface::Edit && d)
             small += std::string(" ") + d->pageTitle[std::clamp(T.page, 0, d->pages - 1)];
-        if (T.fx3byp) small += " BYPASS";
+        if (T.fxByp[cp]) small += " BYPASS";
         a = d ? d->name : "NONE";
-        b = d ? d->preset[std::clamp(T.fx3preset, 0, d->presets - 1)] : "";
+        b = d ? d->preset[std::clamp(T.fxPreset[cp], 0, d->presets - 1)] : "";
     }
     if (lk_drawing(x)) lk_screen(x, 10, small, a, b);
     else out_display_text(x, small, a + " " + b);
@@ -244,6 +249,7 @@ void fxt_value(t_eps* x, const std::string& label, const std::string& value) {
 // The value of encoder i (0-127) as it is now, -1 = nothing on it.
 int fxt_enc_value(t_eps* x, int i) {
     const FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     const t_eps::Fx& F = *x->fx;
     if (x->lk->mode == eps::Surface::Edit) {
         if (T.slot == 0) {
@@ -252,10 +258,10 @@ int fxt_enc_value(t_eps* x, int i) {
             const int c = pg[size_t(std::clamp(T.page, 0, int(pg.size()) - 1))].cell[i];
             return c < 0 ? -1 : fx_to127(F.m.params()[size_t(c)]);
         }
-        const Fx3Def* d = fx3_def(x);
+        const Fx3Def* d = fx3_def(x, cp);
         if (!d) return -1;
         const int c = d->page[std::clamp(T.page, 0, d->pages - 1)][i];
-        return c < 0 ? -1 : T.fx3val[c];
+        return c < 0 ? -1 : T.fxVal[cp][c];
     }
     if (T.slot == 0) {
         const std::vector<std::string> l1 = fxt_b1_list();
@@ -276,12 +282,12 @@ int fxt_enc_value(t_eps* x, int i) {
             default: return -1;
         }
     }
-    const Fx3Def* d = fx3_def(x);
+    const Fx3Def* d = fx3_def(x, cp);
     switch (i) {
-        case 0: return lk_n127(T.fx3, kFx3DefCount + 1);
-        case 1: return d ? lk_n127(T.fx3preset, d->presets) : -1;
-        case 4: return T.fx3lvl;
-        case 7: return T.fx3byp ? 127 : 0;
+        case 0: return lk_n127(T.fx[cp], kFx3DefCount + 1);
+        case 1: return d ? lk_n127(T.fxPreset[cp], d->presets) : -1;
+        case 4: return T.fxLvl[cp];
+        case 7: return T.fxByp[cp] ? 127 : 0;
         default: return -1;
     }
 }
@@ -302,6 +308,7 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
     if (!eps::Surface::ccPage(cc, pg, i)) return true;
     x->lk->fwPage = pg;
     FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     t_eps::Fx& F = *x->fx;
     const int prev = x->fbSent[i];
     x->fbSent[i] = v;
@@ -337,15 +344,14 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
             fx_page_out(x);
             return true;
         }
-        const Fx3Def* d = fx3_def(x);
+        const Fx3Def* d = fx3_def(x, cp);
         if (!d) return true;
         const int c = d->page[std::clamp(T.page, 0, d->pages - 1)][i];
         if (c < 0) { if (lk_drawing(x)) lk_screen(x, 14, "", "", ""); return true; }
-        T.fx3val[c] = v;
-        T.fx3text[c].clear();
+        T.fxVal[cp][c] = v;
         T.last = d->ctl[c];
         T.said = false;
-        fx3_out(x, std::string("ctl ") + d->ctl[c] + " " + std::to_string(fx3_raw(d, c, v)));
+        fx3_out(x, cp, std::string("ctl ") + d->ctl[c] + " " + std::to_string(fx3_raw(d, c, v)));
         // one screen only: the value as the effect says it (fx3msg display, at once), else its value
         if (!T.said) fxt_value(x, d->label[c], std::to_string(fx3_raw(d, c, v)));
         return true;
@@ -383,7 +389,7 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
                 return true;
             case 4: case 5:
                 (i == 4 ? T.lvl1 : T.lvl2) = v;
-                fxt_value(x, i == 4 ? "FX1 LEVEL" : "FX2 LEVEL", std::to_string(v));
+                fxt_value(x, i == 4 ? "BUS1 LEVEL" : "BUS2 LEVEL", std::to_string(v));
                 return true;
             case 7:
                 if ((v >= 64) != (F.mode == 0)) lk_send(x, v >= 64 ? "fx 0" : "fx 1");
@@ -394,11 +400,11 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
                 return true;
         }
     }
-    const Fx3Def* d = fx3_def(x);
+    const Fx3Def* d = fx3_def(x, cp);
     switch (i) {
         case 0: {
-            const int k = pick(T.fx3, kFx3DefCount + 1);
-            if (k != T.fx3) fx3_set(x, k);
+            const int k = pick(T.fx[cp], kFx3DefCount + 1);
+            if (k != T.fx[cp]) fx3_set(x, cp, k);
             fxt_show(x);
             for (int& f : x->fbSent) f = -1;
             lk_refresh(x, false);
@@ -407,21 +413,21 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         case 1:
             if (!d) return true;
             {
-                const int p = pick(T.fx3preset, d->presets);
-                if (p != T.fx3preset) fx3_preset(x, p);
+                const int p = pick(T.fxPreset[cp], d->presets);
+                if (p != T.fxPreset[cp]) fx3_preset(x, cp, p);
             }
             fxt_show(x);
             lk_refresh(x, false);
             return true;
         case 4:
-            T.fx3lvl = v;
-            fx3_level_out(x);
-            fxt_value(x, "FX3 LEVEL", std::to_string(v));
+            T.fxLvl[cp] = v;
+            fx3_level_out(x, cp);
+            fxt_value(x, cp ? "FX3 LEVEL" : "FX2 LEVEL", std::to_string(v));
             return true;
         case 7:
-            T.fx3byp = v >= 64;
-            fx3_level_out(x);
-            fxt_value(x, "BYPASS", T.fx3byp ? "ON" : "OFF");
+            T.fxByp[cp] = v >= 64;
+            fx3_level_out(x, cp);
+            fxt_value(x, "BYPASS", T.fxByp[cp] ? "ON" : "OFF");
             return true;
         default:
             if (lk_drawing(x)) lk_screen(x, 14, "", "", "");
@@ -429,22 +435,25 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
     }
 }
 
-// a value said by the FX3 effect (fx3msg display <title> <value>): shown when it was turned last
-void fxt_fx3_display(t_eps* x, const std::string& title, const std::string& value) {
+// a value said by effect slot fp (fxpmsg 2|3 display <title> <value>): shown when it was turned last
+void fxt_fx3_display(t_eps* x, int fp, const std::string& title, const std::string& value) {
     const FxTrk& T = *x->fxt;
-    const Fx3Def* d = fx3_def(x);
-    if (!x->lkOn || !T.on || T.slot != 1 || !d || x->lk->mode != eps::Surface::Edit) return;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
+    if (fp != cp) return;
+    const Fx3Def* d = fx3_def(x, cp);
+    if (!x->lkOn || !T.on || T.slot < 1 || !d || x->lk->mode != eps::Surface::Edit) return;
     std::string t = title;
     for (char& c : t) c = char(std::tolower(static_cast<unsigned char>(c)));
     t.erase(std::remove(t.begin(), t.end(), ' '), t.end());
     if (t != T.last) return;
     for (int i = 0; i < d->n; ++i)
-        if (T.last == d->ctl[i]) { x->fxt->fx3text[i] = value; x->fxt->said = true; fxt_value(x, d->label[i], value); }
+        if (T.last == d->ctl[i]) { x->fxt->said = true; fxt_value(x, d->label[i], value); }
 }
 
 // ---- pads --------------------------------------------------------------------------------
 void fxt_pad(t_eps* x, int i) {
     FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     t_eps::Fx& F = *x->fx;
     if (i == 15) {                                   // MODE
         T.cmdArm = -1e9;
@@ -456,7 +465,7 @@ void fxt_pad(t_eps* x, int i) {
         return;
     }
     if (x->lk->mode == eps::Surface::Play) {
-        if (i == 0 || i == 1) {
+        if (i >= 0 && i <= 2) {                      // EPS (FX1), FX2, FX3
             T.slot = i;
             T.page = 0;
             if (i == 0) fxt_sync_picker(x);
@@ -474,7 +483,7 @@ void fxt_pad(t_eps* x, int i) {
         const int c = T.slot == 0 ? std::clamp(T.cmd, 0, 2) : 2;
         if (T.cmdArm > 0 && now - T.cmdArm < 3 * eps::Surface::kTwiceMs) {
             T.cmdArm = -1e9;
-            if (T.slot == 1) { fx3_preset(x, 0); fxt_value(x, "INIT", "DONE"); }
+            if (T.slot >= 1) { fx3_preset(x, cp, 0); fxt_value(x, "INIT", "DONE"); }
             else if (c == 0) lk_send(x, "fxsave");
             else if (c == 1) lk_send(x, "fxcopy inst");
             else if (F.mode >= 3) { fx_set_mode(x, F.mode); fx_page_out(x); fxt_value(x, "INIT", "DONE"); }   // ROM: its defaults
@@ -496,7 +505,7 @@ void fxt_pad(t_eps* x, int i) {
         return;
     }
     T.cmdArm = -1e9;
-    const int pages = T.slot == 0 ? (F.m.loaded() ? int(fx_pages(F.m).size()) : 0) : (fx3_def(x) ? fx3_def(x)->pages : 0);
+    const int pages = T.slot == 0 ? (F.m.loaded() ? int(fx_pages(F.m).size()) : 0) : (fx3_def(x, cp) ? fx3_def(x, cp)->pages : 0);
     if (i < std::min(pages, 14)) {
         T.page = i;
         F.page = i;
@@ -508,16 +517,18 @@ void fxt_pad(t_eps* x, int i) {
 
 void fxt_colours(t_eps* x, int col[16]) {
     const FxTrk& T = *x->fxt;
+    const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     const t_eps::Fx& F = *x->fx;
     for (int i = 0; i < 16; ++i) col[i] = kFxtOff;
     if (x->lk->mode == eps::Surface::Play) {
         col[0] = kFxtGreen + (T.slot == 0 ? kFxtPulse : 0);
-        col[1] = (fx3_def(x) ? kFxtCyan : kFxtDim + kFxtCyan) + (T.slot == 1 ? kFxtPulse : 0);
+        for (int q = 0; q < 2; ++q)
+            col[1 + q] = (fx3_def(x, q) ? kFxtCyan : kFxtDim + kFxtCyan) + (T.slot == 1 + q ? kFxtPulse : 0);
         col[9] = kFxtDim + kFxtOrange;
         col[15] = kFxtBlue;
         return;
     }
-    const int pages = T.slot == 0 ? (F.m.loaded() ? int(fx_pages(F.m).size()) : 0) : (fx3_def(x) ? fx3_def(x)->pages : 0);
+    const int pages = T.slot == 0 ? (F.m.loaded() ? int(fx_pages(F.m).size()) : 0) : (fx3_def(x, cp) ? fx3_def(x, cp)->pages : 0);
     const int c = T.slot == 0 ? kFxtGreen : kFxtCyan;
     for (int i = 0; i < std::min(pages, 14); ++i) col[i] = i == T.page ? c + kFxtPulse : kFxtDim + c;
     col[14] = T.cmdArm > 0 && clock_gettimesince(0) - T.cmdArm < 3 * eps::Surface::kTwiceMs ? kFxtWhite + kFxtFlash : kFxtDim + kFxtWhite;
@@ -556,10 +567,12 @@ void fxt_perf_save(t_eps* x, FILE* f) {
     if (m >= 3) std::fprintf(f, "fxprog rom %d\n", m - 2);
     else if (m == 2 && !F.bankName.empty()) std::fprintf(f, "fxprog file %s\n", spaces_to_underscore(F.bankName).c_str());
     else if (m == 1) std::fprintf(f, "fxprog inst\n");
-    const Fx3Def* d = fx3_def(x);
-    std::fprintf(f, "fx3 %s %d %d %d", d ? d->name : "-", T.fx3preset, T.fx3lvl, T.fx3byp ? 1 : 0);
-    for (int i = 0; d && i < d->n; ++i) std::fprintf(f, " %d", T.fx3val[i]);
-    std::fprintf(f, "\n");
+    for (int cp = 0; cp < 2; ++cp) {                // FX2, FX3
+        const Fx3Def* d = fx3_def(x, cp);
+        std::fprintf(f, "fx%d %s %d %d %d", cp + 2, d ? d->name : "-", T.fxPreset[cp], T.fxLvl[cp], T.fxByp[cp] ? 1 : 0);
+        for (int i = 0; d && i < d->n; ++i) std::fprintf(f, " %d", T.fxVal[cp][i]);
+        std::fprintf(f, "\n");
+    }
 }
 void fxt_perf_load(t_eps* x, const std::vector<std::string>& lines) {
     FxTrk& T = *x->fxt;
@@ -584,20 +597,22 @@ void fxt_perf_load(t_eps* x, const std::vector<std::string>& lines) {
                     if (g_fxFileList[size_t(k)].rom < 0 && fx_file_name(k) == want) { fx_load_file(x, k); break; }
             }
             if (off) { x->fx->lastMode = x->fx->mode; fx_set_mode(x, 0); }
-        } else if (std::sscanf(l.c_str(), "fx3 %63s %d %d %d", nm, &a, &b, &c) == 4) {
+        } else if ((l.compare(0, 4, "fx2 ") == 0 || l.compare(0, 4, "fx3 ") == 0) &&
+                   std::sscanf(l.c_str() + 4, "%63s %d %d %d", nm, &a, &b, &c) == 4) {
+            const int cp = l[2] - '2';               // fx2: FX2, fx3: FX3
             int k = 0;
             for (int i = 0; i < kFx3DefCount; ++i) if (!std::strcmp(nm, kFx3Defs[i].name)) k = i + 1;
-            T.fx3preset = a;
-            T.fx3lvl = std::clamp(b, 0, 127);
-            T.fx3byp = c != 0;
-            fx3_set(x, k);
-            if (const Fx3Def* df = fx3_def(x)) {
-                T.fx3preset = std::clamp(a, 0, df->presets - 1);
+            T.fxPreset[cp] = a;
+            T.fxLvl[cp] = std::clamp(b, 0, 127);
+            T.fxByp[cp] = c != 0;
+            fx3_set(x, cp, k);
+            if (const Fx3Def* df = fx3_def(x, cp)) {
+                T.fxPreset[cp] = std::clamp(a, 0, df->presets - 1);
                 std::istringstream s(l);
                 std::string w;
                 for (int i = 0; i < 5 && (s >> w); ++i) {}
-                for (int i = 0; i < df->n && (s >> w); ++i) T.fx3val[i] = std::clamp(std::atoi(w.c_str()), 0, 127);
-                fx3_values_out(x);
+                for (int i = 0; i < df->n && (s >> w); ++i) T.fxVal[cp][i] = std::clamp(std::atoi(w.c_str()), 0, 127);
+                fx3_values_out(x, cp);
             }
         }
     }
@@ -609,7 +624,7 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
     auto num = [&](int i, int def) { return argc > i ? static_cast<int>(atom_getfloat(argv + i)) : def; };
     auto sym = [&](int i) { return argc > i && argv[i].a_type == A_SYMBOL ? std::string(atom_getsymbol(argv + i)->s_name) : std::string(); };
     if (w == "fxtrk") {
-        if (sym(0) == "slot") { T.slot = std::clamp(num(1, 0), 0, 1); if (T.on) { fxt_show(x); lk_refresh(x, true); } }
+        if (sym(0) == "slot") { T.slot = std::clamp(num(1, 0), 0, 2); if (T.on) { fxt_show(x); lk_refresh(x, true); } }
         else fxt_enter(x, num(0, 1) != 0);
         return true;
     }
@@ -623,43 +638,50 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
         fx_page_out(x);
         return true;
     }
-    if (w == "fx3") {                                // fx3 <name>|none
-        const std::string n = sym(0);
-        int k = 0;
-        for (int i = 0; i < kFx3DefCount; ++i) if (n == kFx3Defs[i].name) k = i + 1;
-        fx3_set(x, k);
-        return true;
-    }
-    if (w == "fx3ctl") {                             // fx3ctl <name> <0-127>
-        const Fx3Def* d = fx3_def(x);
-        for (int i = 0; d && i < d->n; ++i)
-            if (sym(0) == d->ctl[i]) {
-                T.fx3val[i] = std::clamp(num(1, 0), 0, 127);
-                fx3_out(x, "ctl " + sym(0) + " " + std::to_string(fx3_raw(d, i, T.fx3val[i])));
-            }
-        return true;
-    }
-    if (w == "fx3preset") { fx3_preset(x, num(0, 0)); return true; }
-    if (w == "fx3level") { T.fx3lvl = std::clamp(num(0, 100), 0, 127); fx3_level_out(x); return true; }
-    if (w == "fx3bypass") { T.fx3byp = num(0, 1) != 0; fx3_level_out(x); return true; }
-    if (w == "fx3msg") {                             // from epsp-fx3: dump <name> v0 .., display <t> <v>
-        const std::string what = sym(0);
-        const Fx3Def* d = fx3_def(x);
-        if (what == "dump" && d) {
-            for (int i = 0; i < d->n; ++i)           // each control from its place in the dump
-                if (d->dump[i] + 2 < argc) T.fx3val[i] = fx3_pos(d, i, num(d->dump[i] + 2, 0));
-            if (T.on) lk_refresh(x, false);
-        } else if (what == "display" && argc >= 3) {
-            std::string v;
-            for (int i = 2; i < argc; ++i) {
-                char b[64];
-                if (argv[i].a_type == A_SYMBOL) std::snprintf(b, sizeof b, "%s", atom_getsymbol(argv + i)->s_name);
-                else std::snprintf(b, sizeof b, "%g", atom_getfloat(argv + i));
-                v += (v.empty() ? "" : " ") + std::string(b);
-            }
-            fxt_fx3_display(x, sym(1), v);
+    // fx2 | fx3 ...: the effect of FX2 / FX3; fxpmsg 2|3 ...: what epsp-fx 2 / 3 reports
+    const bool fxw = w.size() >= 3 && w[0] == 'f' && w[1] == 'x' && (w[2] == '2' || w[2] == '3');
+    if (fxw || w == "fxpmsg") {
+        const int cp = fxw ? w[2] - '2' : std::clamp(num(0, 2), 2, 3) - 2;
+        const std::string rest = fxw ? w.substr(3) : std::string("msg");
+        if (!fxw) { --argc; ++argv; }               // fxpmsg: after the slot
+        if (rest.empty()) {                          // fx2 <name>|none
+            const std::string n = sym(0);
+            int k = 0;
+            for (int i = 0; i < kFx3DefCount; ++i) if (n == kFx3Defs[i].name) k = i + 1;
+            fx3_set(x, cp, k);
+            return true;
         }
-        return true;
+        if (rest == "ctl") {                         // fx2ctl <name> <0-127>
+            const Fx3Def* d = fx3_def(x, cp);
+            for (int i = 0; d && i < d->n; ++i)
+                if (sym(0) == d->ctl[i]) {
+                    T.fxVal[cp][i] = std::clamp(num(1, 0), 0, 127);
+                    fx3_out(x, cp, "ctl " + sym(0) + " " + std::to_string(fx3_raw(d, i, T.fxVal[cp][i])));
+                }
+            return true;
+        }
+        if (rest == "preset") { fx3_preset(x, cp, num(0, 0)); return true; }
+        if (rest == "level") { T.fxLvl[cp] = std::clamp(num(0, 100), 0, 127); fx3_level_out(x, cp); return true; }
+        if (rest == "bypass") { T.fxByp[cp] = num(0, 1) != 0; fx3_level_out(x, cp); return true; }
+        if (rest == "msg") {                         // dump <name> v0 .., display <t> <v>
+            const std::string what = sym(0);
+            const Fx3Def* d = fx3_def(x, cp);
+            if (what == "dump" && d) {
+                for (int i = 0; i < d->n; ++i)       // each control from its place in the dump
+                    if (d->dump[i] + 2 < argc) T.fxVal[cp][i] = fx3_pos(d, i, num(d->dump[i] + 2, 0));
+                if (T.on) lk_refresh(x, false);
+            } else if (what == "display" && argc >= 3) {
+                std::string v;
+                for (int i = 2; i < argc; ++i) {
+                    char b[64];
+                    if (argv[i].a_type == A_SYMBOL) std::snprintf(b, sizeof b, "%s", atom_getsymbol(argv + i)->s_name);
+                    else std::snprintf(b, sizeof b, "%g", atom_getfloat(argv + i));
+                    v += (v.empty() ? "" : " ") + std::string(b);
+                }
+                fxt_fx3_display(x, cp, sym(1), v);
+            }
+            return true;
+        }
     }
     return false;
 }

@@ -35,7 +35,7 @@ int main() {
     bool changed = false;
     // PLAY (TRACK MODE): CC page 1 = T1 TRACK, page 2 = P1, page 3 = P2, the others nothing
     CHECK(S.encoder(21, changed) == 1 && !changed && S.page == page("T1"));   // T1 cell 2: PAN
-    CHECK(S.encoder(Surface::ccOf(0, 6), changed) == 6);               // T1 cell 7: FX3 SEND
+    CHECK(S.encoder(Surface::ccOf(0, 6), changed) == -1);              // T1 cell 7 is free
     CHECK(S.encoder(Surface::ccOf(0, 7), changed) == 7);               // T1 cell 8: OUTPUT
     CHECK(S.encoder(29, changed) == 1 && changed && S.page == page("P1"));
     CHECK(S.encoder(Surface::ccOf(2, 4), changed) == 4 && changed && S.page == page("P2"));   // FX MIX

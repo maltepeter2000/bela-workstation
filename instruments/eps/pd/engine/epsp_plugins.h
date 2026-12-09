@@ -21,13 +21,13 @@ struct Fx3Def { const char *name; int n; const char *ctl[24]; const char *label[
                 int presets; const char *preset[8]; const char *presetMsg[8];
                 int pages; const char *pageTitle[4]; int page[4][8]; };
 static const Fx3Def kFx3Defs[] = {
-    {"sverb", 10, {"dry", "wet", "room", "decay", "early", "detune", "lowcut", "lowdamp", "highcut", "highdamp"}, {"DRY", "WET", "ROOM", "DECAY", "EARLY", "DETUNE", "LOW CUT", "LOW DAMP", "HIGH CUT", "HIGH DAMP"}, {0, 64, 50, 41, 88, 35, 64, 41, 106, 78},
+    {"sverb", 10, {"dry", "wet", "room", "decay", "early", "detune", "lowcut", "lowdamp", "highcut", "highdamp"}, {"DRY", "WET", "ROOM", "DECAY", "EARLY", "DETUNE", "LOW CUT", "LOW DAMP", "HIGH CUT", "HIGH DAMP"}, {64, 64, 50, 41, 88, 35, 64, 41, 106, 78},
      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {127, 127, 127, 127, 127, 127, 127, 127, 127, 127}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 9},
-     2, {"DEFAULT", "AMBIENT"}, {"defaults", "defaults,preset ambient"},
+     2, {"DEFAULT", "AMBIENT"}, {"defaults,dry 64", "defaults,preset ambient,dry 64"},
      2, {"REVERB", "TONE"}, {{2, 3, 4, 5, 1, 0, -1, -1}, {6, 7, 8, 9, -1, -1, -1, -1}}},
-    {"vrs23", 24, {"inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph", "nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"}, {"INPUT", "REGEN", "DELAY KEY", "REVERB", "FINE", "SWEEP", "DEPTH", "TONE", "RETURN", "MIX", "VOLUME", "FX ON", "FX LEVEL", "ECHO MAX", "REV MAX", "EMPHASIS", "NOISE", "DRIVE", "CLOCK ART", "BIAS", "IN CLIP", "COMP CLIP", "AA FILTER", "RK FILTER"}, {64, 0, 127, 0, 0, 40, 0, 64, 100, 127, 100, 127, 64, 100, 70, 127, 50, 64, 0, 78, 58, 54, 64, 64},
+    {"vrs23", 24, {"inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph", "nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"}, {"INPUT", "REGEN", "DELAY KEY", "REVERB", "FINE", "SWEEP", "DEPTH", "TONE", "RETURN", "MIX", "VOLUME", "FX ON", "FX LEVEL", "ECHO MAX", "REV MAX", "EMPHASIS", "NOISE", "DRIVE", "CLOCK ART", "BIAS", "IN CLIP", "COMP CLIP", "AA FILTER", "RK FILTER"}, {64, 0, 127, 0, 0, 40, 0, 64, 100, 64, 100, 127, 64, 100, 70, 127, 50, 64, 0, 78, 58, 54, 64, 64},
      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {127, 127, 3, 1, 127, 127, 127, 127, 127, 127, 127, 1, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127}, {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 9, 28, 26, 27, 21, 15, 16, 22, 29, 30, 31, 17, 19},
-     3, {"DEFAULT", "ECHO", "REVERB"}, {"defaults,mix 127", "defaults,mix 127,mode 0,key 2,regn 70", "defaults,mix 127,mode 1,key 3,regn 90"},
+     3, {"DEFAULT", "ECHO", "REVERB"}, {"defaults", "defaults,mode 0,key 2,regn 70", "defaults,mode 1,key 3,regn 90"},
      3, {"FRONT", "OUT", "BBD"}, {{0, 1, 2, 3, 4, 5, 6, 7}, {8, 9, 10, 11, 12, 13, 14, 15}, {16, 17, 18, 19, 20, 21, 22, 23}}},
 };
 constexpr int kFx3DefCount = 2;
