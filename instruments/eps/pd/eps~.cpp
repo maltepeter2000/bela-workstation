@@ -925,6 +925,7 @@ struct FxTrk {
     double cmdArm = -1e9;
     int cmd = 0;                         // EDIT CMD: the command chosen (encoder 1)
     std::string last;                    // FX3: the parameter turned last (its value shown)
+    bool said = false;                   // FX3: the effect has said that value (shown)
     // FX3
     int fx3 = 0;                         // index into kFx3Defs + 1, 0 none
     int fx3preset = 0;

@@ -336,8 +336,10 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         T.fx3val[c] = v;
         T.fx3text[c].clear();
         T.last = d->ctl[c];
-        fxt_value(x, d->label[c], std::to_string(v));    // the effect says it in its units at once
+        T.said = false;
         fx3_out(x, std::string("ctl ") + d->ctl[c] + " " + std::to_string(v));
+        // one screen only: the value as the effect says it (fx3msg display, at once), else 0-127
+        if (!T.said) fxt_value(x, d->label[c], std::to_string(v));
         return true;
     }
     if (T.slot == 0) {
@@ -429,7 +431,7 @@ void fxt_fx3_display(t_eps* x, const std::string& title, const std::string& valu
     t.erase(std::remove(t.begin(), t.end(), ' '), t.end());
     if (t != T.last) return;
     for (int i = 0; i < d->n; ++i)
-        if (T.last == d->ctl[i]) { x->fxt->fx3text[i] = value; fxt_value(x, d->label[i], value); }
+        if (T.last == d->ctl[i]) { x->fxt->fx3text[i] = value; x->fxt->said = true; fxt_value(x, d->label[i], value); }
 }
 
 // ---- pads --------------------------------------------------------------------------------
