@@ -45,10 +45,12 @@ go into this folder too; they are not in git, so `git pull` never touches them.
 | `cz1~` | Mac | Bela Gem | `cz1~-help.pd` |
 | `cz4~` | Mac | Bela Gem | `cz4~-help.pd` |
 | `d50~` | Mac | Bela Gem | `d50~-help.pd` |
+| `dep5~` | Mac | Bela Gem | `dep5~-help.pd` |
 | `epsfx~` | Mac | Bela Gem | `epsfx~-help.pd` |
 | `eps~` | Mac | Bela Gem | `eps~-help.pd` |
 | `juno~` | Mac | Bela Gem | `juno~-help.pd` |
 | `pdoly8~` | Mac | Bela Gem | `pdoly8~-help.pd` |
+| `re3~` | Mac | Bela Gem | `re3~-help.pd` |
 | `sverb~` | Mac | Bela Gem | `sverb~-help.pd` |
 | `tx81zn~` | Mac | Bela Gem | `tx81zn~-help.pd` |
 | `tx81z~` | Mac | Bela Gem | `tx81z~-help.pd` |
