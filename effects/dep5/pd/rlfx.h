@@ -54,6 +54,7 @@ struct Worker {
     int n = 64;
     std::vector<float> in[kRing][2], out[kRing][2];
     std::atomic<uint64_t> produced{0}, done{0};   // blocks given by the audio thread, blocks done
+    std::atomic<uint64_t> workNs{0}, workMaxNs{0}, workBlocks{0};   // the time the blocks took (the console)
     std::mutex m;
     std::vector<std::function<void()>> cmds;   // what touches the unit: between two blocks
     std::function<void(const float*, const float*, float*, float*, int)> proc;
@@ -62,8 +63,11 @@ struct Worker {
 // A normal Linux thread. A thread made from Pd inherits its realtime policy (on the Bela SCHED_FIFO), and a
 // realtime thread that computes without a pause is killed by the system's RLIMIT_RTTIME ("CPU time limit
 // exceeded"): the emulation and the boot run as normal threads.
-inline void normal_thread() {
+inline void normal_thread(const char* name = nullptr) {
 #ifndef _WIN32
+#ifdef __linux__
+    if (name) pthread_setname_np(pthread_self(), name);   // ps -T, top -H show it
+#endif
     sched_param sp{};
     sp.sched_priority = 0;
     pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
@@ -71,7 +75,7 @@ inline void normal_thread() {
 }
 
 inline void worker_loop(Worker* w) {
-    normal_thread();
+    normal_thread("rlfx-worker");
     auto lastWork = std::chrono::steady_clock::now();
     while (!w->quit.load(std::memory_order_acquire)) {
         std::vector<std::function<void()>> c;
@@ -83,9 +87,14 @@ inline void worker_loop(Worker* w) {
         const uint64_t d = w->done.load(std::memory_order_relaxed);
         if (d < w->produced.load(std::memory_order_acquire)) {
             const int k = int(d % kRing);
+            const auto t0 = std::chrono::steady_clock::now();
             w->proc(w->in[k][0].data(), w->in[k][1].data(), w->out[k][0].data(), w->out[k][1].data(), w->n);
             w->done.store(d + 1, std::memory_order_release);
             lastWork = std::chrono::steady_clock::now();
+            const uint64_t ns = uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(lastWork - t0).count());
+            w->workNs.fetch_add(ns, std::memory_order_relaxed);
+            w->workBlocks.fetch_add(1, std::memory_order_relaxed);
+            if (ns > w->workMaxNs.load(std::memory_order_relaxed)) w->workMaxNs.store(ns, std::memory_order_relaxed);
             continue;
         }
         // waiting for the next block: while blocks come (the DSP runs), yield instead of sleeping. A sleep of
@@ -103,6 +112,8 @@ inline void worker_loop(Worker* w) {
 #endif
     }
 }
+
+inline bool verbose_load = false;   // load 1: the console line every 5 s, also without late blocks
 
 inline std::string join(const std::string& a, const std::string& b) {
     if (a.empty()) return b;
@@ -261,7 +272,7 @@ template <class T> void start_boot(Obj<T>* x) {
     const std::string lib = S.library;
     const float sr = float(S.sr);
     S.boot = std::thread([x, lib, sr] {
-        normal_thread();
+        normal_thread("rlfx-boot");
         std::string err;
         auto u = T::Unit::boot(lib, sr, err);
         x->s->bootErr = err;
@@ -532,6 +543,8 @@ template <class T> void message(Obj<T>* x, t_symbol* s, int argc, t_atom* argv) 
         const bool on = v != 0;
         if (on && !S.threaded) { S.threaded = true; start_worker(x); }
         else if (!on && S.threaded) { S.threaded = false; stop_worker(x); }
+    } else if (w == "load") {                  // load 1: the worker's time per block every 5 s to the console
+        verbose_load = v != 0;
     } else if (w == "status") {
         t_atom a[6];
         SETFLOAT(a, S.unit ? 1 : 0);
@@ -574,11 +587,18 @@ template <class T> void poll(Obj<T>* x) {
     }
     if (++S.polls >= 100) {                   // about every 5 s: late blocks to the console, if any
         S.polls = 0;
-        if (S.overruns != S.overrunsShown) {
-            const Worker* W = S.worker;
-            post("%s: %ld blocks late (last seconds), delay %d blocks", T::kName, S.overruns - S.overrunsShown,
-                 W ? int(W->produced.load() - S.consumed) : 0);
+        Worker* W = S.worker;
+        if (S.overruns != S.overrunsShown || verbose_load) {
+            // the time a block took on the worker, of the block's own time (above 100 %: too slow)
+            const uint64_t b = W ? W->workBlocks.exchange(0) : 0;
+            const double per = S.sr > 0 && S.n > 0 ? 1e9 * S.n / S.sr : 1.0;
+            const double avg = b ? 100.0 * double(W->workNs.exchange(0)) / double(b) / per : 0.0;
+            const double mx = W ? 100.0 * double(W->workMaxNs.exchange(0)) / per : 0.0;
+            post("%s: %ld blocks late (last seconds), delay %d blocks, a block takes %.0f %% of its time (max %.0f %%)",
+                 T::kName, S.overruns - S.overrunsShown, W ? int(W->produced.load() - S.consumed) : 0, avg, mx);
             S.overrunsShown = S.overruns;
+        } else if (W) {
+            W->workBlocks.store(0); W->workNs.store(0); W->workMaxNs.store(0);
         }
     }
     if (S.asleep != S.asleepShown) {
