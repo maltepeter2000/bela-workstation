@@ -130,6 +130,8 @@ struct Obj {
         uint64_t consumed = 0;                // blocks of the ring the audio thread took
         std::mutex mx;                        // changed, showAll (the worker writes them)
         long overruns = 0;
+        long overrunsShown = 0;               // the console: late blocks of the last seconds
+        int polls = 0;
         // idle
         double quietIn = 0, stillOut = 0;
         bool asleep = false, asleepShown = false;
@@ -383,6 +385,8 @@ template <class T> t_int* perform(t_int* w) {
         std::copy(inL, inL + n, W->in[k][0].data());
         std::copy(inR, inR + n, W->in[k][1].data());
     }
+    // the worker far ahead (it caught up after late blocks): back to kLead behind, the blocks between dropped
+    if (d > S.consumed + uint64_t(kLead) + 1) S.consumed = d - uint64_t(kLead);
     // the output: the oldest block, kLead behind (until then the ring fills)
     if (p >= uint64_t(kLead) && S.consumed < d) {
         const int k = int(S.consumed % kRing);
@@ -545,6 +549,15 @@ template <class T> void poll(Obj<T>* x) {
     }
     if (all) {
         for (int k = 0; k < T::kControls; ++k) report(x, k);
+    }
+    if (++S.polls >= 100) {                   // about every 5 s: late blocks to the console, if any
+        S.polls = 0;
+        if (S.overruns != S.overrunsShown) {
+            const Worker* W = S.worker;
+            post("%s: %ld blocks late (last seconds), delay %d blocks", T::kName, S.overruns - S.overrunsShown,
+                 W ? int(W->produced.load() - S.consumed) : 0);
+            S.overrunsShown = S.overruns;
+        }
     }
     if (S.asleep != S.asleepShown) {
         S.asleepShown = S.asleep;
