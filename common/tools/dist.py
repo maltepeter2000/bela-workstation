@@ -138,7 +138,7 @@ def collect():
             put(n, os.path.join(fx, n))
     for proj in ("instruments/juno/bela/juno", "instruments/tx81z/bela/tx81zn-pd",
                  "instruments/tx81z/bela/tx81z-pd", "rack/bela/rack4", "instruments/eps/bela/eps",
-                 "effects/dep5/bela/dep5test"):
+                 "effects/dep5/bela/dep5test", "effects/re3/bela/re3test"):
         src = os.path.join(REPO, proj)
         files["bela-projects/" + os.path.basename(proj)] = src
     return files
