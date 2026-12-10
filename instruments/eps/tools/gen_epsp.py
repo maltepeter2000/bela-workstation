@@ -158,6 +158,18 @@ FX3 = {
                    "Gate Reverb", "Reverse Gate 360", "Reverse Gate 480", "Slap Back Short", "Slap Back Mid",
                    "Slap Back Long", "Twisted Space", "Space"])],
                "pages": [("D-50", ["type", "balance", "level"])]},
+    # Airwindows TapeDelay2 (effects/tapedelay, MIT): a tape echo, the time by the tape speed; light (Bela too)
+    "tapedly": {"obj": "tapedelay~", "input": "stereo",
+                "ctls": [("time", "TIME", 0, 127, 43, 0, "Delay Time"), ("regen", "REGEN", 0, 127, 64, 1, "Regen"),
+                         ("freq", "FREQ", 0, 127, 64, 2, "Tone Freq"), ("reso", "RESO", 0, 127, 0, 3, "Tone Reso"),
+                         ("flutter", "FLUTTER", 0, 127, 0, 4, "Flutter"), ("mix", "MIX", 0, 127, 127, 5, "Dry/Wet")],
+                "presets": [("DEFAULT", ["defaults"]),
+                            ("SLAP", ["defaults", "time 8", "regen 20", "freq 90"]),
+                            ("ECHO", ["defaults", "time 50", "regen 75", "freq 60"]),
+                            ("DUB", ["defaults", "time 70", "regen 105", "freq 35", "reso 40", "flutter 30"]),
+                            ("WOBBLE", ["defaults", "time 45", "regen 80", "flutter 110"]),
+                            ("LONG", ["defaults", "time 115", "regen 90", "freq 50"])],
+                "pages": [("TAPE", ["time", "regen", "freq", "reso", "flutter", "mix"])]},
 }
 
 

@@ -57,5 +57,10 @@ static const Fx3Def kFx3Defs[] = {
      {"Reverb Type", "Reverb Balance", "Reverb Level"},
      32, {"01 SMALL HALL", "02 MEDIUM HALL", "03 LARGE HALL", "04 CHAPEL", "05 BOX", "06 SMALL METAL ROOM", "07 SMALL ROOM", "08 MEDIUM ROOM", "09 MEDIUM LARGE ROOM", "10 LARGE ROOM", "11 SINGLE DELAY 102", "12 CROSS DELAY 180", "13 CROSS DELAY 224", "14 CROSS DELAY 148", "15 SHORT GATE", "16 LONG GATE", "17 BRIGHT HALL", "18 LARGE CAVE", "19 STEEL PAN", "20 DELAY 248", "21 DELAY 338", "22 CROSS DELAY 157", "23 CROSS DELAY 252", "24 CROSS DELAY 274", "25 GATE REVERB", "26 REVERSE GATE 360", "27 REVERSE GATE 480", "28 SLAP BACK SHORT", "29 SLAP BACK MID", "30 SLAP BACK LONG", "31 TWISTED SPACE", "32 SPACE"}, {"defaults,type 1", "defaults,type 2", "defaults,type 3", "defaults,type 4", "defaults,type 5", "defaults,type 6", "defaults,type 7", "defaults,type 8", "defaults,type 9", "defaults,type 10", "defaults,type 11", "defaults,type 12", "defaults,type 13", "defaults,type 14", "defaults,type 15", "defaults,type 16", "defaults,type 17", "defaults,type 18", "defaults,type 19", "defaults,type 20", "defaults,type 21", "defaults,type 22", "defaults,type 23", "defaults,type 24", "defaults,type 25", "defaults,type 26", "defaults,type 27", "defaults,type 28", "defaults,type 29", "defaults,type 30", "defaults,type 31", "defaults,type 32"},
      1, {"D-50"}, {{0, 1, 2, -1, -1, -1, -1, -1}}, 0},
+    {"tapedly", 6, {"time", "regen", "freq", "reso", "flutter", "mix"}, {"TIME", "REGEN", "FREQ", "RESO", "FLUTTER", "MIX"}, {43, 64, 64, 0, 0, 127},
+     {0, 0, 0, 0, 0, 0}, {127, 127, 127, 127, 127, 127}, {0, 1, 2, 3, 4, 5},
+     {"Delay Time", "Regen", "Tone Freq", "Tone Reso", "Flutter", "Dry/Wet"},
+     6, {"DEFAULT", "SLAP", "ECHO", "DUB", "WOBBLE", "LONG"}, {"defaults", "defaults,time 8,regen 20,freq 90", "defaults,time 50,regen 75,freq 60", "defaults,time 70,regen 105,freq 35,reso 40,flutter 30", "defaults,time 45,regen 80,flutter 110", "defaults,time 115,regen 90,freq 50"},
+     1, {"TAPE"}, {{0, 1, 2, 3, 4, 5, -1, -1}}, 0},
 };
-constexpr int kFx3DefCount = 7;
+constexpr int kFx3DefCount = 8;

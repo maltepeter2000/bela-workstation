@@ -396,7 +396,7 @@ MESSAGES = [
     "  fxtrk slot 0-2: EPS / SEND 1 / SEND 2. fxlevel 1 / 2: bus",
     "  1 / 2 into the EPS effect. fxfollow 0 / 1: INST FX FOLLOW.",
     "fx2 <name> / none: the SEND 1 effect (sverb, vrs23, vrsecho,",
-    "  vrshall, dep5, re3, d50rev), fx2ctl",
+    "  vrshall, dep5, re3, d50rev, tapedly), fx2ctl",
     "  <name> 0-127, fx2preset k, fx2level 0-127, fx2bypass",
     "  0 / 1, fx3 ... the same for SEND 2 (to epsp-fx 2 / 3: fxp",
     "  2|3 load / ctl / level, outlet 3).",
@@ -760,14 +760,14 @@ EPSP = [
     "SVERB: sverb~, VRS23: vrs23~ the Dynacord VRS 23 echo / reverb - Mac only - too heavy for the Bela, "
     "VRSECHO / VRSHALL: the minimal VRS 23 echo and reverb vrsm-echo~ / vrsm-hall~, light enough for the Bela, "
     "DEP5: dep5~ the Roland DEP-5 on its own firmware - Mac only for now (Gearmulator, a thread of its own, the ROM of your unit beside the "
-    "externals, without it the slot stays silent), RE3: re3~ the Roland RE-3 Space Echo the same way - Mac only for now, D50REV: d50rev~ the reverb of d50~ (the 32 D-50 types), "
+    "externals, without it the slot stays silent), RE3: re3~ the Roland RE-3 Space Echo the same way - Mac only for now, D50REV: d50rev~ the reverb of d50~ (the 32 D-50 types), TAPEDLY: tapedelay~ Airwindows TapeDelay2, a tape echo, "
     "made when chosen), 2 its preset (sverb DEFAULT, "
-    "AMBIENT, vrs23 DEFAULT, ECHO, REVERB, vrsecho DEFAULT, SLAP, LONG, vrshall DEFAULT, SMALL, LARGE, dep5 its 99 factory memories, re3 its 25, d50rev the 32 types), 5 its level, 8 BYPASS. "
+    "AMBIENT, vrs23 DEFAULT, ECHO, REVERB, vrsecho DEFAULT, SLAP, LONG, vrshall DEFAULT, SMALL, LARGE, dep5 its 99 factory memories, re3 its 25, d50rev the 32 types, tapedly DEFAULT SLAP ECHO DUB WOBBLE LONG), 5 its level, 8 BYPASS. "
     "EDIT (pad 16) on the FX track: the pads are the pages of the slot, the encoders their "
     "parameters. EPS: page 1 MIX (the variation, the mixes and levels of the buses), then one "
     "page per part of the program as its parameter names tell (REVERB, CHORUS, DELAY, DIST, "
     "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. SEND 1 / 2: their pages "
-    "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD, vrsecho: ECHO - TIME REGEN TONE RETURN DRY, vrshall: HALL - SIZE ..., dep5: ALGO, REVERB, CHO DLY, EQ - the values in the unit's steps, BALANCE always 100, re3: RE-3 - MODE WARMTH ECHO RATE INTENSITY REVERB INPUT, d50rev: D-50 - TYPE BALANCE LEVEL). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
+    "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD, vrsecho: ECHO - TIME REGEN TONE RETURN DRY, vrshall: HALL - SIZE ..., dep5: ALGO, REVERB, CHO DLY, EQ - the values in the unit's steps, BALANCE always 100, re3: RE-3 - MODE WARMTH ECHO RATE INTENSITY REVERB INPUT, d50rev: D-50 - TYPE BALANCE LEVEL, tapedly: TAPE - TIME REGEN FREQ RESO FLUTTER MIX). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
     "COPY TO INST, INIT - SEND 1 / 2: INIT), CMD again runs it. A performance keeps the FX track (the "
     "EPS program, levels, INST FX, SEND 1 and 2 with their values). The presets are wet only "
     "(sverb dry 0, vrs23 mix 127, vrsecho / vrshall DRY 0): the dry signal comes through the tracks.",
