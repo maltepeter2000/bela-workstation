@@ -44,7 +44,8 @@ des Patches legen (oder `[dep5~ roms]`). Der Branch `pd` ignoriert `*.bin`, `git
 ## CPU
 
 Mit der echten Firmware 1.6 auf x86 (Xeon): 6 % eines Kerns, Boot 0,01 s (rlfx-bench, Clap alle 2 s).
-Auf dem Cortex-A53 grob geschätzt 30–50 %, also ein eigener Kern pro Instanz. Gemessen ist das auf dem Gem
+Auf dem Gem gemessen (rlfx-bench): dep5 80 % eines Kerns (schlechtester Block 108 %), re3 77 % (105 %). Deshalb
+läuft die Emulation mit einem Ring von 16 Blöcken, 6 Blöcke hinter dem Eingang, in einem normalen Thread. Gemessen ist das auf dem Gem
 noch nicht: `make bench-gem` baut
 `../../build/bela-gem/rlfx-bench`; auf dem Bela mit den ROMs `./rlfx-bench <rom-ordner>` zeigt Bootzeit und
 Kernanteil von dep5~ und re3~.

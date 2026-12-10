@@ -6,8 +6,11 @@
 //   - controls 0-127 by name (vrs23~ / skandrums protocol), val <control> <raw> in the unit's own steps
 //   - the ROM is read from the library folder (default: the folder of the patch); the unit boots on a thread of
 //     its own, the object passes the dry signal until it is ready
-//   - thread 1 (default with more than one core): the emulation runs on a core of its own, one block later; the
-//     audio thread only copies blocks, a block the worker did not finish in time comes out silent (status: overruns)
+//   - thread 1 (default with more than one core): the emulation runs on a thread of its own, kLead blocks later
+//     (a ring of kRing blocks): the audio thread only copies blocks. A block the worker has not finished when
+//     it is due comes out silent and the delay grows by a block (up to the ring), so a slow block does not
+//     cost the next ones (status: overruns). The worker is a normal thread: MIDI and the rest of the system
+//     keep their time beside it (the Bela Gem: about 80 % of a core for one unit)
 //   - idle 1 (default): with a silent input and an output that has stood still for a second the emulation sleeps,
 //     the output holds its last value; the first input sample or a change of a control wakes it
 #pragma once
@@ -23,6 +26,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -41,23 +45,33 @@ struct Control {
     int sendDefault, insertDefault;
 };
 
+constexpr int kRing = 16;   // blocks the ring holds (64 at 44.1 kHz: 23 ms)
+constexpr int kLead = 6;    // blocks the output starts behind the input (64: 8.7 ms)
+
 struct Worker {
     std::thread th;
-    std::atomic<int> state{0};   // 0 idle, 1 a block to do, 2 done
     std::atomic<bool> quit{false};
-    std::function<void()> job;
+    int n = 64;
+    std::vector<float> in[kRing][2], out[kRing][2];
+    std::atomic<uint64_t> produced{0}, done{0};   // blocks given by the audio thread, blocks done
+    std::mutex m;
+    std::vector<std::function<void()>> cmds;   // what touches the unit: between two blocks
+    std::function<void(const float*, const float*, float*, float*, int)> proc;
 };
 
 inline void worker_loop(Worker* w) {
-#ifndef _WIN32
-    sched_param sp{};
-    sp.sched_priority = 50;
-    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // if allowed; else a normal thread
-#endif
     while (!w->quit.load(std::memory_order_acquire)) {
-        if (w->state.load(std::memory_order_acquire) == 1) {
-            w->job();
-            w->state.store(2, std::memory_order_release);
+        std::vector<std::function<void()>> c;
+        {
+            std::lock_guard<std::mutex> l(w->m);
+            c.swap(w->cmds);
+        }
+        for (auto& f : c) f();
+        const uint64_t d = w->done.load(std::memory_order_relaxed);
+        if (d < w->produced.load(std::memory_order_acquire)) {
+            const int k = int(d % kRing);
+            w->proc(w->in[k][0].data(), w->in[k][1].data(), w->out[k][0].data(), w->out[k][1].data(), w->n);
+            w->done.store(d + 1, std::memory_order_release);
             continue;
         }
 #ifndef _WIN32
@@ -112,8 +126,9 @@ struct Obj {
         int monoMode = -1;                    // -1 auto, 0 off, 1 on
         bool mono = false;
         Worker* worker = nullptr;
-        std::vector<float> buf[6];            // worker: in L R, out L R; 4 5: scratch
-        std::vector<std::function<void()>> queue;
+        std::vector<float> buf[6];            // 4 5: scratch (no worker)
+        uint64_t consumed = 0;                // blocks of the ring the audio thread took
+        std::mutex mx;                        // changed, showAll (the worker writes them)
         long overruns = 0;
         // idle
         double quietIn = 0, stillOut = 0;
@@ -143,24 +158,14 @@ template <class T> int find_control(const char* name) {
     return -1;
 }
 
-template <class T> bool worker_busy(Obj<T>* x) {
-    return x->s->worker && x->s->worker->state.load(std::memory_order_acquire) == 1;
-}
-// Whatever touches the unit: at once, or, while the worker runs a block, when it is done (next DSP tick).
-template <class T> void flush(Obj<T>* x) {
-    auto& S = *x->s;
-    if (worker_busy(x) || S.queue.empty()) return;
-    std::vector<std::function<void()>> q;
-    q.swap(S.queue);
-    for (auto& f : q) f();
-}
+// Whatever touches the unit: at once without a worker, else on the worker between two blocks.
 template <class T> void run(Obj<T>* x, std::function<void()> f) {
     x->s->asleep = false;                       // a change wakes the emulation
-    if (!worker_busy(x)) {
-        flush(x);
-        f();
+    if (x->s->worker) {
+        std::lock_guard<std::mutex> l(x->s->worker->m);
+        x->s->worker->cmds.push_back(std::move(f));
     } else {
-        x->s->queue.push_back(std::move(f));
+        f();
     }
 }
 
@@ -212,7 +217,8 @@ template <class T> void recall(Obj<T>* x, int k) {
         run(x, [x, k] {
             auto& St = *x->s;
             if (!St.unit || !St.unit->recall(k)) return;
-            for (int c = 0; c < T::kControls; ++c) St.raw[c] = St.unit->get(c);   // runs on the Pd thread
+            std::lock_guard<std::mutex> l(St.mx);   // the values to the Pd thread (poll)
+            for (int c = 0; c < T::kControls; ++c) St.changed.emplace_back(c, St.unit->get(c));
             St.showAll = true;
         });
         clock_delay(x->poll, 0);
@@ -261,7 +267,8 @@ template <class T> void install(Obj<T>* x) {
             for (int c = 0; c < T::kControls; ++c)
                 if (St.memory < 0 || c >= T::kAnalogFirst) St.unit->set(c, St.raw[c]);
             if (St.memory >= 0) {
-                for (int c = 0; c < T::kControls; ++c) St.raw[c] = St.unit->get(c);
+                std::lock_guard<std::mutex> l(St.mx);
+                for (int c = 0; c < T::kControls; ++c) St.changed.emplace_back(c, St.unit->get(c));
                 St.showAll = true;
             }
             St.quietIn = St.stillOut = 0;
@@ -315,28 +322,35 @@ template <class T> void process(Obj<T>* x, const float* inL, const float* inR, f
     S.held[1] = outR[n - 1];
     S.stillOut = still ? S.stillOut + n : 0;
     if (S.idleOn && S.quietIn >= S.sr && S.stillOut >= S.sr) S.asleep = true;
-    for (int p : S.unit->takeChanged())
-        if (p >= 0 && p < T::kControls) S.changed.emplace_back(p, S.unit->get(p));
+    const auto ch = S.unit->takeChanged();
+    if (!ch.empty()) {
+        std::lock_guard<std::mutex> l(S.mx);
+        for (int p : ch)
+            if (p >= 0 && p < T::kControls) S.changed.emplace_back(p, S.unit->get(p));
+    }
 }
 
 template <class T> void start_worker(Obj<T>* x) {
     auto& S = *x->s;
     if (S.worker) return;
-    S.worker = new Worker();
-    S.worker->job = [x] {
-        auto& St = *x->s;
-        process(x, St.buf[0].data(), St.buf[1].data(), St.buf[2].data(), St.buf[3].data(), St.n);
-    };
-    S.worker->th = std::thread(worker_loop, S.worker);
+    Worker* W = new Worker();
+    W->n = S.n;
+    for (auto& r : W->in) for (auto& v : r) v.assign(size_t(S.n), 0.f);
+    for (auto& r : W->out) for (auto& v : r) v.assign(size_t(S.n), 0.f);
+    W->proc = [x](const float* l, const float* r, float* ol, float* orr, int n) { process(x, l, r, ol, orr, n); };
+    S.consumed = 0;
+    S.worker = W;
+    W->th = std::thread(worker_loop, W);
 }
 template <class T> void stop_worker(Obj<T>* x) {
     auto& S = *x->s;
     if (!S.worker) return;
-    S.worker->quit.store(true, std::memory_order_release);
-    if (S.worker->th.joinable()) S.worker->th.join();
-    delete S.worker;
+    Worker* W = S.worker;
+    W->quit.store(true, std::memory_order_release);
+    if (W->th.joinable()) W->th.join();
     S.worker = nullptr;
-    flush(x);
+    for (auto& f : W->cmds) f();                // what was still to do: now, on this thread
+    delete W;
 }
 
 template <class T> t_int* perform(t_int* w) {
@@ -347,41 +361,41 @@ template <class T> t_int* perform(t_int* w) {
     const float* inR = S.mono ? inL : reinterpret_cast<float*>(w[4]);
     float* outL = reinterpret_cast<float*>(w[5]);
     float* outR = reinterpret_cast<float*>(w[6]);
-    if (!S.threaded || !S.worker || int(S.buf[0].size()) < n) {
-        flush(x);
+    Worker* W = S.worker;
+    if (!W || W->n != n) {
         // inlets and outlets may share their buffers: through the scratch
-        if (int(S.buf[4].size()) >= n) {
+        if (!W && int(S.buf[4].size()) >= n) {
             process(x, inL, inR, S.buf[4].data(), S.buf[5].data(), n);
             std::copy(S.buf[4].begin(), S.buf[4].begin() + n, outL);
             std::copy(S.buf[5].begin(), S.buf[5].begin() + n, outR);
+        } else {
+            std::fill(outL, outL + n, 0.f);
+            std::fill(outR, outR + n, 0.f);
         }
         return w + 7;
     }
-    Worker& W = *S.worker;
-    if (W.state.load(std::memory_order_acquire) == 1) {   // the block before: wait a little (a fifth of a block),
-        // never the whole block: that spin left the audio thread no time for the rest (underruns on the Bela)
-        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(0.2e6 * n / S.sr));
-        while (W.state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
+    const uint64_t p = W->produced.load(std::memory_order_relaxed);
+    const uint64_t d = W->done.load(std::memory_order_acquire);
+    // the input first (the outlets may share the inlets' buffers)
+    const bool room = p - S.consumed < uint64_t(kRing);
+    if (room) {
+        const int k = int(p % kRing);
+        std::copy(inL, inL + n, W->in[k][0].data());
+        std::copy(inR, inR + n, W->in[k][1].data());
     }
-    const int st = W.state.load(std::memory_order_acquire);
-    if (st == 1) {
-        ++S.overruns;
-        std::fill(outL, outL + n, 0.f);
-        std::fill(outR, outR + n, 0.f);
-        return w + 7;
-    }
-    std::copy(inL, inL + n, S.buf[0].data());
-    std::copy(inR, inR + n, S.buf[1].data());
-    if (st == 2) {
-        std::copy(S.buf[2].begin(), S.buf[2].begin() + n, outL);
-        std::copy(S.buf[3].begin(), S.buf[3].begin() + n, outR);
+    // the output: the oldest block, kLead behind (until then the ring fills)
+    if (p >= uint64_t(kLead) && S.consumed < d) {
+        const int k = int(S.consumed % kRing);
+        std::copy(W->out[k][0].begin(), W->out[k][0].begin() + n, outL);
+        std::copy(W->out[k][1].begin(), W->out[k][1].begin() + n, outR);
+        ++S.consumed;
     } else {
+        if (p >= uint64_t(kLead)) ++S.overruns;   // late: silent, the delay grows by a block
         std::fill(outL, outL + n, 0.f);
         std::fill(outR, outR + n, 0.f);
     }
-    W.state.store(0, std::memory_order_release);
-    flush(x);
-    W.state.store(1, std::memory_order_release);
+    if (room) W->produced.store(p + 1, std::memory_order_release);
+    else ++S.overruns;                            // the ring is full: this input is lost
     return w + 7;
 }
 
@@ -396,14 +410,14 @@ template <class T> bool right_connected(Obj<T>* x) {
 
 template <class T> void dsp(Obj<T>* x, t_signal** sp) {
     auto& S = *x->s;
-    if (S.worker) while (worker_busy(x)) {}
-    if (S.worker) S.worker->state.store(0);
-    flush(x);
+    const bool restart = S.worker != nullptr;
+    stop_worker(x);                              // the ring for this block size
     S.sr = sp[0]->s_sr;
     S.n = sp[0]->s_n;
     for (auto& b : S.buf) b.assign(size_t(S.n), 0.f);
     S.mono = S.monoMode < 0 ? !right_connected(x) : S.monoMode == 1;
     if (S.unit) S.unit->setRate(float(S.sr));
+    if (restart) start_worker(x);
     dsp_add(perform<T>, 6, x, t_int(S.n), sp[0]->s_vec, sp[1]->s_vec, sp[2]->s_vec, sp[3]->s_vec);
 }
 
@@ -513,9 +527,14 @@ template <class T> void poll(Obj<T>* x) {
     auto& S = *x->s;
     const int st = S.booting.load(std::memory_order_acquire);
     if (st >= 2) install(x);
-    if (!S.changed.empty() && !worker_busy(x)) {
-        std::vector<std::pair<int, int>> c;
+    std::vector<std::pair<int, int>> c;
+    bool all = false;
+    {
+        std::lock_guard<std::mutex> l(S.mx);
         c.swap(S.changed);
+        std::swap(all, S.showAll);
+    }
+    if (!c.empty()) {
         bool shown[T::kControls] = {};
         for (const auto& [k, v] : c) {
             if (S.raw[k] == v) continue;
@@ -524,8 +543,7 @@ template <class T> void poll(Obj<T>* x) {
         }
         for (int k = 0; k < T::kControls; ++k) if (shown[k]) report(x, k);
     }
-    if (S.showAll && !worker_busy(x)) {
-        S.showAll = false;
+    if (all) {
         for (int k = 0; k < T::kControls; ++k) report(x, k);
     }
     if (S.asleep != S.asleepShown) {
