@@ -346,6 +346,7 @@ int lk_cell_get(t_eps* x, const eps::PageCell& c) {
             if (n == "fx") return P.fx ? 127 : 0;
             if (n == "vol") return P.vol;
             if (n == "mout") return lk_n127(P.mout, 17);
+            if (n.compare(0, 4, "send") == 0) return P.send[std::clamp(n[4] - '1', 0, 2)];
             return lk_n127(x->lk->trkCmd, eps::Surface::kTrkCmds);
         }
         case 's': {
@@ -377,7 +378,8 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
     if (c.kind == 't') {
         const Part& P = x->parts[x->sel];
         const std::string n = c.target;
-        names = n != "pan" && n != "vol";
+        names = n != "pan" && n != "vol" && n.compare(0, 4, "send") != 0;
+        if (n.compare(0, 4, "send") == 0) return std::to_string(P.send[std::clamp(n[4] - '1', 0, 2)]);
         if (n == "sel") return std::to_string(x->sel + 1) + " " + part_name(x, x->sel);
         if (n == "ch") return P.channel ? std::to_string(P.channel) : "KEYS ONLY";
         if (n == "vol") return std::to_string(P.vol);
@@ -393,9 +395,6 @@ std::string lk_cell_text(t_eps* x, const eps::PageCell& c, bool& names) {
                     eps::fxBusSplit(legend, b1, b2);
                     o += " " + b1;
                 }
-            } else if (P.out == kOutFX2 || P.out == kOutFX3) {   // the effect on it
-                const int k = x->fxt->fx[P.out - kOutFX2] - 1;
-                o += " " + std::string(k >= 0 && k < kFx3DefCount ? kFx3Defs[k].name : "NONE");
             }
             return o;
         }
@@ -1322,7 +1321,7 @@ bool lk_encoder(t_eps* x, int cc, int v) {
             lk_send(x, "trk out " + std::to_string(lk_k127(v, trk_out_count())));
         } else if (n == "fx") {
             lk_send(x, std::string("trk fx ") + (v >= 64 ? "1" : "0"));
-        } else if (n == "vol") {
+        } else if (n == "vol" || n.compare(0, 4, "send") == 0) {
             lk_send(x, "trk " + n + " " + std::to_string(v));
         } else if (n == "mout") {
             lk_send(x, "trk mout " + std::to_string(lk_k127(v, 17)));

@@ -872,13 +872,15 @@ struct Part {
     bool fxInstSet = false;
     eps::BankTrack bank;                 // its track of the bank: output, pan, effect control
     // TRACK: where it plays (kept with the location, not swapped on select)
-    int out = 0;                         // 0 the wavesamples' buses, 1-4 FX1 FX2 DRY AUX, 5+j DAC pair j
+    int out = 0;                         // 0 the wavesamples' buses, 1-3 FX1 DRY AUX, 4+j DAC pair j
     int pan = 0;                         // -64 (left) .. 63 (right)
     bool fx = true;                      // off: dry (AUX), past the effect
     // TRACK MODE (epsp): the mixer of the track, after the bus routing above
     int vol = 127;                       // track volume 0..127 (127: as the instrument plays)
-    // the effects: as on the EPS by the bus the track plays on (out: FX1 the EPS effect, FX2 /
-    // FX3 the effects of the FX track, sverb~ vrs23~ ...), each effect's mix sets how much; no sends
+    // the sends (after volume and pan, the track plays on as well): 1 / 2 into the FX track's
+    // effects SEND 1 / SEND 2 (sverb~, vrsm-echo~ ..., wet only), 3 into bus 1 of the EPS effect
+    // (where the EPS-16 PLUS takes its X input, Waveboy +X effects)
+    int send[3] = {0, 0, 0};
     int mout = 0;                        // MIDI out: the notes the track plays, on this channel (0 off)
     int pidx = -1;                       // the plugin's preset chosen in the browser
     int prow = 0;                        // EDIT: the row of the plugin shown (kPlugDefs)
@@ -892,11 +894,11 @@ constexpr int kPlugTracks = kParts - kPlugFirst;
 // track volume 0..127 as gain: 127 = 1, -6 dB at 90, silent at 0 (squared)
 inline float trk_gain(int v) { const float g = std::clamp(v, 0, 127) / 127.f; return g * g; }
 constexpr int kAuxPairs = 4;             // outlets 4-11: DAC 3-4 .. 9-10 (in Pd's numbering)
-// TRACK OUT: WS BUS (as the wavesamples say), FX1 (the EPS effect's bus 1), FX2 / FX3 (the FX
-// track's effects, epsp), DRY (through the EPS effect's dry bus), AUX (past it), then the DAC
-// pairs Pd has (its numbering: 3-4, 5-6 ...)
-enum { kOutWS = 0, kOutFX1 = 1, kOutFX2 = 2, kOutFX3 = 3, kOutDRY = 4, kOutAUX = 5, kOutDac = 6 };
-const char* const kOutNames[kOutDac] = {"WS BUS", "FX1", "FX2", "FX3", "DRY", "AUX"};
+// TRACK OUT: WS BUS (as the wavesamples say), FX1 (the EPS effect's bus 1), DRY (through the EPS
+// effect's dry bus), AUX (past it), then the DAC pairs Pd has (its numbering: 3-4, 5-6 ...); the
+// FX track's effects get the sends
+enum { kOutWS = 0, kOutFX1 = 1, kOutDRY = 2, kOutAUX = 3, kOutDac = 4 };
+const char* const kOutNames[kOutDac] = {"WS BUS", "FX1", "DRY", "AUX"};
 int trk_out_count() {
     const int pairs = std::clamp((sys_get_outchannels() - 2) / 2, 0, kAuxPairs);
     return kOutDac + pairs;
@@ -906,7 +908,7 @@ std::string trk_out_name(int o) {
     return "DAC " + std::to_string(2 * (o - kOutDac) + 3) + "-" + std::to_string(2 * (o - kOutDac) + 4);
 }
 // the bank's output (0 WS, 1-3 BUS1-3 = FX1 FX2 DRY, 4 AUX, 5 ROTATE) <-> TRACK OUT. The EPS
-// effect's bus 2 is no TRACK OUT (FX2 is the FX track's effect): BUS2 plays as WS.
+// effect's bus 2 is no TRACK OUT (as on the EPS a wavesample's bus): BUS2 plays as WS.
 int out_from_bank(int o) {
     static const int kMap[6] = {kOutWS, kOutFX1, kOutWS, kOutDRY, kOutAUX, kOutWS};
     return o >= 0 && o <= 5 ? kMap[o] : kOutWS;
@@ -1049,7 +1051,8 @@ struct t_eps {
     t_clock* fxclock;                    // the effect's real-time routine, 77 Hz
     Part* parts;                         // the instrument locations 1-8
     int sel;                             // the selected one (0-7)
-    std::vector<float>* tmp;             // the other locations' audio, one block (10 channels)
+    std::vector<float>* tmp;             // the other locations' audio, one block (12 channels: 8 of a
+                                         // track, the effect's output, 10 / 11 the sends 3)
     t_sample* aux[2 * kAuxPairs];        // the AUX outlets (DAC 3-4 ...), this block
     t_sample* fxo[4];                    // the FX2 / FX3 outlets (L R L R), this block
     FxTrk* fxt;                          // the FX track (epsp)
@@ -1511,6 +1514,14 @@ void fx_reset_audio(t_eps::Fx& F) {
 
 // The ESP for one block: six inputs (FX1 L R, FX2 L R, DRY L R) at Pd's rate, resampled to the
 // ESP's rate and back (its output one ESP frame late, between the last two outputs) -> el, er.
+// A Waveboy +X effect with its parameter BUS 1 on EXTERNAL MIC IN / LINE IN: on the EPS-16 PLUS
+// its driver switches bus 1 (FX1) to the audio input; here bus 1 then takes the sends 3 only.
+bool fx_x_external(const t_eps::Fx& F) {
+    if (!F.m.loaded()) return false;
+    for (const auto& p : F.m.params())
+        if (p.name == "BUS 1" && p.items.size() >= 3) return p.value == 1 || p.value == 2;
+    return false;
+}
 void fx_esp(t_eps::Fx& F, double sr, const float* const* in, int n, float* el, float* er) {
     // idle: the input of this block silent (below half a 16-bit step: the ESP sees 0)?
     constexpr float kQuiet = 1.0f / 65536.f;
@@ -2363,9 +2374,10 @@ void bank_next(t_eps* x) {
 //   bank <file>|<path>                  the bank loaded last (tracks 1-8, their effect)
 //   eps <k> <file>|<path>               an instrument of the library on track k (not from the bank)
 //   plugin <k> <name> <preset>          a plugin and its preset (-1: none chosen)
-//   outs 2                              TRACK OUT numbered with FX3 (before: 0 WS 1 FX1 2 BUS2 3 DRY 4 AUX 5.. DAC)
-//   mix <k> <vol> <pan> 0 0 <ch> <mout> <out> <fx> 0   (the 0: sends of before; an old performance
-//                                       with FX1 / FX2 sends: out = the bus of the larger)
+//   outs 3                              TRACK OUT 0 WS 1 FX1 2 DRY 3 AUX 4.. DAC, sends 1-3 (outs 2:
+//                                       0 WS 1 FX1 2 FX2 3 FX3 4 DRY 5 AUX 6.. DAC, no sends; none:
+//                                       0 WS 1 FX1 2 BUS2 3 DRY 4 AUX 5.. DAC, sends into FX1 / FX2, FX3)
+//   mix <k> <vol> <pan> <send1> <send2> <ch> <mout> <out> <fx> <send3>
 //   fxtrk <follow> <fx1 level> <fx2 level> <on>   the FX track: the EPS effect (the effect itself is
 //                                       the bank effect, saved with the bank)
 //   fxprog rom <n> | file <name> | inst  the EPS effect that plays (FX=OFF: the one before)
@@ -2388,10 +2400,10 @@ bool perf_save(t_eps* x, const std::string& name, std::string& err) {
             const LibEntry& e = k == x->sel ? *x->entry : P.entry;
             if (!e.file.empty()) std::fprintf(f, "eps %d %s|%s\n", k + 1, e.file.c_str(), e.path.c_str());
         }
-        std::fprintf(f, "mix %d %d %d 0 0 %d %d %d %d 0\n", k + 1, P.vol, P.pan, P.channel, P.mout, P.out,
-                     P.fx ? 1 : 0);
+        std::fprintf(f, "mix %d %d %d %d %d %d %d %d %d %d\n", k + 1, P.vol, P.pan, P.send[0], P.send[1], P.channel,
+                     P.mout, P.out, P.fx ? 1 : 0, P.send[2]);
     }
-    std::fprintf(f, "outs 2\n");
+    std::fprintf(f, "outs 3\n");
     fxt_perf_save(x, f);
     std::fprintf(f, "sel %d\n", x->sel + 1);
     std::fclose(f);
@@ -2406,7 +2418,7 @@ void perf_load(t_eps* x, const std::string& name) {
     struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx, s3; };
     std::vector<Mix> mix;
     std::vector<std::string> fxtLines;
-    bool outs2 = false;                              // TRACK OUT numbered with FX3
+    int outs = 0;                                    // the numbering of TRACK OUT (outs 2, 3)
     std::vector<std::pair<int, std::string>> eps, plugs;
     std::vector<int> pidx;
     std::string bank;
@@ -2427,7 +2439,7 @@ void perf_load(t_eps* x, const std::string& name) {
             if (std::sscanf(line, "mix %d %d %d %d %d %d %d %d %d %d", &m.k, &m.vol, &m.pan, &m.s1, &m.s2, &m.ch, &m.mout, &m.out,
                             &m.fx, &m.s3) >= 9) mix.push_back(m);
         } else if (ws == "outs") {
-            outs2 = true;
+            std::sscanf(line, "outs %d", &outs);
         } else if (ws == "fxtrk" || ws == "fx2" || ws == "fx3" || ws == "fxprog") {
             fxtLines.push_back(line);
         } else if (ws == "sel") std::sscanf(line, "sel %d", &sel);
@@ -2478,9 +2490,16 @@ void perf_load(t_eps* x, const std::string& name) {
         P.vol = std::clamp(m.vol, 0, 127); P.pan = std::clamp(m.pan, -64, 63);
         P.channel = std::clamp(m.ch, 0, 16); P.mout = std::clamp(m.mout, 0, 16);
         int o = m.out;
-        if (!outs2) {                                // before: 0 WS 1 FX1 2 BUS2 3 DRY 4 AUX 5.. DAC
-            if ((m.s1 > 0 || m.s2 > 0) && o == 0) o = 1;   // the sends of before: the EPS effect
-            o = o <= 1 ? o : o == 2 ? kOutWS : o + 1;
+        P.send[0] = P.send[1] = P.send[2] = 0;
+        if (outs >= 3) {
+            P.send[0] = std::clamp(m.s1, 0, 127); P.send[1] = std::clamp(m.s2, 0, 127); P.send[2] = std::clamp(m.s3, 0, 127);
+        } else if (outs == 2) {                      // 0 WS 1 FX1 2 FX2 3 FX3 4 DRY 5 AUX 6.. DAC
+            if (o == 2 || o == 3) { P.send[o - 2] = 127; o = kOutDRY; }
+            else if (o >= 4) o -= 2;
+        } else {                                     // 0 WS 1 FX1 2 BUS2 3 DRY 4 AUX 5.. DAC
+            if ((m.s1 > 0 || m.s2 > 0) && o == 0) o = kOutFX1;   // the sends into the EPS effect
+            o = o <= 1 ? o : o == 2 ? kOutWS : o - 1;
+            P.send[1] = std::clamp(m.s3, 0, 127);   // the send to FX3 (sverb~): now SEND 2
         }
         P.out = std::clamp(o, 0, trk_out_count() - 1); P.fx = m.fx != 0;
     }
@@ -4804,11 +4823,12 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             out_part(x, x->sel);
         }
     } else if (is("trk")) {
-        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | mout 0..16: the TRACK of the
-        // selected location (or trk <what> <v> <k>: of track k). out: 0 WS BUS, 1 FX1 (the EPS
-        // effect), 2 FX2, 3 FX3 (the FX track's effects), 4 DRY, 5 AUX, 6.. DAC 3-4, 5-6 ...;
+        // trk pan -64..63 | out 0..n | fx 0/1 | vol 0..127 | send1 / send2 / send3 0..127 |
+        // mout 0..16: the TRACK of the selected location (or trk <what> <v> <k>: of track k).
+        // out: 0 WS BUS, 1 FX1 (the EPS effect), 2 DRY, 3 AUX, 4.. DAC 3-4, 5-6 ...; send1 /
+        // send2: into the FX track's SEND 1 / SEND 2 effects, send3: into bus 1 of the EPS effect;
         // mout: the notes it plays also out on that channel
-        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx|vol|mout <value> [track]"); return; }
+        if (argc < 2 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|send3|mout <value> [track]"); return; }
         const std::string w = atom_getsymbol(argv)->s_name;
         const int v = static_cast<int>(atom_getfloat(argv + 1));
         const int k = argc >= 3 ? std::clamp(static_cast<int>(atom_getfloat(argv + 2)) - 1, 0, kParts - 1) : x->sel;
@@ -4818,12 +4838,13 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         else if (w == "fx") P.fx = v != 0;
         else if (w == "vol") P.vol = std::clamp(v, 0, 127);
         else if (w == "mout") P.mout = std::clamp(v, 0, 16);
-        else { pd_error(x, "eps~: trk pan|out|fx|vol|mout (the effects: trk out 1-3, FX1-FX3)"); return; }
+        else if (w == "send1" || w == "send2" || w == "send3") P.send[w[4] - '1'] = std::clamp(v, 0, 127);
+        else { pd_error(x, "eps~: trk pan|out|fx|vol|send1|send2|send3|mout"); return; }
         t_atom a[3];
         SETFLOAT(&a[0], k + 1);
         SETSYMBOL(&a[1], gensym(w.c_str()));
         SETFLOAT(&a[2], w == "pan" ? P.pan : w == "out" ? P.out : w == "fx" ? P.fx : w == "vol" ? P.vol :
-                        P.mout);
+                        w.compare(0, 4, "send") == 0 ? P.send[w[4] - '1'] : P.mout);
         outlet_anything(x->info, gensym("trk"), 3, a);
         return;
     } else if (is("plugin")) {
@@ -5453,6 +5474,11 @@ t_int* eps_perform(t_int* w) {
     float* ch[8];
     for (int c = 0; c < 8; ++c) { ch[c] = F.ch[c].data(); std::fill(ch[c], ch[c] + n, 0.f); }
     bool any = false;
+    float* sl3 = T[10].data();                       // the sends 3: into bus 1 of the EPS effect
+    float* sr3 = T[11].data();
+    std::fill(sl3, sl3 + n, 0.f);
+    std::fill(sr3, sr3 + n, 0.f);
+    bool send3 = false;
     for (int k = 0; k < kParts; ++k) {
         const Part& P = x->parts[k];
         const bool plug = k >= kPlugFirst && !P.plugin.empty();
@@ -5460,32 +5486,46 @@ t_int* eps_perform(t_int* w) {
         if (!s && !plug) continue;
         float* tc[8];
         for (int c = 0; c < 8; ++c) tc[c] = T[c].data();
-        // FX2 / FX3: the whole track into that effect of the FX track (outlets 12-15)
-        // (no effect there or bypassed: the track plays dry, through the EPS effect's dry bus)
-        int fxp = P.fx && (P.out == kOutFX2 || P.out == kOutFX3) ? P.out - kOutFX2 : -1;
-        if (fxp >= 0 && (x->fxt->fx[fxp] == 0 || x->fxt->fxByp[fxp])) fxp = -1;
         if (plug) {                                  // the plugin's audio onto one bus (chip pair):
             // WS BUS / DRY: DRY (6), FX1 (0), AUX (2); effect off: AUX
             const int j = 2 * (k - kPlugFirst);
             if (static_cast<int>(x->pbuf[j].size()) < n) continue;
-            static const int kPair[kOutDac] = {6, 0, 6, 6, 6, 2};
+            static const int kPair[kOutDac] = {6, 0, 6, 2};
             const int pr = !P.fx ? 2 : kPair[std::clamp(P.out, 0, kOutDac - 1)];
             for (int c = 0; c < 8; ++c) std::fill(tc[c], tc[c] + n, 0.f);
             std::copy(x->pbuf[j].begin(), x->pbuf[j].begin() + n, tc[pr]);
             std::copy(x->pbuf[j + 1].begin(), x->pbuf[j + 1].begin() + n, tc[pr + 1]);
         } else {
             // the sampler's buses: 0 FX1 1 FX2 2 DRY 3 AUX, -1 as the wavesamples say
-            s->setBusOverride(!P.fx ? 3 : P.out == kOutFX1 ? 0 : P.out == kOutDRY || P.out == kOutFX2 || P.out == kOutFX3 ? 2
+            s->setBusOverride(!P.fx ? 3 : P.out == kOutFX1 ? 0 : P.out == kOutDRY ? 2
                               : P.out == kOutAUX ? 3 : -1);
             s->processChannels(tc, n);
         }
         any = true;
         const float gv = trk_gain(P.vol);
         const float gl = (P.pan > 0 ? 1.f - P.pan / 64.f : 1.f) * gv, gr = (P.pan < 0 ? 1.f + P.pan / 64.f : 1.f) * gv;
-        if (P.out >= kOutDac || fxp >= 0) {           // a DAC pair or FX2 / FX3: the whole track there
+        // the sends, after volume and pan: 1 / 2 into the FX track's effects (outlets 12-15; no
+        // effect there or bypassed: nothing), 3 into bus 1 of the EPS effect (sl3 / sr3)
+        for (int q = 0; q < 3; ++q) {
+            if (!P.fx || !P.send[q]) continue;
+            float *dl, *dr;
+            if (q < 2) {
+                if (!x->fxt->fx[q] || x->fxt->fxByp[q] || !x->fxo[2 * q] || !x->fxo[2 * q + 1]) continue;
+                dl = x->fxo[2 * q]; dr = x->fxo[2 * q + 1];
+            } else {
+                dl = sl3; dr = sr3;
+                send3 = true;
+            }
+            const float sg = P.send[q] / 127.f;
+            for (int i = 0; i < n; ++i) {
+                dl[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * sg;
+                dr[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * sg;
+            }
+        }
+        if (P.out >= kOutDac) {                      // a DAC pair: the whole track there
             const int j = P.out - kOutDac;
-            t_sample* al = fxp >= 0 ? x->fxo[2 * fxp] : x->aux[2 * j];
-            t_sample* ar = fxp >= 0 ? x->fxo[2 * fxp + 1] : x->aux[2 * j + 1];
+            t_sample* al = x->aux[2 * j];
+            t_sample* ar = x->aux[2 * j + 1];
             if (!al || !ar) continue;
             for (int i = 0; i < n; ++i) {
                 al[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl;
@@ -5501,6 +5541,14 @@ t_int* eps_perform(t_int* w) {
     static const int kIn[6] = {0, 1, 4, 5, 6, 7};
     const float g1 = x->fxt->lvl1 / 127.f, g2 = x->fxt->lvl2 / 127.f;   // the FX track: FX1 / FX2 in
     const float kInGain[6] = {g1, g1, g2, g2, 1.f, 1.f};
+    // bus 1: the voices on FX1 (scaled by the FX track's level) and the sends 3; a Waveboy +X
+    // effect with BUS 1 = EXTERNAL: the sends 3 only (the X input of the EPS-16 PLUS)
+    const bool xin = fx_x_external(F);
+    auto in_sample = [&](int k, int i) {
+        const float v = xin && k < 2 ? 0.f : ch[kIn[k]][i] * kInGain[k];
+        return k < 2 && send3 ? v + (k ? sr3[i] : sl3[i]) : v;
+    };
+    const bool plainIn = !xin && !send3;
     const bool esp = any && F.on && F.m.loaded();
     float* el = T[8].data();
     float* er = T[9].data();
@@ -5521,7 +5569,8 @@ t_int* eps_perform(t_int* w) {
         if (esp && W->state.load(std::memory_order_acquire) == 0) {   // this block for the next perform
             for (int k = 0; k < 6; ++k) {
                 const float g = kInGain[k];
-                if (g == 1.f) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
+                if (k < 2 && !plainIn) for (int i = 0; i < n; ++i) W->in[k][size_t(i)] = in_sample(k, i);
+                else if (g == 1.f) std::copy(ch[kIn[k]], ch[kIn[k]] + n, W->in[k].begin());
                 else for (int i = 0; i < n; ++i) W->in[k][size_t(i)] = ch[kIn[k]][i] * g;
             }
             W->pending = true;
@@ -5530,9 +5579,9 @@ t_int* eps_perform(t_int* w) {
         const float* in6[6];
         for (int k = 0; k < 6; ++k) {
             in6[k] = ch[kIn[k]];
-            if (kInGain[k] != 1.f) {                 // the FX track's FX1 / FX2 level: a scaled copy
+            if (kInGain[k] != 1.f || (k < 2 && !plainIn)) {   // the FX track's level, the sends 3: a copy
                 float* t = T[k].data();
-                for (int i = 0; i < n; ++i) t[i] = ch[kIn[k]][i] * kInGain[k];
+                for (int i = 0; i < n; ++i) t[i] = in_sample(k, i);
                 in6[k] = t;
             }
         }
@@ -5585,7 +5634,7 @@ void eps_dsp(t_eps* x, t_signal** sp) {
         for (auto& c : W->in) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
         for (auto& c : W->out) c.assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     }
-    for (int c = 0; c < 10; ++c) x->tmp[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
+    for (int c = 0; c < 12; ++c) x->tmp[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
     if (x->sampler) x->sampler->setSampleRate(x->sr);
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].sampler) x->parts[k].sampler->setSampleRate(x->sr);
@@ -5640,7 +5689,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->fx = new t_eps::Fx();
     x->parts = new Part[kParts];
     x->sel = 0;
-    x->tmp = new std::vector<float>[10];
+    x->tmp = new std::vector<float>[12];
     x->bankq = new std::vector<BankJob>();
     x->bankFirst = -1;
     x->bank = new eps::Bank();

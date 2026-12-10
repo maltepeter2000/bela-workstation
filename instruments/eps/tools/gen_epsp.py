@@ -57,19 +57,19 @@ VRS23_DUMP = ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn
               "trck", "nois", "drv", "aafc", "aaq", "rkfc", "rkq", "emph", "clka", "rclk", "rnge", "lfom", "gmax",
               "rvgm", "fxlv", "bias", "iclp", "cclp"]
 
-# FX2 / FX3 are buses (the whole track goes in): the presets keep the dry signal (sverb dry 1,
-# vrs23 mix as it comes).
+# SEND 1 / SEND 2 (fx2 / fx3) take the tracks' sends: wet only (sverb dry 0, vrs23 mix 127,
+# vrsm dry 0), the dry signal comes through the tracks.
 # name: obj (object text), input ("stereo": L R into inlets 1 2, messages into 3; "mono": (L+R)/2
 # into inlet 1, messages into 2), ctls [(message name, label, lo, hi, default, place in its dump)],
 # presets [(name, messages)], pages [(title, control names)]. The encoders turn 0-127, the effect
 # gets lo..hi.
 FX3 = {
     "sverb": {"obj": "sverb~", "input": "stereo",
-              "ctls": [(n, lb, 0, 127, sverb_cc(lo, mid, hi, 1 if n == "dry" else d), i) for i, ((n, lb), (_, lo, mid, hi, d)) in enumerate(zip(
+              "ctls": [(n, lb, 0, 127, sverb_cc(lo, mid, hi, 0 if n == "dry" else d), i) for i, ((n, lb), (_, lo, mid, hi, d)) in enumerate(zip(
                   [("dry", "DRY"), ("wet", "WET"), ("room", "ROOM"), ("decay", "DECAY"), ("early", "EARLY"),
                    ("detune", "DETUNE"), ("lowcut", "LOW CUT"), ("lowdamp", "LOW DAMP"), ("highcut", "HIGH CUT"),
                    ("highdamp", "HIGH DAMP")], SVERB_TABLE))],
-              "presets": [("DEFAULT", ["defaults", "dry 64"]), ("AMBIENT", ["defaults", "preset ambient", "dry 64"])],
+              "presets": [("DEFAULT", ["defaults", "dry 0"]), ("AMBIENT", ["defaults", "preset ambient", "dry 0"])],
               "pages": [("REVERB", ["room", "decay", "early", "detune", "wet", "dry"]),
                         ("TONE", ["lowcut", "lowdamp", "highcut", "highdamp"])]},
     "vrs23": {"obj": "vrs23~", "input": "mono",
@@ -77,15 +77,15 @@ FX3 = {
                   ("inp", "INPUT", 0, 127, 64), ("regn", "REGEN", 0, 127, 0), ("key", "DELAY KEY", 0, 3, 3),
                   ("mode", "REVERB", 0, 1, 0), ("fine", "FINE", 0, 127, 0), ("swp", "SWEEP", 0, 127, 40),
                   ("dpth", "DEPTH", 0, 127, 0), ("tone", "TONE", 0, 127, 64),
-                  ("rtrn", "RETURN", 0, 127, 100), ("mix", "MIX", 0, 127, 64), ("vol", "VOLUME", 0, 127, 100),
+                  ("rtrn", "RETURN", 0, 127, 100), ("mix", "MIX", 0, 127, 127), ("vol", "VOLUME", 0, 127, 100),
                   ("fx", "FX ON", 0, 1, 1), ("fxlv", "FX LEVEL", 0, 127, 64), ("gmax", "ECHO MAX", 0, 127, 100),
                   ("rvgm", "REV MAX", 0, 127, 70), ("emph", "EMPHASIS", 0, 127, 127),
                   ("nois", "NOISE", 0, 127, 50), ("drv", "DRIVE", 0, 127, 64), ("clka", "CLOCK ART", 0, 127, 0),
                   ("bias", "BIAS", 0, 127, 78), ("iclp", "IN CLIP", 0, 127, 58), ("cclp", "COMP CLIP", 0, 127, 54),
                   ("aafc", "AA FILTER", 0, 127, 64), ("rkfc", "RK FILTER", 0, 127, 64)]],
-              "presets": [("DEFAULT", ["defaults"]),
-                          ("ECHO", ["defaults", "mode 0", "key 2", "regn 70"]),
-                          ("REVERB", ["defaults", "mode 1", "key 3", "regn 90"])],
+              "presets": [("DEFAULT", ["defaults", "mix 127"]),
+                          ("ECHO", ["defaults", "mode 0", "key 2", "regn 70", "mix 127"]),
+                          ("REVERB", ["defaults", "mode 1", "key 3", "regn 90", "mix 127"])],
               "pages": [("FRONT", ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone"]),
                         ("OUT", ["rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph"]),
                         ("BBD", ["nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"])],
@@ -94,18 +94,18 @@ FX3 = {
     "vrsecho": {"obj": "vrsm-echo~", "input": "stereo",
                 "ctls": [("ctl 0", "TIME", 0, 127, 80, 0), ("ctl 1", "REGEN", 0, 127, 50, 1),
                          ("ctl 2", "TONE", 0, 127, 90, 2), ("ctl 3", "RETURN", 0, 127, 100, 3),
-                         ("dry", "DRY", 0, 127, 127, 4)],
-                "presets": [("DEFAULT", ["ctl 0 80", "ctl 1 50", "ctl 2 90", "ctl 3 100", "dry 127"]),
-                            ("SLAP", ["ctl 0 10", "ctl 1 20", "ctl 2 110", "ctl 3 90", "dry 127"]),
-                            ("LONG", ["ctl 0 120", "ctl 1 85", "ctl 2 70", "ctl 3 100", "dry 127"])],
+                         ("dry", "DRY", 0, 127, 0, 4)],
+                "presets": [("DEFAULT", ["ctl 0 80", "ctl 1 50", "ctl 2 90", "ctl 3 100", "dry 0"]),
+                            ("SLAP", ["ctl 0 10", "ctl 1 20", "ctl 2 110", "ctl 3 90", "dry 0"]),
+                            ("LONG", ["ctl 0 120", "ctl 1 85", "ctl 2 70", "ctl 3 100", "dry 0"])],
                 "pages": [("ECHO", ["ctl 0", "ctl 1", "ctl 2", "ctl 3", "dry"])]},
     "vrshall": {"obj": "vrsm-hall~", "input": "stereo",
                 "ctls": [("ctl 0", "SIZE", 0, 127, 90, 0), ("ctl 1", "REGEN", 0, 127, 60, 1),
                          ("ctl 2", "TONE", 0, 127, 90, 2), ("ctl 3", "RETURN", 0, 127, 100, 3),
-                         ("dry", "DRY", 0, 127, 127, 4)],
-                "presets": [("DEFAULT", ["ctl 0 90", "ctl 1 60", "ctl 2 90", "ctl 3 100", "dry 127"]),
-                            ("SMALL", ["ctl 0 30", "ctl 1 45", "ctl 2 100", "ctl 3 90", "dry 127"]),
-                            ("LARGE", ["ctl 0 127", "ctl 1 95", "ctl 2 75", "ctl 3 100", "dry 127"])],
+                         ("dry", "DRY", 0, 127, 0, 4)],
+                "presets": [("DEFAULT", ["ctl 0 90", "ctl 1 60", "ctl 2 90", "ctl 3 100", "dry 0"]),
+                            ("SMALL", ["ctl 0 30", "ctl 1 45", "ctl 2 100", "ctl 3 90", "dry 0"]),
+                            ("LARGE", ["ctl 0 127", "ctl 1 95", "ctl 2 75", "ctl 3 100", "dry 0"])],
                 "pages": [("HALL", ["ctl 0", "ctl 1", "ctl 2", "ctl 3", "dry"])]},
 }
 
@@ -201,8 +201,8 @@ def slot_lines():
 
 
 def fx_lines():
-    """epsp-fx.pd <2|3>: an effect of the FX track (FX2 / FX3), on that bus of eps~ (its outlets
-    12-13 / 14-15: the tracks with OUTPUT FX2 / FX3). Inlet 1: the messages of eps~: fxp <2|3>
+    """epsp-fx.pd <2|3>: an effect of the FX track (SEND 1 / SEND 2), on that bus of eps~ (its outlets
+    12-13 / 14-15: the tracks' sends 1 / 2). Inlet 1: the messages of eps~: fxp <2|3>
     load <name>|- (made in the host, removed), ... ctl <message> (to the effect), ... level <gain>
     (its output, smoothed). Inlets 2-3: the bus L R. Outlets 1-2: the effect's output (summed into
     the outputs), 3: what it reports as fxpmsg <2|3> ..."""
@@ -214,7 +214,7 @@ def fx_lines():
 
     def con(a, o, b, i):
         C.append(f"#X connect {a} {o} {b} {i};")
-    add(f"#X text 10 10 epsp-fx 2|3: the effect FX2 / FX3 of the FX track (epsp.i~). Generated by "
+    add(f"#X text 10 10 epsp-fx 2|3: the effect SEND 1 / SEND 2 of the FX track (epsp.i~). Generated by "
         f"tools/gen_epsp.py {BS}, do not edit by hand., f 70;")
     inl = add("#X obj 10 60 inlet;")
     il = add("#X obj 330 60 inlet~;")

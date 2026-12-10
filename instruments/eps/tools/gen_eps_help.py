@@ -384,20 +384,21 @@ MESSAGES = [
     "  DELETE INSTRUMENT (default the selected).",
     "trk pan -64..63, trk out n, trk fx 0/1 [k]: the TRACK of",
     "  the selected location (or k). out 0 WS BUS, 1 FX1 (the",
-    "  EPS effect), 2 FX2, 3 FX3 (the FX track's effects,",
-    "  outlets 12-15), 4 DRY, 5 AUX, 6.. DAC 3-4 5-6 ... (outlet",
-    "  trk k what value). As on the EPS no sends: each effect's",
-    "  mix sets how much effect a bus gets.",
+    "  EPS effect), 2 DRY, 3 AUX, 4.. DAC 3-4 5-6 ... (outlet",
+    "  trk k what value). trk send1 / send2 0-127: after volume",
+    "  and pan into the FX track's SEND 1 / SEND 2 effects",
+    "  (outlets 12-15), trk send3 0-127: into bus 1 of the EPS",
+    "  effect (as the EPS-16 PLUS X input, Waveboy +X effects).",
     "trk vol 0-127 (127 = as the instrument plays), trk mout",
     "  0-16: what the track receives also out on that channel",
     "  (outlet 3, 0 off) [k].",
     "fxtrk 0 / 1: the FX track on the Launchkey (after track 16),",
-    "  fxtrk slot 0-2: EPS / FX2 / FX3. fxlevel 1 / 2 0-127: bus",
+    "  fxtrk slot 0-2: EPS / SEND 1 / SEND 2. fxlevel 1 / 2: bus",
     "  1 / 2 into the EPS effect. fxfollow 0 / 1: INST FX FOLLOW.",
-    "fx2 <name> / none: the FX2 effect (sverb, vrs23, vrsecho,",
+    "fx2 <name> / none: the SEND 1 effect (sverb, vrs23, vrsecho,",
     "  vrshall), fx2ctl",
     "  <name> 0-127, fx2preset k, fx2level 0-127, fx2bypass",
-    "  0 / 1, fx3 ... the same for FX3 (to epsp-fx 2 / 3 as fxp",
+    "  0 / 1, fx3 ... the same for SEND 2 (to epsp-fx 2 / 3: fxp",
     "  2|3 load / ctl / level, outlet 3).",
     "banksave [name]: SAVE BANK into the folder shown, of an",
     "  image or of the library (an EFE bank, its instruments",
@@ -605,17 +606,20 @@ LAUNCHKEY = [
     "the track (1-16) that loads, plays on the keys and is edited, as do the Launchkey's Track < "
     "and Track > (CC 103 / 102 on channel 16, the Mini: Shift + Up / Down) in TRACK MODE and EDIT. SEL + SAVE: SAVE BANK TO? (the same, then the "
     "bank). OPEN on a bank loads it. The encoders: CC page 1 of the "
-    "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 5 MIDI in, "
-    "6 MIDI out, 8 output: the bus, FX1 shown with what bus 1 does in the EPS effect, FX2 / FX3 with their effect (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
+    "Launchkey is T1 TRACK (TRACK MODE: 1 volume, 2 pan, 3 / 4 SEND 1 / SEND 2 into the FX track's effects, 5 MIDI in, "
+    "6 MIDI out, 7 SEND 3 into bus 1 of the EPS effect, 8 output: the bus, FX1 shown with what bus 1 does in the EPS effect (as on the TRACK page) of the selected track, the display shows TRK n and its instrument), page 2 is "
     "P1 PERFORM, page 3 is P2 PLAY.",
     "TRACK (INST pressed again, E1T): encoder 1 the track, 2 its MIDI channel (KEYS ONLY: "
     "only when selected), 3 volume, 4 pan, 5 output (WS BUS: as the wavesamples say, FX1: bus 1 of "
-    "the EPS effect, FX2 / FX3: the FX track's effects, DRY: the EPS effect's dry bus, AUX: past "
-    "it, DAC 3-4 ...: onto Pd's DACs, as many pairs as Pd has), 6 effect on or off (off: dry). As "
-    "on the EPS a track has no sends: it plays on its bus, each effect's mix sets how much effect "
-    "it gets. Pan and output stay with the track and are saved in the bank (output: WS, FX1, DRY "
-    "= BUS1, BUS3, AUX, FX2 / FX3 / a DAC pair as WS, a bank's BUS2 plays as WS), volume and MIDI "
-    "out with the performance (a performance of before with sends: the track goes onto FX1).",
+    "the EPS effect, DRY: the EPS effect's dry bus, AUX: past "
+    "it, DAC 3-4 ...: onto Pd's DACs, as many pairs as Pd has), 6 effect on or off (off: dry, no sends). "
+    "The sends (T1 TRACK, epsp) go after volume and pan, the track plays on as well: SEND 1 / SEND 2 into "
+    "the FX track's effects (wet only), SEND 3 into bus 1 of the EPS effect, as the X input of the EPS-16 "
+    "PLUS: a Waveboy +X effect with BUS 1 = EXTERNAL takes only the sends 3 on bus 1 (the voices on FX1 "
+    "not), its BUS1 mix at 127 returns them wet only. Pan and output stay with the track and are saved in "
+    "the bank (output: WS, FX1, DRY = BUS1, BUS3, AUX, a DAC pair as WS, a bank's BUS2 plays as WS), "
+    "volume, sends and MIDI out with the performance (one of before: OUTPUT FX2 / FX3 become SEND 1 / 2 "
+    "127, sends into FX1 / FX2 the output FX1).",
     "CMD: the commands of the area pad pressed last, as the EPS's COMMAND pages (the pad "
     "flashes): INST (SAVE INST, DELETE INST, SAVE BANK, DEL INST FX, AUTO SAMPLE, AUTO SMPL SETUP), LAYER (new, copy, delete "
     "layer), WAVE (new, copy, delete wavesample, truncate, the cross fades, loop longer, synth "
@@ -700,9 +704,9 @@ EPSP = [
     "plugin <name> [track] puts a plugin on track 9-16 (the selected one by default), plugin "
     "none removes it, loading an EPS instrument there replaces it. Each plugin track is an "
     "[epsp-slot k] inside: it makes the plugin only when it is loaded (only what plays costs "
-    "CPU) and sends its audio back into eps~, so it has volume, pan, its bus (FX1 FX2 FX3 DRY AUX) and "
+    "CPU) and sends its audio back into eps~, so it has volume, pan, sends, its bus (FX1 DRY AUX) and "
     "the ESP effect like every track. The track's MIDI (its channel, or the keys when it is "
-    "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 FX2 "
+    "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 "
     "AUX onto that bus, effect off onto AUX, DAC pairs past the effect.",
     "PLUGINS, the first folder of the library in the browser (not on disk): JUNO, TX81Z, PDOLY8. "
     "OPEN on one puts it on the selected track (9-16 only) and shows its presets: juno its "
@@ -741,9 +745,9 @@ EPSP = [
     "of the EPS-16 PLUS: each take gets its share, longer ones are cut and faded), 7 RATE (the "
     "rate of SAMPLE). The display shows L2 C3 14/36, any pad cancels.",
     "The FX track: after track 16 (TRK> or Track >, before track 1 with Track <) the "
-    "effects have a track of their own with three slots, one per effect bus: TRACK MODE pad 1 EPS "
-    "(FX1), pad 2 FX2, pad 3 FX3 (pad 10 <TRK back to track 16, pad 16 MODE). A track goes into an "
-    "effect by its OUTPUT. EPS is the EPS-16 PLUS effect on FX1 (its bus 2 gets what the wavesamples put on it). "
+    "effects have a track of their own with three slots: TRACK MODE pad 1 EPS, "
+    "pad 2 SEND 1, pad 3 SEND 2 (pad 10 <TRK back to track 16, pad 16 MODE). EPS is the EPS-16 PLUS "
+    "effect of all EPS instruments (FX1 and FX2 as their wavesamples or OUTPUT say, plus the sends 3). "
     "It is one program with two inputs, the program decides what each bus does (CHORUS+REVERB: "
     "bus 1 chorus into the reverb, bus 2 only the reverb), so it is chosen by that: encoder 1 "
     "BUS 1 (what bus 1 does: CHO>REV, HALL, DDL ...), encoder 2 BUS 2 (only what goes with "
@@ -751,8 +755,8 @@ EPSP = [
     "loads when the turning stops (a ROM effect plays as FX=ROM n, a file goes into the bank "
     "effect). The display: the program, 1 and 2 what the buses do. Encoder 4 INST FX: IGNORE "
     "(the effect stays when an instrument with an effect of its own loads) or FOLLOW (FX=INST), "
-    "5 / 6 the level of bus 1 / 2 into the effect, 8 BYPASS (FX=OFF). FX2 and FX3 are an effect of "
-    "epsp.i~ each, on those buses: encoder 1 the effect (NONE, "
+    "5 / 6 the level of bus 1 / 2 into the effect, 8 BYPASS (FX=OFF). SEND 1 and SEND 2 are an effect of "
+    "epsp.i~ each, fed by the tracks' sends 1 / 2: encoder 1 the effect (NONE, "
     "SVERB: sverb~, VRS23: vrs23~ the Dynacord VRS 23 echo / reverb - Mac only - too heavy for the Bela, "
     "VRSECHO / VRSHALL: the minimal VRS 23 echo and reverb vrsm-echo~ / vrsm-hall~, light enough for the Bela, "
     "made when chosen), 2 its preset (sverb DEFAULT, "
@@ -760,11 +764,11 @@ EPSP = [
     "EDIT (pad 16) on the FX track: the pads are the pages of the slot, the encoders their "
     "parameters. EPS: page 1 MIX (the variation, the mixes and levels of the buses), then one "
     "page per part of the program as its parameter names tell (REVERB, CHORUS, DELAY, DIST, "
-    "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. FX2 / FX3: their pages "
+    "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. SEND 1 / 2: their pages "
     "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD, vrsecho: ECHO - TIME REGEN TONE RETURN DRY, vrshall: HALL - SIZE ...). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
-    "COPY TO INST, INIT - FX2 / FX3: INIT), CMD again runs it. A performance keeps the FX track (the "
-    "EPS program, levels, INST FX, FX2 and FX3 with their values). The presets keep the dry signal "
-    "(sverb dry 1, vrs23 mix half, vrsecho / vrshall DRY 127), the whole track goes into its effect.",
+    "COPY TO INST, INIT - SEND 1 / 2: INIT), CMD again runs it. A performance keeps the FX track (the "
+    "EPS program, levels, INST FX, SEND 1 and 2 with their values). The presets are wet only "
+    "(sverb dry 0, vrs23 mix 127, vrsecho / vrshall DRY 0): the dry signal comes through the tracks.",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "

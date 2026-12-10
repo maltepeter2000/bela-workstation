@@ -8,7 +8,8 @@
 //        the program, if several fit (HALL REVERB, 44KHZ REVERB ...): it loads when the turning
 //        stops. Encoder 4 INST FX FOLLOW / IGNORE, 5 / 6 the level of bus 1 / 2 into the
 //        effect, 8 bypass (FX=OFF).
-//   FX2, FX3  an effect of epsp.i~ each (epsp-fx 2 / 3, kFx3Defs: sverb~, vrs23~): encoder 1 the
+//   SEND 1, SEND 2 (fx2 / fx3) an effect of epsp.i~ each (epsp-fx 2 / 3, kFx3Defs: sverb~, vrs23~,
+//             vrsm-echo~, vrsm-hall~; wet only, the tracks' sends 1 / 2 go in): encoder 1 the
 //        effect (NONE, SVERB, VRS23), 2 its preset, 5 its level, 8 bypass.
 // TRACK MODE: pad 1 EPS, pad 2 FX2, pad 3 FX3, pad 10 <TRK, pad 16 MODE. EDIT: the pads the pages
 // of the slot (EPS: MIX, then by part, eps_fxpages.h), the encoders their parameters, pad 15 CMD
@@ -213,7 +214,7 @@ std::string fxt_ctx(const t_eps* x) {
     const int cp = std::max(0, T.slot - 1);       // the effect slot: 0 FX2, 1 FX3
     if (T.slot == 0) return "FX EPS";
     const Fx3Def* d = fx3_def(x, cp);
-    return std::string(cp ? "FX3 " : "FX2 ") + (d ? d->name : "NONE");
+    return std::string(cp ? "SEND2 " : "SEND1 ") + (d ? d->name : "NONE");
 }
 void fxt_show(t_eps* x) {
     if (!x->lkOn) return;
@@ -240,6 +241,7 @@ void fxt_show(t_eps* x) {
             if (legend.empty() && F.m.loaded()) g_fxCats.category(F.m.name(), &legend);
             if (!legend.empty()) eps::fxBusSplit(legend, b1, b2);
             small = std::string("FX EPS ") + (F.mode == 0 ? "BYPASS " : F.mode == 1 ? "INST " : "") + nm;
+            if (fx_x_external(F)) small += " X-IN";   // bus 1: the sends 3 only
             a = "1 " + b1;
             b = "2 " + b2;
         }
@@ -439,7 +441,7 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         case 4:
             T.fxLvl[cp] = v;
             fx3_level_out(x, cp);
-            fxt_value(x, cp ? "FX3 LEVEL" : "FX2 LEVEL", std::to_string(v));
+            fxt_value(x, cp ? "SEND2 LEVEL" : "SEND1 LEVEL", std::to_string(v));
             return true;
         case 7:
             T.fxByp[cp] = v >= 64;

@@ -10,7 +10,7 @@ namespace eps {
 struct PageCell { const char *shortName, *longName; char kind; const char *target; };
 struct Page { const char *id, *title; int area; PageCell cell[8]; };
 static const Page kPages[] = {
-    {"T1", "TRACK", -1, {{"VOL", "VOLUME", 't', "vol"}, {"PAN", "PAN", 't', "pan"}, {"", "", 0, ""}, {"", "", 0, ""}, {"CHIN", "MIDI IN", 't', "ch"}, {"CHOU", "MIDI OUT", 't', "mout"}, {"", "", 0, ""}, {"OUT", "OUTPUT", 't', "out"}}},
+    {"T1", "TRACK", -1, {{"VOL", "VOLUME", 't', "vol"}, {"PAN", "PAN", 't', "pan"}, {"SND1", "SEND 1", 't', "send1"}, {"SND2", "SEND 2", 't', "send2"}, {"CHIN", "MIDI IN", 't', "ch"}, {"CHOU", "MIDI OUT", 't', "mout"}, {"SND3", "SEND 3", 't', "send3"}, {"OUT", "OUTPUT", 't', "out"}}},
     {"P1", "PERFORM", -1, {{"CUT", "CUTOFF", 'c', "cut"}, {"CUT2", "CUTOFF 2", 'c', "cut2"}, {"FATT", "F ATTACK", 'c', "fatt"}, {"FDEC", "F DECAY", 'c', "fdec"}, {"FREL", "F RELEASE", 'c', "frel"}, {"AATT", "A ATTACK", 'c', "att"}, {"ADEC", "A DECAY", 'c', "dec"}, {"AREL", "A RELEASE", 'c', "rel"}}},
     {"P2", "PLAY", -1, {{"VOL", "VOLUME", 'c', "volume"}, {"TRNS", "TRANSPOSE", 'c', "transpose"}, {"WAVE", "WAVE POS", 'c', "wave"}, {"FENV", "FILTER ENV", 'c', "fenv"}, {"FX", "FX MIX", 'c', "fxmix"}, {"", "", 0, ""}, {"", "", 0, ""}, {"", "", 0, ""}}},
     {"E1", "INST", 0, {{"TRNS", "TRANSPOSE", 'e', "i_trans"}, {"KLO", "KEY LOW", 'e', "i_keylo"}, {"KHI", "KEY HIGH", 'e', "i_keyhi"}, {"PRES", "PRESSURE", 'e', "i_press"}, {"PMOD", "PATCH MODE", 'e', "i_psel"}, {"PROG", "MIDI PROG", 'e', "i_prog"}, {"MOUT", "MIDI OUT", 'e', "i_mout"}, {"XCTL", "XCTRL CC", 'c', "xcc"}}},
