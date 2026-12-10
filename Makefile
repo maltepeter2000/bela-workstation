@@ -6,7 +6,7 @@
 #                   then common/tools/dist.py; make dist-push pushes it
 #   make all, make clean
 INSTRUMENTS = juno d50 cz4 pdoly8 tx81z eps
-EFFECTS = sverb epsfx dep5 re3
+EFFECTS = sverb epsfx dep5 re3 se70
 TARGETS = all mac-zig bela-gem gen clean
 $(TARGETS):
 	@for i in $(INSTRUMENTS); do $(MAKE) -C instruments/$$i $@ || exit 1; done

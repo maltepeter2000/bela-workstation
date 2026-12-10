@@ -4,3 +4,6 @@ __pycache__/
 
 # make bela-gem: all instruments side by side
 build/
+
+# se70~: the Gearmulator checkout it is built from (effects/se70/tools/fetch_gearmulator.sh)
+effects/se70/third_party/gearmulator-src

@@ -27,6 +27,8 @@ effects/
                                emulation of the unit, with the ROM of your DEP-5 (not included);
                                the engine (third_party/gearmulator, GPL-3.0) and rlfx.h are shared
   re3/                re3~     Roland RE-3 Space Echo, the same way (the engine of dep5)
+  se70/               se70~    Boss SE-70 (45 algorithms), Mac only: its firmware on Gearmulator's
+                               OL-3S, linked from a Gearmulator checkout (tools/fetch_gearmulator.sh)
 common/tools/         shared generators: ctlayer.py (controller layer), ctpads.py (pads and
                       their colours), ctnav.py (pad translator), lkdisplay.py (Launchkey
                       display), instobj.py (the instrument objects <x>.i~), helpdraw.py
