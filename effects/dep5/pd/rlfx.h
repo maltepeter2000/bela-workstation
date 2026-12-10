@@ -72,6 +72,7 @@ inline void normal_thread() {
 
 inline void worker_loop(Worker* w) {
     normal_thread();
+    auto lastWork = std::chrono::steady_clock::now();
     while (!w->quit.load(std::memory_order_acquire)) {
         std::vector<std::function<void()>> c;
         {
@@ -84,6 +85,14 @@ inline void worker_loop(Worker* w) {
             const int k = int(d % kRing);
             w->proc(w->in[k][0].data(), w->in[k][1].data(), w->out[k][0].data(), w->out[k][1].data(), w->n);
             w->done.store(d + 1, std::memory_order_release);
+            lastWork = std::chrono::steady_clock::now();
+            continue;
+        }
+        // waiting for the next block: while blocks come (the DSP runs), yield instead of sleeping. A sleep of
+        // 100 us lasted several blocks on the Bela Gem (its timer), the worker fell behind with most blocks
+        // (dep5test: 80 % of the blocks late, the core mostly idle)
+        if (std::chrono::steady_clock::now() - lastWork < std::chrono::milliseconds(20)) {
+            std::this_thread::yield();
             continue;
         }
 #ifndef _WIN32
