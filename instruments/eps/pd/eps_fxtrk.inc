@@ -428,7 +428,12 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
         case 0: {
             int k = pick(T.fx[cp], kFx3DefCount + 1);
             const int dir = k > T.fx[cp] ? 1 : -1;
-            while (k != T.fx[cp] && !fx3_avail(k)) k = std::clamp(k + dir, 0, kFx3DefCount);
+            // past the effects this machine does not offer (the Bela: vrs23, dep5, re3); at the end of the list
+            // with none left: stay (this loop ran forever there: the audio thread stuck, CPU time limit exceeded)
+            while (k != T.fx[cp] && !fx3_avail(k)) {
+                const int next = k + dir;
+                k = next < 0 || next > kFx3DefCount ? T.fx[cp] : next;
+            }
             if (k != T.fx[cp]) fx3_set(x, cp, k);
             fxt_show(x);
             for (int& f : x->fbSent) f = -1;
