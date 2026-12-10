@@ -57,6 +57,7 @@ struct Worker {
     std::atomic<uint64_t> workNs{0}, workMaxNs{0}, workBlocks{0};   // the time the blocks took (the console)
     std::mutex m;
     std::vector<std::function<void()>> cmds;   // what touches the unit: between two blocks
+    std::atomic<bool> hasCmds{false};          // the worker locks m only then (no contention with Pd)
     std::function<void(const float*, const float*, float*, float*, int)> proc;
 };
 
@@ -78,12 +79,15 @@ inline void worker_loop(Worker* w) {
     normal_thread("rlfx-worker");
     auto lastWork = std::chrono::steady_clock::now();
     while (!w->quit.load(std::memory_order_acquire)) {
-        std::vector<std::function<void()>> c;
-        {
-            std::lock_guard<std::mutex> l(w->m);
-            c.swap(w->cmds);
+        if (w->hasCmds.load(std::memory_order_acquire)) {
+            std::vector<std::function<void()>> c;
+            {
+                std::lock_guard<std::mutex> l(w->m);
+                c.swap(w->cmds);
+                w->hasCmds.store(false, std::memory_order_release);
+            }
+            for (auto& f : c) f();
         }
-        for (auto& f : c) f();
         const uint64_t d = w->done.load(std::memory_order_relaxed);
         if (d < w->produced.load(std::memory_order_acquire)) {
             const int k = int(d % kRing);
@@ -196,8 +200,9 @@ template <class T> int find_control(const char* name) {
 template <class T> void run(Obj<T>* x, std::function<void()> f) {
     x->s->asleep = false;                       // a change wakes the emulation
     if (x->s->worker) {
-        std::lock_guard<std::mutex> l(x->s->worker->m);
+        std::lock_guard<std::mutex> l(x->s->worker->m);   // the worker holds it only to take the list
         x->s->worker->cmds.push_back(std::move(f));
+        x->s->worker->hasCmds.store(true, std::memory_order_release);
     } else {
         f();
     }
