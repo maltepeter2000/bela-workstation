@@ -59,7 +59,19 @@ struct Worker {
     std::function<void(const float*, const float*, float*, float*, int)> proc;
 };
 
+// A normal Linux thread. A thread made from Pd inherits its realtime policy (on the Bela SCHED_FIFO), and a
+// realtime thread that computes without a pause is killed by the system's RLIMIT_RTTIME ("CPU time limit
+// exceeded"): the emulation and the boot run as normal threads.
+inline void normal_thread() {
+#ifndef _WIN32
+    sched_param sp{};
+    sp.sched_priority = 0;
+    pthread_setschedparam(pthread_self(), SCHED_OTHER, &sp);
+#endif
+}
+
 inline void worker_loop(Worker* w) {
+    normal_thread();
     while (!w->quit.load(std::memory_order_acquire)) {
         std::vector<std::function<void()>> c;
         {
@@ -240,6 +252,7 @@ template <class T> void start_boot(Obj<T>* x) {
     const std::string lib = S.library;
     const float sr = float(S.sr);
     S.boot = std::thread([x, lib, sr] {
+        normal_thread();
         std::string err;
         auto u = T::Unit::boot(lib, sr, err);
         x->s->bootErr = err;
