@@ -44,6 +44,7 @@ go into this folder too; they are not in git, so `git pull` never touches them.
 |---|---|---|---|
 | `cz1~` | Mac | Bela Gem | `cz1~-help.pd` |
 | `cz4~` | Mac | Bela Gem | `cz4~-help.pd` |
+| `d50rev~` | Mac | Bela Gem | `d50rev~-help.pd` |
 | `d50~` | Mac | Bela Gem | `d50~-help.pd` |
 | `dep5~` | Mac | Bela Gem | `dep5~-help.pd` |
 | `epsfx~` | Mac | Bela Gem | `epsfx~-help.pd` |
