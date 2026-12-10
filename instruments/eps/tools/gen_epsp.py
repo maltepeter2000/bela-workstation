@@ -129,7 +129,8 @@ FX3 = {
              "pages": [("ALGO", ["val algo", "val type", "val nlout", "val dlyout", "val level", "val input"]),
                        ("REVERB", ["val predelay", "val time", "val damp", "val nltime", "val gate"]),
                        ("CHO DLY", ["val chfb", "val chrate", "val chdepth", "val dtime", "val dfb", "val ddamp"]),
-                       ("EQ", ["val low", "val mid", "val high", "val freq", "val q"])]},
+                       ("EQ", ["val low", "val mid", "val high", "val freq", "val q"])],
+             "heavy": True},          # the Bela Gem: crackles beside eps~ and crashed on selection: Mac only for now
     # the Roland RE-3 (effects/re3, Gearmulator; the ROM beside the externals, re3.nvram written there at the
     # first boot): its firmware's five modes and knobs in the unit's steps, BALANCE 100; presets: its 25 memories
     "re3": {"obj": "re3~", "input": "stereo",
@@ -142,7 +143,8 @@ FX3 = {
                         for k, m in enumerate([md for md in ("SECHO-1", "SECHO-2", "SECHO-3", "RECHO-1", "RECHO-2")
                                                for _ in range(5)])],
             "pages": [("RE-3", ["val mode", "val warmth", "val echo", "val rate", "val intensity", "val reverb",
-                                "val input"])]},
+                                "val input"])],
+            "heavy": True},           # as dep5: Mac only for now
 }
 
 
