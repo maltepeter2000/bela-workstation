@@ -130,6 +130,19 @@ FX3 = {
                        ("REVERB", ["val predelay", "val time", "val damp", "val nltime", "val gate"]),
                        ("CHO DLY", ["val chfb", "val chrate", "val chdepth", "val dtime", "val dfb", "val ddamp"]),
                        ("EQ", ["val low", "val mid", "val high", "val freq", "val q"])]},
+    # the Roland RE-3 (effects/re3, Gearmulator; the ROM beside the externals, re3.nvram written there at the
+    # first boot): its firmware's five modes and knobs in the unit's steps, BALANCE 100; presets: its 25 memories
+    "re3": {"obj": "re3~", "input": "stereo",
+            "ctls": [("val " + n, lb, lo, hi, d, i, say) for i, (n, lb, lo, hi, d, say) in enumerate([
+                ("mode", "MODE", 0, 4, 0, "Mode"), ("warmth", "WARMTH", 0, 1023, 205, "Warmth"),
+                ("echo", "ECHO", 0, 1023, 359, "Echo Level"), ("rate", "RATE", 0, 1023, 338, "Repeat Rate"),
+                ("intensity", "INTENSITY", 0, 1023, 400, "Intensity"), ("reverb", "REVERB", 0, 1023, 195, "Reverb"),
+                ("input", "INPUT", 0, 100, 34, "Input")])],
+            "presets": [(f"{k + 1:02d} {m} M{k % 5 + 1}", ["send", f"memory {k + 1}"])
+                        for k, m in enumerate([md for md in ("SECHO-1", "SECHO-2", "SECHO-3", "RECHO-1", "RECHO-2")
+                                               for _ in range(5)])],
+            "pages": [("RE-3", ["val mode", "val warmth", "val echo", "val rate", "val intensity", "val reverb",
+                                "val input"])]},
 }
 
 

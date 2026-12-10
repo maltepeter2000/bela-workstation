@@ -313,7 +313,11 @@ int fxt_enc_value(t_eps* x, int i) {
 
 void fxt_tick(t_eps* x) {                            // the turning stopped: load the program chosen
     FxTrk& T = *x->fxt;
-    if (T.pendingLoad < 0) return;
+    if (T.pendingLoad < 0) {                         // the effect's values came back: the encoders
+        if (T.refreshPending) { T.refreshPending = false; lk_refresh(x, false); }
+        return;
+    }
+    T.refreshPending = false;
     const int k = T.pendingLoad;
     T.pendingLoad = -1;
     T.follow = false;
@@ -703,7 +707,9 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
                 for (int i = 0; i < d->n; ++i)
                     if (sym(1) == d->ctl[i] || "val " + sym(1) == d->ctl[i])
                         T.fxVal[cp][i] = fx3_pos(d, i, num(3, 0));
-                if (T.on) lk_refresh(x, false);
+                // the encoders a little later, once for all (a recall reports every control: one
+                // update per value took the MIDI out from the display)
+                if (T.on && T.pendingLoad < 0 && !T.refreshPending) { T.refreshPending = true; clock_delay(x->fxtclock, 50); }
             } else if (what == "dump" && d) {
                 for (int i = 0; i < d->n; ++i)       // each control from its place in the dump
                     if (d->dump[i] + 2 < argc) T.fxVal[cp][i] = fx3_pos(d, i, num(d->dump[i] + 2, 0));

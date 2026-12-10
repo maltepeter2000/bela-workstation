@@ -940,6 +940,7 @@ struct FxTrk {
     int cmd = 0;                         // EDIT CMD: the command chosen (encoder 1)
     std::string last;                    // FX2 / FX3: the parameter turned last (its value shown)
     bool said = false;                   // FX2 / FX3: the effect has said that value (shown)
+    bool refreshPending = false;         // the effect's values came back: the encoders soon (fxtclock)
     // FX2, FX3 (p = 0, 1)
     int fx[2] = {0, 0};                  // index into kFx3Defs + 1, 0 none
     int fxPreset[2] = {0, 0};
