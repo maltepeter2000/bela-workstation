@@ -358,8 +358,9 @@ template <class T> t_int* perform(t_int* w) {
         return w + 7;
     }
     Worker& W = *S.worker;
-    if (W.state.load(std::memory_order_acquire) == 1) {   // the block before: wait at most about a block
-        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(1e6 * n / S.sr));
+    if (W.state.load(std::memory_order_acquire) == 1) {   // the block before: wait a little (a fifth of a block),
+        // never the whole block: that spin left the audio thread no time for the rest (underruns on the Bela)
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(0.2e6 * n / S.sr));
         while (W.state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
     }
     const int st = W.state.load(std::memory_order_acquire);

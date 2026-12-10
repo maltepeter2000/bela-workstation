@@ -5554,8 +5554,8 @@ t_int* eps_perform(t_int* w) {
     float* er = T[9].data();
     bool wetHere = false;                            // el, er hold the effect's output
     if (W && static_cast<int>(W->in[0].size()) >= n) {
-        if (started) {                               // its block: wait for it (at most a block), take it
-            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(1e6 * n / x->sr));
+        if (started) {                               // its block: wait a little for it (a fifth of a block, a longer spin costs the audio thread its time), take it
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(0.2e6 * n / x->sr));
             while (W->state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
             if (W->state.load(std::memory_order_acquire) == 2) {
                 std::copy(W->out[0].begin(), W->out[0].begin() + n, el);
