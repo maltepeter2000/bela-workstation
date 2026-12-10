@@ -33,6 +33,9 @@ des Patches legen (oder `[dep5~ roms]`). Der Branch `pd` ignoriert `*.bin`, `git
   der Balance durch, dann `ready 1`. Es startet mit Werkspeicher 1.
 - Ein Regler geht als SysEx (APR) des Geräts über den emulierten MIDI-Eingang an die Firmware, wie von einem
   Editor; was die Firmware begrenzt, kommt als `value` zurück.
+- Ein neuer Speicher, Algorithmus oder Hall-Typ programmiert den Chip neu: der Effekt ist dann rund 0,35 s
+  stumm, die Fahne bricht ab, danach baut sich der neue Klang auf – wie am Gerät. Zeiten, Pegel und EQ ändern
+  sich ohne Unterbrechung.
 - `thread 1` (Standard bei mehr als einem Kern): die Emulation rechnet auf einem eigenen Kern, einen Block
   später. Der Audio-Thread kopiert nur Blöcke; ein nicht rechtzeitig fertiger Block bleibt still
   (`status` zählt sie als Overruns).

@@ -1,7 +1,7 @@
-#N canvas 348 20 820 3674 12;
-#X obj 40 20 cnv 19 700 3634 empty empty empty 20 12 0 30 #fafaf2 #000000 0;
-#X obj 20 80 cnv 19 20 3574 empty empty empty 20 12 0 30 #ffcfd6 #000000 0;
-#X obj 560 140 cnv 19 200 3514 empty empty empty 20 12 0 30 #1e3791 #000000 0;
+#N canvas 348 20 820 3738 12;
+#X obj 40 20 cnv 19 700 3698 empty empty empty 20 12 0 30 #fafaf2 #000000 0;
+#X obj 20 80 cnv 19 20 3638 empty empty empty 20 12 0 30 #ffcfd6 #000000 0;
+#X obj 560 140 cnv 19 200 3578 empty empty empty 20 12 0 30 #1e3791 #000000 0;
 #X obj 60 36 cnv 10 10 10 empty empty dep5~ 24 6 0 22 #1e3791 #000000 0;
 #X obj 60 72 cnv 10 10 10 empty empty Roland\ DEP-5\ -\ its\ own\ firmware\ on\ Gearmulator 24 6 0 16 #1e3791 #000000 0;
 #X obj 60 110 tgl 19 0 empty empty empty 0 -10 0 12 #fcfcfc #000000 #000000 0 1;
@@ -295,9 +295,9 @@
 #X obj 60 3178 s \$0-dep5;
 #X text 82 3206 Choose slot 0-15: the current slot is stored \, the new one loaded. An empty slot takes the current sound. The values are the raw dump \, kept in [text define -k dep5-slots] and saved with this patch. The same logic as in skandrums \, vrs23~ and sverb~., f 64;
 #X obj 60 3300 cnv 10 10 10 empty empty How\ it\ works 24 6 0 14 #1e3791 #000000 0;
-#X text 82 3324 Not a model of the sound but of the unit: Gearmulator (The Usual Suspects \, CandyVerb) emulates the Intel 8097 CPU with the DEP-5's own firmware \, the Fujitsu MB87126 reverb chip running the firmware's DSP program \, the MB654119 chorus chip \, the 16-bit converters at 32 kHz and the analog circuit around them (input \, pre- and de-emphasis \, the filters \, BALANCE \, the output stage) at 256 kHz. \; A control reaches the firmware as the unit's own SysEx (APR) over the emulated MIDI input at 31.25 kbaud \, as from a real editor\; the firmware computes and uploads the DSP coefficients itself. What it clamps comes back as value messages. \; The direct signal stays at the Pd rate \, only the converter side is resampled. It costs more CPU than sverb~: on the Bela Gem it is meant to run on a core of its own (thread 1)., f 64;
-#X obj 60 3562 cnv 10 10 10 empty empty Credits 24 6 0 14 #1e3791 #000000 0;
-#X text 82 3586 Credits: Modelled on Gearmulator's CandyVerb (The Usual \; Suspects \, GPL-3.0) with help by Claude. skpreset from \; skandrums-pd (CC0). Reference: vrs23-clap.wav, f 64;
+#X text 82 3324 Not a model of the sound but of the unit: Gearmulator (The Usual Suspects \, CandyVerb) emulates the Intel 8097 CPU with the DEP-5's own firmware \, the Fujitsu MB87126 reverb chip running the firmware's DSP program \, the MB654119 chorus chip \, the 16-bit converters at 32 kHz and the analog circuit around them (input \, pre- and de-emphasis \, the filters \, BALANCE \, the output stage) at 256 kHz. \; A control reaches the firmware as the unit's own SysEx (APR) over the emulated MIDI input at 31.25 kbaud \, as from a real editor\; the firmware computes and uploads the DSP coefficients itself. What it clamps comes back as value messages. A new memory \, algorithm or reverb type reprograms the chip: the effect mutes for about 0.35 s and the tail is cut \, then the new sound builds up (as on the unit). Times \, levels and EQ change without a break. \; The direct signal stays at the Pd rate \, only the converter side is resampled. It costs more CPU than sverb~: on the Bela Gem it is meant to run on a core of its own (thread 1)., f 64;
+#X obj 60 3626 cnv 10 10 10 empty empty Credits 24 6 0 14 #1e3791 #000000 0;
+#X text 82 3650 Credits: Modelled on Gearmulator's CandyVerb (The Usual \; Suspects \, GPL-3.0) with help by Claude. skpreset from \; skandrums-pd (CC0). Reference: vrs23-clap.wav, f 64;
 #X connect 5 0 6 0;
 #X connect 6 0 7 0;
 #X connect 7 0 8 0;

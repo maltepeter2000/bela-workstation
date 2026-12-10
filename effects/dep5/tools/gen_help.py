@@ -123,7 +123,9 @@ CFG = {
         "BALANCE, the output stage) at 256 kHz.",
         "A control reaches the firmware as the unit's own SysEx (APR) over the emulated MIDI input "
         "at 31.25 kbaud, as from a real editor; the firmware computes and uploads the DSP "
-        "coefficients itself. What it clamps comes back as value messages.",
+        "coefficients itself. What it clamps comes back as value messages. A new memory, algorithm "
+        "or reverb type reprograms the chip: the effect mutes for about 0.35 s and the tail is cut, "
+        "then the new sound builds up (as on the unit). Times, levels and EQ change without a break.",
         "The direct signal stays at the Pd rate, only the converter side is resampled. It costs "
         "more CPU than sverb~: on the Bela Gem it is meant to run on a core of its own (thread 1).",
     ]),
