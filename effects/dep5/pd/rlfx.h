@@ -185,6 +185,7 @@ template <class T> void set_raw(Obj<T>* x, int c, int raw, bool show) {
     const Control& k = T::controls[c];
     raw = std::clamp(raw, k.lo, k.hi);
     x->s->raw[c] = raw;
+    if (c < T::kAnalogFirst) x->s->memory = -1;   // edited: the boot keeps these values, no factory memory
     if (x->s->unit) run(x, [x, c, raw] { if (x->s->unit) x->s->unit->set(c, raw); });
     if (show) display(x, c);
 }

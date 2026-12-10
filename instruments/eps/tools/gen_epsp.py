@@ -63,6 +63,8 @@ VRS23_DUMP = ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone", "rtrn
 # into inlet 1, messages into 2), ctls [(message name, label, lo, hi, default, place in its dump)],
 # presets [(name, messages)], pages [(title, control names)]. The encoders turn 0-127, the effect
 # gets lo..hi.
+DEP5_MEMORIES = ['01 Natural Reverb', '02 Concert Hall', '03 Cathedral', '04 Bright Room', '05 Space', '06 Plate', '07 Total Balance', '08 Hard Gate', '09 Reverse Gate', '10 Pan Richochet', '11 Panning Bounce', '12 Chorus', '13 Flange', '14 Pan Slaps', '15 Chorus Reverb 1', '16 Chorus Reverb 2', '17 Flanged Non Linear', '18 Bi Phaser', '19 Spinners', '20 Flanged Infinite', '21 Rise & Fall', '22 Sublimation', '23 Sax', '24 Snare', '25 Piano', '26 Guitar', '27 Muted Guitar', '28 Bass', '29 Voice', '30 Concert Hall #1', '31 Concert Hall #2', '32 Long Hall', '33 Almost Infinite', '34 Auditorium', '35 Plate #2', '36 Predelay Long Hall', '37 Small Panning Room', '38 Small #1 Bright Room', '39 Large #1 Bright Room', '40 Tiled Room', '41 Bright Dome', '42 Kitchen #1', '43 Kitchen #2', '44 Pan Gate #1', '45 Long Gate', '46 Pan Gate #2', '47 Dense Gate #1', '48 Modulated Gate', '49 Modulated Pan Gate', '50 Non linear Rm', '51 Pan Slaps #1', '52 Panning Delay #1', '53 Echo #1', '54 Stereo Filtered Delay', "55 EQ'd Slap", '56 1 Second Pan Echo', '57 Chorus 2', '58 Tremolo Leslie', '59 Harmonized Honky Tonk', '60 Chorus 3', '61 Flange #2', '62 Flange + Double', '63 Chorus + Double #1', '64 Flange Small Room 1', '65 Chorus + Long Hall 1', '66 Chorused Long Hall', '67 Tremolo Room', '68 Flange + Big Room', '69 Chorus + Long Hall 2', '70 Harmonized Large Room', '71 Chorused Pan Gate', '72 Flanged Pan Gate', '73 Regeneration Reverse Pan', '74 Flanged Non Linear Pan', '75 Chorused Gate', '76 Chorused #1 Non linear room', '77 Chorused #2 Non linear room', '78 Reverse Bounce 1', '79 Panning Bounce Gate', '80 Reverse Bounce 2', '81 Inverse Room 1', '82 Inverse Room 2', '83 Panning Inverse Room 1', '84 Panning Inverse Room 2', '85 Chorus & Panning Delay 1', '86 Chorus & Stereo Slaps', '87 Vibrato & Echo', '88 Slow Chorus Echo', '89 Thick Chorus & 1 sec Pan Echoes', '90 Flanging & 2 sec Echo', '91 Chorus & 120 BPM Pan Echo', '92 Metallic Tank #1', '93 Metallic Tank #2', '94 Special Room #2', '95 Special #1', '96 Phased Long room', '97 Delay Flanged & Phased long room', '98 Modulated Phased room', '99 Test Parametar']
+
 FX3 = {
     "sverb": {"obj": "sverb~", "input": "stereo",
               "ctls": [(n, lb, 0, 127, sverb_cc(lo, mid, hi, 0 if n == "dry" else d), i) for i, ((n, lb), (_, lo, mid, hi, d)) in enumerate(zip(
@@ -107,6 +109,27 @@ FX3 = {
                             ("SMALL", ["ctl 0 30", "ctl 1 45", "ctl 2 100", "ctl 3 90", "dry 0"]),
                             ("LARGE", ["ctl 0 127", "ctl 1 95", "ctl 2 75", "ctl 3 100", "dry 0"])],
                 "pages": [("HALL", ["ctl 0", "ctl 1", "ctl 2", "ctl 3", "dry"])]},
+    # the Roland DEP-5 (effects/dep5, Gearmulator; the ROM of the unit beside the externals): its own firmware,
+    # on a core of its own. The controls in the unit's raw steps (val <name> <raw>), BALANCE 100 (send, wet only);
+    # the presets are its 99 factory memories (DEP5_MEMORIES, from Gearmulator's chart)
+    "dep5": {"obj": "dep5~", "input": "stereo",
+             "ctls": [("val " + n, lb, lo, hi, d, i, say) for i, (n, lb, lo, hi, d, say) in enumerate([
+                 ("algo", "ALGORITHM", 0, 10, 1, "Algorithm"), ("type", "REV TYPE", 0, 21, 2, "Reverb Type"),
+                 ("nlout", "NL OUTPUT", 0, 2, 0, "NL Output"), ("dlyout", "DLY OUTPUT", 0, 2, 0, "Delay Output"),
+                 ("level", "LEVEL", 0, 99, 80, "Output Level"), ("low", "EQ LOW", 0, 255, 128, "EQ Low"),
+                 ("mid", "EQ MID", 0, 255, 128, "EQ Mid"), ("high", "EQ HIGH", 0, 255, 128, "EQ High"),
+                 ("freq", "EQ FREQ", 0, 127, 64, "EQ Freq"), ("q", "EQ Q", 2, 90, 20, "EQ Q"),
+                 ("chfb", "CHO FB", 0, 255, 128, "Chorus FB"), ("chrate", "CHO RATE", 0, 255, 128, "Chorus Rate"),
+                 ("chdepth", "CHO DEPTH", 0, 255, 128, "Chorus Depth"), ("predelay", "PREDELAY", 0, 255, 64, "Pre-Delay"),
+                 ("time", "REV TIME", 0, 255, 128, "Reverb Time"), ("damp", "HF DAMP", 0, 255, 128, "HF Damp"),
+                 ("nltime", "NL TIME", 0, 255, 160, "NL Time"), ("gate", "GATE TIME", 0, 255, 128, "Gate Time"),
+                 ("dtime", "DLY TIME", 0, 255, 128, "Delay Time"), ("dfb", "DLY FB", 0, 255, 128, "Delay FB"),
+                 ("ddamp", "DLY DAMP", 0, 255, 128, "Delay Damp"), ("input", "INPUT", 0, 100, 34, "Input")])],
+             "presets": [(m.upper(), ["send", f"memory {k + 1}"]) for k, m in enumerate(DEP5_MEMORIES)],
+             "pages": [("ALGO", ["val algo", "val type", "val nlout", "val dlyout", "val level", "val input"]),
+                       ("REVERB", ["val predelay", "val time", "val damp", "val nltime", "val gate"]),
+                       ("CHO DLY", ["val chfb", "val chrate", "val chdepth", "val dtime", "val dfb", "val ddamp"]),
+                       ("EQ", ["val low", "val mid", "val high", "val freq", "val q"])]},
 }
 
 
@@ -347,17 +370,18 @@ def write_rows_header(path):
           "// control indices, -1 = none.",
           "// lo / hi: the range the effect takes (the encoder's 0-127 spread over it), dump: the place of",
           "// the control in the effect's dump.",
+          "// say: the title the effect shows a control with (display <title> <text>), \"\" = its name.",
           "struct Fx3Def { const char *name; int n; const char *ctl[24]; const char *label[24]; int def[24];",
-          "                int lo[24]; int hi[24]; int dump[24];",
-          "                int presets; const char *preset[8]; const char *presetMsg[8];",
+          "                int lo[24]; int hi[24]; int dump[24]; const char *say[24];",
+          "                int presets; const char *preset[100]; const char *presetMsg[100];",
           "                int pages; const char *pageTitle[4]; int page[4][8]; int heavy; };",
           "static const Fx3Def kFx3Defs[] = {"]
     for nm, D in FX3.items():
         ctls, presets, pages = D["ctls"], D["presets"], D["pages"]
-        assert len(ctls) <= 24 and len(pages) <= 4 and len(presets) <= 8
+        assert len(ctls) <= 24 and len(pages) <= 4 and len(presets) <= 100
         names = [c[0] for c in ctls]
         # the default as the encoder's place 0-127
-        defs = [round((d - lo) * 127 / (hi - lo)) if hi > lo else 0 for _, _, lo, hi, d, _ in ctls]
+        defs = [round((c[4] - c[2]) * 127 / (c[3] - c[2])) if c[3] > c[2] else 0 for c in ctls]
         q = lambda v: "{" + ", ".join(f'"{e}"' for e in v) + "}"
         iv = lambda v: "{" + ", ".join(map(str, v)) + "}"
         pg = []
@@ -366,6 +390,7 @@ def write_rows_header(path):
             pg.append("{" + ", ".join(map(str, idx)) + "}")
         L.append(f'    {{"{nm}", {len(ctls)}, {q(names)}, {q([c[1] for c in ctls])}, {iv(defs)},')
         L.append(f'     {iv([c[2] for c in ctls])}, {iv([c[3] for c in ctls])}, {iv([c[5] for c in ctls])},')
+        L.append(f'     {q([c[6] if len(c) > 6 else "" for c in ctls])},')
         L.append(f'     {len(presets)}, {q([p for p, _ in presets])}, {q([",".join(m) for _, m in presets])},')
         L.append(f'     {len(pages)}, {q([t for t, _ in pages])}, {{{", ".join(pg)}}}, {1 if D.get("heavy") else 0}}},')
     L.append("};")

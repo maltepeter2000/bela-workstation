@@ -141,6 +141,7 @@ void fx3_values_out(t_eps* x, int cp) {
     for (int i = 0; i < d->n; ++i) fx3_out(x, cp, std::string("ctl ") + d->ctl[i] + " " + std::to_string(fx3_raw(d, i, x->fxt->fxVal[cp][i])));
 }
 // FX3 = effect k (1 .. kFx3DefCount, 0 none): made in epsp-fx3, its defaults, the level
+void fx3_preset(t_eps* x, int cp, int p);
 void fx3_set(t_eps* x, int cp, int k, bool defaults = true) {
     FxTrk& T = *x->fxt;
     T.fx[cp] = fx3_avail(k) ? std::clamp(k, 0, kFx3DefCount) : 0;
@@ -154,6 +155,7 @@ void fx3_set(t_eps* x, int cp, int k, bool defaults = true) {
     }
     fx3_values_out(x, cp);
     fx3_level_out(x, cp);
+    if (defaults) fx3_preset(x, cp, 0);                 // its first preset (dep5: factory memory 1)
 }
 void fx3_preset(t_eps* x, int cp, int p) {
     const Fx3Def* d = fx3_def(x, cp);
@@ -464,9 +466,16 @@ void fxt_fx3_display(t_eps* x, int fp, const std::string& title, const std::stri
     std::string t = title;
     for (char& c : t) c = char(std::tolower(static_cast<unsigned char>(c)));
     t.erase(std::remove(t.begin(), t.end(), ' '), t.end());
-    if (t != T.last) return;
+    auto norm = [](std::string v) {
+        for (char& c : v) c = char(std::tolower(static_cast<unsigned char>(c)));
+        v.erase(std::remove(v.begin(), v.end(), ' '), v.end());
+        return v;
+    };
     for (int i = 0; i < d->n; ++i)
-        if (T.last == d->ctl[i]) { x->fxt->said = true; fxt_value(x, d->label[i], value); }
+        if (T.last == d->ctl[i] && (t == norm(d->ctl[i]) || (*d->say[i] && t == norm(d->say[i])))) {
+            x->fxt->said = true;
+            fxt_value(x, d->label[i], value);
+        }
 }
 
 // ---- pads --------------------------------------------------------------------------------
@@ -624,7 +633,7 @@ void fxt_perf_load(t_eps* x, const std::vector<std::string>& lines) {
             T.fxPreset[cp] = a;
             T.fxLvl[cp] = std::clamp(b, 0, 127);
             T.fxByp[cp] = c != 0;
-            fx3_set(x, cp, k);
+            fx3_set(x, cp, k, false);                // its values follow (no first preset)
             if (const Fx3Def* df = fx3_def(x, cp)) {
                 T.fxPreset[cp] = std::clamp(a, 0, df->presets - 1);
                 std::istringstream s(l);
@@ -670,12 +679,17 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
             fx3_set(x, cp, k);
             return true;
         }
-        if (rest == "ctl") {                         // fx2ctl <name> <0-127>
+        if (rest == "ctl") {                         // fx2ctl <name> <0-127> (a name of words: val time)
             const Fx3Def* d = fx3_def(x, cp);
+            std::string nm;
+            for (int a = 0; a + 1 < argc; ++a) {
+                if (argv[a].a_type == A_SYMBOL) nm += (nm.empty() ? "" : " ") + sym(a);
+                else nm += (nm.empty() ? "" : " ") + std::to_string(num(a, 0));
+            }
             for (int i = 0; d && i < d->n; ++i)
-                if (sym(0) == d->ctl[i]) {
-                    T.fxVal[cp][i] = std::clamp(num(1, 0), 0, 127);
-                    fx3_out(x, cp, "ctl " + sym(0) + " " + std::to_string(fx3_raw(d, i, T.fxVal[cp][i])));
+                if (nm == d->ctl[i]) {
+                    T.fxVal[cp][i] = std::clamp(num(argc - 1, 0), 0, 127);
+                    fx3_out(x, cp, "ctl " + nm + " " + std::to_string(fx3_raw(d, i, T.fxVal[cp][i])));
                 }
             return true;
         }
@@ -685,7 +699,12 @@ bool fxt_command(t_eps* x, const std::string& w, int argc, t_atom* argv) {
         if (rest == "msg") {                         // dump <name> v0 .., display <t> <v>
             const std::string what = sym(0);
             const Fx3Def* d = fx3_def(x, cp);
-            if (what == "dump" && d) {
+            if (what == "value" && d && argc >= 4) {   // value <control> <0-127> <raw> <text> (dep5~)
+                for (int i = 0; i < d->n; ++i)
+                    if (sym(1) == d->ctl[i] || "val " + sym(1) == d->ctl[i])
+                        T.fxVal[cp][i] = fx3_pos(d, i, num(3, 0));
+                if (T.on) lk_refresh(x, false);
+            } else if (what == "dump" && d) {
                 for (int i = 0; i < d->n; ++i)       // each control from its place in the dump
                     if (d->dump[i] + 2 < argc) T.fxVal[cp][i] = fx3_pos(d, i, num(d->dump[i] + 2, 0));
                 if (T.on) lk_refresh(x, false);
