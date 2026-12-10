@@ -145,6 +145,19 @@ FX3 = {
             "pages": [("RE-3", ["val mode", "val warmth", "val echo", "val rate", "val intensity", "val reverb",
                                 "val input"])],
             "heavy": True},           # as dep5: Mac only for now
+    # the reverb of d50~ (effects/d50rev): the 32 D-50 types on the MT-32 Boss core, at 32 kHz; light (Bela too)
+    "d50rev": {"obj": "d50rev~", "input": "stereo",
+               "ctls": [("type", "TYPE", 1, 32, 1, 0, "Reverb Type"),
+                        ("balance", "BALANCE", 0, 100, 100, 1, "Reverb Balance"),
+                        ("level", "LEVEL", 0, 127, 100, 2, "Reverb Level")],
+               "presets": [(f"{k + 1:02d} {n.upper()}", ["defaults", f"type {k + 1}"]) for k, n in enumerate([
+                   "Small Hall", "Medium Hall", "Large Hall", "Chapel", "Box", "Small Metal Room", "Small Room",
+                   "Medium Room", "Medium Large Room", "Large Room", "Single Delay 102", "Cross Delay 180",
+                   "Cross Delay 224", "Cross Delay 148", "Short Gate", "Long Gate", "Bright Hall", "Large Cave",
+                   "Steel Pan", "Delay 248", "Delay 338", "Cross Delay 157", "Cross Delay 252", "Cross Delay 274",
+                   "Gate Reverb", "Reverse Gate 360", "Reverse Gate 480", "Slap Back Short", "Slap Back Mid",
+                   "Slap Back Long", "Twisted Space", "Space"])],
+               "pages": [("D-50", ["type", "balance", "level"])]},
 }
 
 
