@@ -5,7 +5,7 @@ usage: python3 common/tools/dist.py [--push]      (make dist runs make mac-zig b
 
 Collects from main: every instrument's Mac package (instruments/*/bin/macos: externals as
 .pd_darwin, abstractions, help patches, editors, presets), the Bela Gem externals
-(build/bela-gem/*.pd_linux) and the effects (effects/vrs23, effects/sverb). Pd takes the binary that fits:
+(build/bela-gem/*.pd_linux) and the effects (effects/vrs23, sverb, epsfx, dep5, re3). Pd takes the binary that fits:
 .pd_darwin on the Mac, .pd_linux on the Bela Gem. User banks, ROMs and nvram files are not
 in it and are listed in its .gitignore, so they can lie in the same folder and git pull never
 touches them.
@@ -24,7 +24,7 @@ REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 WT = os.path.join(REPO, "build", "pd-branch")
 BRANCH = "pd"
 INSTRUMENTS = ["juno", "d50", "cz4", "pdoly8", "tx81z", "eps"]
-EFFECTS = ["sverb", "epsfx"]                   # built effects: effects/<name>/bin/macos like the instruments
+EFFECTS = ["sverb", "epsfx", "dep5", "re3"]                   # built effects: effects/<name>/bin/macos like the instruments
 SKIP = {"test", "LIESMICH.txt", "LIESMICH-juno.txt", "LIESMICH-eps.txt", "README.md", "cz4test.pd"}
 SKIP_SUFFIX = ("user-bank.txt", "user-bank.syx", ".nvram")
 
