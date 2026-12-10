@@ -24,6 +24,13 @@ Namen (MD5) in den Ordner des Patches. Beim ersten Boot läuft der Werks-Reset d
 emulierte Zeit, auf dem Bela einige Sekunden), danach liegt das Batterie-RAM als `re3.nvram` neben dem ROM
 und spätere Starts gehen von dort aus (6 s emuliert). `re3.nvram` löschen setzt zurück.
 
+## Getestet
+
+Mit Firmware 1.0.0 (die zwei EPROMs, MD5 wie in Gearmulator): erster Boot mit Werks-Reset 0,15 s, danach
+aus `re3.nvram` 0,03 s (x86). Alle fünf Modi und die Werkspeicher klingen, die Knöpfe landen in der Firmware
+auf den erwarteten Werten (REPEAT RATE 516 → Anzeige 50). CPU auf x86: 10 % eines Kerns – mehr als dep5~,
+auf dem Gem grob 50–70 %; messen mit `rlfx-bench`.
+
 ## Bauen
 
 `make`, `make mac-zig`, `make bela-gem`, `make gen` wie bei dep5~ (`include ../dep5/engine.mk`).
