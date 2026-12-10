@@ -1,0 +1,9 @@
+#N canvas 0 50 420 200 10;
+#X text 10 6 vm-wr <name>: write side of one BBD line.;
+#X text 10 20 inlet 0: audio  inlet 1: clock in Hz (stored next to the audio);
+#X obj 10 50 inlet~;
+#X obj 200 50 inlet~;
+#X obj 10 90 delwrite~ \$1-a 1500;
+#X obj 200 120 delwrite~ \$1-f 1500;
+#X connect 2 0 4 0;
+#X connect 3 0 5 0;

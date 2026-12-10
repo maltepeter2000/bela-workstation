@@ -394,7 +394,8 @@ MESSAGES = [
     "fxtrk 0 / 1: the FX track on the Launchkey (after track 16),",
     "  fxtrk slot 0-2: EPS / FX2 / FX3. fxlevel 1 / 2 0-127: bus",
     "  1 / 2 into the EPS effect. fxfollow 0 / 1: INST FX FOLLOW.",
-    "fx2 <name> / none: the FX2 effect (sverb, vrs23), fx2ctl",
+    "fx2 <name> / none: the FX2 effect (sverb, vrs23, vrsecho,",
+    "  vrshall), fx2ctl",
     "  <name> 0-127, fx2preset k, fx2level 0-127, fx2bypass",
     "  0 / 1, fx3 ... the same for FX3 (to epsp-fx 2 / 3 as fxp",
     "  2|3 load / ctl / level, outlet 3).",
@@ -752,16 +753,18 @@ EPSP = [
     "(the effect stays when an instrument with an effect of its own loads) or FOLLOW (FX=INST), "
     "5 / 6 the level of bus 1 / 2 into the effect, 8 BYPASS (FX=OFF). FX2 and FX3 are an effect of "
     "epsp.i~ each, on those buses: encoder 1 the effect (NONE, "
-    "SVERB: sverb~, VRS23: vrs23~ the Dynacord VRS 23 echo / reverb, made when chosen), 2 its preset (sverb DEFAULT, "
-    "AMBIENT, vrs23 DEFAULT, ECHO, REVERB), 5 its level, 8 BYPASS. "
+    "SVERB: sverb~, VRS23: vrs23~ the Dynacord VRS 23 echo / reverb - Mac only - too heavy for the Bela, "
+    "VRSECHO / VRSHALL: the minimal VRS 23 echo and reverb vrsm-echo~ / vrsm-hall~, light enough for the Bela, "
+    "made when chosen), 2 its preset (sverb DEFAULT, "
+    "AMBIENT, vrs23 DEFAULT, ECHO, REVERB, vrsecho DEFAULT, SLAP, LONG, vrshall DEFAULT, SMALL, LARGE), 5 its level, 8 BYPASS. "
     "EDIT (pad 16) on the FX track: the pads are the pages of the slot, the encoders their "
     "parameters. EPS: page 1 MIX (the variation, the mixes and levels of the buses), then one "
     "page per part of the program as its parameter names tell (REVERB, CHORUS, DELAY, DIST, "
     "the sections A-D of the PARALLEFX effects ...), MOD (the modulation) last. FX2 / FX3: their pages "
-    "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
+    "(sverb: REVERB, TONE, vrs23: FRONT, OUT, BBD, vrsecho: ECHO - TIME REGEN TONE RETURN DRY, vrshall: HALL - SIZE ...). Pad 15 CMD shows a command, encoder 1 chooses (EPS: SAVE EFFECT, "
     "COPY TO INST, INIT - FX2 / FX3: INIT), CMD again runs it. A performance keeps the FX track (the "
     "EPS program, levels, INST FX, FX2 and FX3 with their values). The presets keep the dry signal "
-    "(sverb dry 1, vrs23 mix half), the whole track goes into its effect.",
+    "(sverb dry 1, vrs23 mix half, vrsecho / vrshall DRY 127), the whole track goes into its effect.",
     "PERFS, the other fixed folder at the top of the browser: the performances, text files "
     "<NAME>.PRF in the library's folder PERFS. A performance keeps the bank loaded last (tracks "
     "1-8 and its effect), the instruments of the other tracks, the plugins with their presets, "

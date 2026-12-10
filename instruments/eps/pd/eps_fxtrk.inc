@@ -86,6 +86,14 @@ void fxt_sync_picker(t_eps* x) {
 }
 
 // ---- FX3 ---------------------------------------------------------------------------------
+// effects marked heavy (vrs23~) overload the Bela: offered on the Mac only
+bool fx3_avail(int k) {
+#if defined(__linux__) && (defined(__aarch64__) || defined(__arm__))
+    return k <= 0 || k > kFx3DefCount || !kFx3Defs[k - 1].heavy;
+#else
+    (void)k; return true;
+#endif
+}
 const Fx3Def* fx3_def(const t_eps* x, int cp) {
     const int k = x->fxt->fx[cp] - 1;
     return k >= 0 && k < kFx3DefCount ? &kFx3Defs[k] : nullptr;
@@ -134,7 +142,7 @@ void fx3_values_out(t_eps* x, int cp) {
 // FX3 = effect k (1 .. kFx3DefCount, 0 none): made in epsp-fx3, its defaults, the level
 void fx3_set(t_eps* x, int cp, int k, bool defaults = true) {
     FxTrk& T = *x->fxt;
-    T.fx[cp] = std::clamp(k, 0, kFx3DefCount);
+    T.fx[cp] = fx3_avail(k) ? std::clamp(k, 0, kFx3DefCount) : 0;
     const Fx3Def* d = fx3_def(x, cp);
     fx3_out(x, cp, std::string("load ") + (d ? d->name : "-"));
     if (!d) return;
@@ -155,7 +163,14 @@ void fx3_preset(t_eps* x, int cp, int p) {
     for (size_t a = 0; a <= m.size();) {             // its messages, ',' between two
         size_t b = m.find(',', a);
         if (b == std::string::npos) b = m.size();
-        if (b > a) fx3_out(x, cp, "ctl " + m.substr(a, b - a));
+        if (b > a) {
+            const std::string w = m.substr(a, b - a);
+            fx3_out(x, cp, "ctl " + w);
+            const size_t sp = w.rfind(' ');             // "<ctl name> <value>": the local value too
+            for (int i = 0; sp != std::string::npos && i < d->n; ++i)
+                if (w.compare(0, sp, d->ctl[i]) == 0 && std::strlen(d->ctl[i]) == sp)
+                    T.fxVal[cp][i] = fx3_pos(d, i, std::atoi(w.c_str() + sp + 1));
+        }
         a = b + 1;
     }
     fx3_out(x, cp, "ctl dump");                          // its values back (fxpmsg 2|3 dump ...)
@@ -403,7 +418,9 @@ bool fxt_encoder(t_eps* x, int cc, int v) {
     const Fx3Def* d = fx3_def(x, cp);
     switch (i) {
         case 0: {
-            const int k = pick(T.fx[cp], kFx3DefCount + 1);
+            int k = pick(T.fx[cp], kFx3DefCount + 1);
+            const int dir = k > T.fx[cp] ? 1 : -1;
+            while (k != T.fx[cp] && !fx3_avail(k)) k = std::clamp(k + dir, 0, kFx3DefCount);
             if (k != T.fx[cp]) fx3_set(x, cp, k);
             fxt_show(x);
             for (int& f : x->fbSent) f = -1;

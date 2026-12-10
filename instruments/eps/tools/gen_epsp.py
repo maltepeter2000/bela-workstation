@@ -88,7 +88,25 @@ FX3 = {
                           ("REVERB", ["defaults", "mode 1", "key 3", "regn 90"])],
               "pages": [("FRONT", ["inp", "regn", "key", "mode", "fine", "swp", "dpth", "tone"]),
                         ("OUT", ["rtrn", "mix", "vol", "fx", "fxlv", "gmax", "rvgm", "emph"]),
-                        ("BBD", ["nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"])]},
+                        ("BBD", ["nois", "drv", "clka", "bias", "iclp", "cclp", "aafc", "rkfc"])],
+              "heavy": True},          # far too much for the Bela (underruns at 80 %): Mac only
+    # the minimal VRS 23 (effects/vrs23/vrsm-*, from the beladrumrack): about 1/20 - 1/50 of vrs23~
+    "vrsecho": {"obj": "vrsm-echo~", "input": "stereo",
+                "ctls": [("ctl 0", "TIME", 0, 127, 80, 0), ("ctl 1", "REGEN", 0, 127, 50, 1),
+                         ("ctl 2", "TONE", 0, 127, 90, 2), ("ctl 3", "RETURN", 0, 127, 100, 3),
+                         ("dry", "DRY", 0, 127, 127, 4)],
+                "presets": [("DEFAULT", ["ctl 0 80", "ctl 1 50", "ctl 2 90", "ctl 3 100", "dry 127"]),
+                            ("SLAP", ["ctl 0 10", "ctl 1 20", "ctl 2 110", "ctl 3 90", "dry 127"]),
+                            ("LONG", ["ctl 0 120", "ctl 1 85", "ctl 2 70", "ctl 3 100", "dry 127"])],
+                "pages": [("ECHO", ["ctl 0", "ctl 1", "ctl 2", "ctl 3", "dry"])]},
+    "vrshall": {"obj": "vrsm-hall~", "input": "stereo",
+                "ctls": [("ctl 0", "SIZE", 0, 127, 90, 0), ("ctl 1", "REGEN", 0, 127, 60, 1),
+                         ("ctl 2", "TONE", 0, 127, 90, 2), ("ctl 3", "RETURN", 0, 127, 100, 3),
+                         ("dry", "DRY", 0, 127, 127, 4)],
+                "presets": [("DEFAULT", ["ctl 0 90", "ctl 1 60", "ctl 2 90", "ctl 3 100", "dry 127"]),
+                            ("SMALL", ["ctl 0 30", "ctl 1 45", "ctl 2 100", "ctl 3 90", "dry 127"]),
+                            ("LARGE", ["ctl 0 127", "ctl 1 95", "ctl 2 75", "ctl 3 100", "dry 127"])],
+                "pages": [("HALL", ["ctl 0", "ctl 1", "ctl 2", "ctl 3", "dry"])]},
 }
 
 
@@ -332,7 +350,7 @@ def write_rows_header(path):
           "struct Fx3Def { const char *name; int n; const char *ctl[24]; const char *label[24]; int def[24];",
           "                int lo[24]; int hi[24]; int dump[24];",
           "                int presets; const char *preset[8]; const char *presetMsg[8];",
-          "                int pages; const char *pageTitle[4]; int page[4][8]; };",
+          "                int pages; const char *pageTitle[4]; int page[4][8]; int heavy; };",
           "static const Fx3Def kFx3Defs[] = {"]
     for nm, D in FX3.items():
         ctls, presets, pages = D["ctls"], D["presets"], D["pages"]
@@ -349,7 +367,7 @@ def write_rows_header(path):
         L.append(f'    {{"{nm}", {len(ctls)}, {q(names)}, {q([c[1] for c in ctls])}, {iv(defs)},')
         L.append(f'     {iv([c[2] for c in ctls])}, {iv([c[3] for c in ctls])}, {iv([c[5] for c in ctls])},')
         L.append(f'     {len(presets)}, {q([p for p, _ in presets])}, {q([",".join(m) for _, m in presets])},')
-        L.append(f'     {len(pages)}, {q([t for t, _ in pages])}, {{{", ".join(pg)}}}}},')
+        L.append(f'     {len(pages)}, {q([t for t, _ in pages])}, {{{", ".join(pg)}}}, {1 if D.get("heavy") else 0}}},')
     L.append("};")
     L.append(f"constexpr int kFx3DefCount = {len(FX3)};")
     open(path, "w").write("\n".join(L) + "\n")
