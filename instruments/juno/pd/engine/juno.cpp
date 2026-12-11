@@ -334,8 +334,10 @@ int Juno::allocate(int note)
 {
     /* Same note already sounding: reuse that card rather than stacking two. */
     for (int i = 0; i < JUNO_VOICES; ++i)
-        if (voice_[i].isHeld() && voice_[i].note() == note)
+        if (voice_[i].isHeld() && voice_[i].note() == note) {
+            ++check_.retrig;
             return i;
+        }
 
     for (int n = 0; n < JUNO_VOICES; ++n) {
         const int i = (nextVoice_ + n) % JUNO_VOICES;
@@ -352,8 +354,9 @@ int Juno::allocate(int note)
         const float c = voice_[i].claim();
         if (c < quietest) { quietest = c; best = i; }
     }
-    if (best >= 0) return best;
+    if (best >= 0) { ++check_.stolenRel; return best; }
 
+    ++check_.stolenHeld;
     uint32_t oldest = 0xFFFFFFFFu;
     best = 0;
     for (int i = 0; i < JUNO_VOICES; ++i)
@@ -386,6 +389,7 @@ void Juno::noteOn(int32_t note, int32_t velocity)
         if (!anyHeld) lfo_.trigger();
     }
 
+    ++check_.ons;
     const int v = allocate((int) note);
     taken_[v]     = ++stamp_;
     pedalHeld_[v] = false;
@@ -405,12 +409,23 @@ void Juno::noteOff(int32_t note)
         return;
     }
 
+    ++check_.offs;
+    bool found = false;
     for (int i = 0; i < JUNO_VOICES; ++i) {
         if (voice_[i].isHeld() && voice_[i].note() == (int) note) {
+            found = true;
             if (sustain_) pedalHeld_[i] = true;
             else          voice_[i].noteOff();
         }
     }
+    if (!found) ++check_.offMissed;
+}
+
+int Juno::heldVoices() const
+{
+    int n = 0;
+    for (int i = 0; i < JUNO_VOICES; ++i) if (voice_[i].isHeld()) ++n;
+    return n;
 }
 
 void Juno::resetVoices()

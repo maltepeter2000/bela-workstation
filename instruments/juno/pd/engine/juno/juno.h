@@ -68,6 +68,13 @@ public:
     void setChorusNoise(float amount) { chorus_.setNoise(amount); }
     void resetVoices();
     void stopVoices();
+    /* juno~ addition, to find notes that go missing: what the voice assignment did since the
+     * last look. retrig: a key already sounding again (its voice reused); stolenRel: a
+     * releasing voice cut for a new key; stolenHeld: a voice taken from a key still held
+     * (more than six keys); offMissed: a key released that no voice held. */
+    struct Check { uint32_t ons = 0, offs = 0, retrig = 0, stolenRel = 0, stolenHeld = 0, offMissed = 0; };
+    Check check_;
+    int heldVoices() const;
     void resetControllers();
 
     void    setVolume(uint8_t value);       /* 0..127 -> the master */

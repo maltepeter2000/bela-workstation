@@ -662,6 +662,17 @@ std::string folder_text(const std::string& file, const std::string& dir) {
 // complete Sampler (state 3), the scheduler's clock swaps it in and hands the old
 // one back for deletion. Nothing in the scheduler thread waits or allocates large.
 
+// midilog 2: the notes coming in, checked - a note-off without its note-on (the on was lost),
+// a note-on for a key still held (its off was lost, or the notes overlap), the spread of a
+// chord (how late its last note came), keys held for long
+struct MidiCheck {
+    bool held[16][128] = {};
+    double onT[16][128] = {};
+    uint32_t ons = 0, offs = 0, offNoOn = 0, onHeld = 0, chords = 0;
+    double lastOn = -1e9, chordStart = 0, spreadMax = 0;
+    int chordN = 0;
+};
+
 struct Loader {
     std::mutex m;                       // guards the request / result fields (short holds only)
     std::string path, label;
@@ -975,6 +986,9 @@ struct t_eps {
     float sr;
     int channel, txchannel, thru;
     int midilog;                         // midilog 1: every MIDI message in, and to a plugin, to the Pd window
+                                         // midilog 2: only what does not add up, and every 10 s a summary
+    struct MidiCheck* mchk;
+    t_clock* mchkclock;
     int source, index;
     std::string* bfile;                  // the folder shown: library file ("" = top level)
     std::string* bdir;                   // and directory in it (slot numbers)
@@ -3857,7 +3871,7 @@ void plug_preset(t_eps* x, int i) {
 bool plug_midi(t_eps* x, int k, int status, int d1, int d2) {
     if (k < kPlugFirst || x->parts[k].plugin.empty()) return false;
     const int t = status & 0xF0;
-    if (x->midilog && t != 0xB0) post("eps~ midi plug %9.1f trk %2d %s %3d %3d", clock_gettimesince(0), k + 1,
+    if (x->midilog == 1 && t != 0xB0) post("eps~ midi plug %9.1f trk %2d %s %3d %3d", clock_gettimesince(0), k + 1,
                                         t == 0x90 ? (d2 ? "on " : "off") : t == 0x80 ? "off" : "msg", d1, d2);
     const int b[3] = {status & 0xFF, d1 & 0x7F, d2 & 0x7F};
     t_atom a[2];
@@ -4947,7 +4961,17 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("midilog")) {
         // midilog 1: every MIDI message eps~ receives (in) and every one it passes to a plugin
         // track (plug) to the Pd window, with the time in ms - to find notes that go missing
+        // midilog 2: only what does not add up (eps~ check: ...), every 10 s a summary and
+        // juno~'s own count (juno~ check: ...); midilog 0: off
+        const int was = x->midilog;
         x->midilog = n;
+        if (n == 2 && was != 2) {
+            *x->mchk = MidiCheck();
+            post("eps~ check: on - only problems, every 10 s a summary");
+            clock_delay(x->mchkclock, 10000);
+        } else if (n != 2) {
+            clock_unset(x->mchkclock);
+        }
     } else if (is("status")) {
         out_source(x);
         out_value(x, "channel", x->channel);
@@ -5262,9 +5286,63 @@ void eps_proxy_anything(t_eps_proxy* p, t_symbol* s, int argc, t_atom* argv) {
 
 void midi_selected(t_eps* x, int status, int d1, int d2);
 
+void midi_check(t_eps* x, int status, int d1, int d2) {
+    MidiCheck& M = *x->mchk;
+    const int ch = status & 0x0F, k = d1 & 0x7F;
+    const double now = clock_gettimesince(0);
+    if ((status & 0xF0) == 0x90 && d2 > 0) {
+        ++M.ons;
+        if (M.held[ch][k])
+            post("eps~ check: ch %d key %d on again, still held since %.0f ms (its off lost, or notes overlap)",
+                 ch + 1, k, now - M.onT[ch][k]), ++M.onHeld;
+        M.held[ch][k] = true;
+        M.onT[ch][k] = now;
+        if (now - M.lastOn > 30) {                   // a new chord (notes within 30 ms: one chord)
+            M.chordStart = now;
+            M.chordN = 0;
+            ++M.chords;
+        }
+        ++M.chordN;
+        const double sp = now - M.chordStart;
+        if (sp > M.spreadMax) M.spreadMax = sp;
+        if (sp >= 10) post("eps~ check: ch %d key %d came %.0f ms after the first note of its chord (late)", ch + 1, k, sp);
+        M.lastOn = now;
+    } else {
+        ++M.offs;
+        if (!M.held[ch][k]) post("eps~ check: ch %d key %d off without its on (the on was lost)", ch + 1, k), ++M.offNoOn;
+        M.held[ch][k] = false;
+    }
+}
+
+void midi_check_tick(t_eps* x) {
+    MidiCheck& M = *x->mchk;
+    const double now = clock_gettimesince(0);
+    int heldNow = 0;
+    for (int c = 0; c < 16; ++c)
+        for (int k = 0; k < 128; ++k)
+            if (M.held[c][k]) {
+                ++heldNow;
+                if (now - M.onT[c][k] > 4000)
+                    post("eps~ check: ch %d key %d held for %.1f s (its off lost?)", c + 1, k, (now - M.onT[c][k]) / 1000);
+            }
+    post("eps~ check 10 s: %u on %u off, %u chords, off without on %u, on while held %u, chord spread max %.1f ms, keys held now %d",
+         M.ons, M.offs, M.chords, M.offNoOn, M.onHeld, M.spreadMax, heldNow);
+    M.ons = M.offs = M.offNoOn = M.onHeld = M.chords = 0;
+    M.spreadMax = 0;
+    for (int k = kPlugFirst; k < kParts; ++k)          // juno~ tells what its voices did
+        if (x->parts[k].plugin == "juno") {
+            t_atom a[2];
+            SETFLOAT(&a[0], k + 1);
+            SETSYMBOL(&a[1], gensym("check"));
+            outlet_anything(x->info, gensym("plugctl"), 2, a);
+        }
+    if (x->midilog == 2) clock_delay(x->mchkclock, 10000);
+}
+
 void midi_message(t_eps* x, int status, int d1, int d2) {
     const int type = status & 0xF0;
-    if (x->midilog && type != 0xB0) post("eps~ midi in   %9.1f ch %2d %s %3d %3d", clock_gettimesince(0), (status & 0x0F) + 1,
+    if (x->midilog == 2 && (type == 0x90 || type == 0x80)) midi_check(x, status, d1, d2);
+    if (x->midilog == 1 && type != 0xB0) post("eps~ midi in   %9.1f ch %2d %s %3d %3d", clock_gettimesince(0), (status & 0x0F) + 1,
                                            type == 0x90 ? (d2 ? "on " : "off") : type == 0x80 ? "off" : "msg", d1, d2);
     // The Launchkey surface takes its pads and encoders first (they are not passed thru).
     if (x->lkOn && (status & 0x0F) + 1 == x->padch && x->padch != lk_channel(x)) {   // the pads
@@ -5691,6 +5769,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->txchannel = 1;
     x->thru = 1;
     x->midilog = 0;
+    x->mchk = new MidiCheck();
+    x->mchkclock = clock_new(x, reinterpret_cast<t_method>(midi_check_tick));
     x->source = kNone;
     x->index = -1;
     x->bfile = new std::string();
@@ -5795,6 +5875,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
 
 void eps_free(t_eps* x) {
     clock_free(x->poll);
+    clock_free(x->mchkclock);
+    delete x->mchk;
     clock_free(x->fxclock);
     fx_thread(x, false);
     delete x->fx;

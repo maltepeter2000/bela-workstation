@@ -474,6 +474,8 @@ void juno_command(t_juno* x, t_symbol* s, int argc, t_atom* argv) {
         echo = false;
     } else if (is("sysexdump")) {
         y.dump_sysex(out_sysex, x, x->txchannel - 1);
+    } else if (is("check")) {    // check: what the voice assignment did since the last check
+        post("juno~ check: %s", y.check().c_str());
     } else if (is("thru")) {
         x->thru = n != 0;
         out_value(x, "thru", x->thru);

@@ -395,6 +395,16 @@ void Synth::note_on(int note, float velocity) {
     impl_->engine.noteOn(note, v < 1 ? 1 : (v > 127 ? 127 : v));
 }
 void Synth::note_off(int note) { impl_->engine.noteOff(note); }
+std::string Synth::check() {
+    Juno& e = impl_->engine;
+    const auto& c = e.check_;
+    char b[200];
+    std::snprintf(b, sizeof b, "%u on %u off, same key again %u, release cut %u, held key stolen %u, "
+                  "off without voice %u, voices held now %d", c.ons, c.offs, c.retrig, c.stolenRel,
+                  c.stolenHeld, c.offMissed, e.heldVoices());
+    e.check_ = {};
+    return b;
+}
 void Synth::all_notes_off() { impl_->engine.stopVoices(); impl_->sustain = false; }
 void Synth::silence() { impl_->engine.resetVoices(); impl_->sustain = false; }
 

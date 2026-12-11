@@ -81,6 +81,8 @@ public:
 
     void note_on(int note, float velocity);   // velocity 0..1
     void note_off(int note);
+    // what the voice assignment did since the last call (and reset): a line for the Pd window
+    std::string check();
     void all_notes_off();
     void silence();
 
