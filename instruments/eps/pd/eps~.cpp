@@ -966,6 +966,7 @@ struct t_eps {
     int shown[kCtlCount];                // what outlet 3 said last
     float sr;
     int channel, txchannel, thru;
+    int midilog;                         // midilog 1: every MIDI message in, and to a plugin, to the Pd window
     int source, index;
     std::string* bfile;                  // the folder shown: library file ("" = top level)
     std::string* bdir;                   // and directory in it (slot numbers)
@@ -3848,6 +3849,8 @@ void plug_preset(t_eps* x, int i) {
 bool plug_midi(t_eps* x, int k, int status, int d1, int d2) {
     if (k < kPlugFirst || x->parts[k].plugin.empty()) return false;
     const int t = status & 0xF0;
+    if (x->midilog && t != 0xB0) post("eps~ midi plug %9.1f trk %2d %s %3d %3d", clock_gettimesince(0), k + 1,
+                                        t == 0x90 ? (d2 ? "on " : "off") : t == 0x80 ? "off" : "msg", d1, d2);
     const int b[3] = {status & 0xFF, d1 & 0x7F, d2 & 0x7F};
     t_atom a[2];
     SETFLOAT(&a[0], k + 1);
@@ -4933,6 +4936,10 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("thru")) {
         x->thru = n != 0;
         out_value(x, "thru", x->thru);
+    } else if (is("midilog")) {
+        // midilog 1: every MIDI message eps~ receives (in) and every one it passes to a plugin
+        // track (plug) to the Pd window, with the time in ms - to find notes that go missing
+        x->midilog = n;
     } else if (is("status")) {
         out_source(x);
         out_value(x, "channel", x->channel);
@@ -5249,6 +5256,8 @@ void midi_selected(t_eps* x, int status, int d1, int d2);
 
 void midi_message(t_eps* x, int status, int d1, int d2) {
     const int type = status & 0xF0;
+    if (x->midilog && type != 0xB0) post("eps~ midi in   %9.1f ch %2d %s %3d %3d", clock_gettimesince(0), (status & 0x0F) + 1,
+                                           type == 0x90 ? (d2 ? "on " : "off") : type == 0x80 ? "off" : "msg", d1, d2);
     // The Launchkey surface takes its pads and encoders first (they are not passed thru).
     if (x->lkOn && (status & 0x0F) + 1 == x->padch && x->padch != lk_channel(x)) {   // the pads
         if ((type == 0x90 || type == 0x80) && d1 >= 36 && d1 <= 51) lk_pad(x, d1, type == 0x90 && d2 > 0);
@@ -5673,6 +5682,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->channel = 0;
     x->txchannel = 1;
     x->thru = 1;
+    x->midilog = 0;
     x->source = kNone;
     x->index = -1;
     x->bfile = new std::string();
