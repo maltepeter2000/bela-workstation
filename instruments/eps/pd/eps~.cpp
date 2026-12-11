@@ -5380,6 +5380,26 @@ void eps_proxy_anything(t_eps_proxy* p, t_symbol* s, int argc, t_atom* argv) {
 void midi_selected(t_eps* x, int status, int d1, int d2);
 
 void midi_message(t_eps* x, int status, int d1, int d2);
+void midi_selected(t_eps* x, int status, int d1, int d2);
+void part_midi(t_eps* x, int k, int status, int d1, int d2);
+void midi_check(t_eps* x, int status, int d1, int d2);
+
+// A message from the sequencer's port (midiin): every track on its channel plays it, selected
+// or not. The base channel (the keys play the selected track) and the Launchkey's pads and
+// encoders are for the keyboard ports only - the Cirklon's track 1 on channel 1 went to the
+// selected track, its drums on channel 10 (the pad channel) worked the pads.
+void midi_message_seq(t_eps* x, int status, int d1, int d2) {
+    if (x->midilog == 2) midi_check(x, status, d1, d2);
+    if (x->midilog == 1 && (status & 0xF0) != 0xB0)
+        post("eps~ midi seq  %9.1f ch %2d %s %3d %3d", clock_gettimesince(0), (status & 0x0F) + 1,
+             (status & 0xF0) == 0x90 ? (d2 ? "on " : "off") : (status & 0xF0) == 0x80 ? "off" : "msg", d1, d2);
+    const int chan = (status & 0x0F) + 1;
+    for (int k = 0; k < kParts; ++k)
+        if (x->parts[k].channel == chan) {
+            if (k == x->sel) midi_selected(x, status, d1, d2);
+            else part_midi(x, k, status, d1, d2);
+        }
+}
 
 void rmi_tick(t_eps* x) {
     RawMidiIn* R = x->rmi;
@@ -5389,7 +5409,7 @@ void rmi_tick(t_eps* x) {
     while (R->pop(m)) {
         const double lat = (RawMidiIn::nowUs() - m.t) / 1000.0;
         if (lat > x->rmiLatMax) x->rmiLatMax = lat;
-        midi_message(x, m.st, m.d1, m.d2);
+        midi_message_seq(x, m.st, m.d1, m.d2);
         any = true;
     }
     if (any) lk_refresh(x, false);
