@@ -27,7 +27,7 @@ velocity, bend, program change, CC 1 7 64 and Juno-106 SysEx.
 | 3 ENV / VCA | 37, 39–45 | `attack decay sustain release env envpol vcamode level` |
 | 4 LFO / VCF | 46–49 | `lforate lfodelay vcflfo kybd` |
 | 5 SETUP | 54–59 | `tune bend octave vellevel velcutoff model` |
-| 6 VOICES | 62–63 | `calibrate chorusnoise` |
+| 6 VOICES | 62–63, 70–71 | `calibrate chorusnoise assign detune` |
 
 Page 1 is the same in every instrument of bela-workstation: bright, resonance, attack, release,
 vibrato, effect, the instrument's own (here the VCF envelope), volume. Page 3 holds the whole

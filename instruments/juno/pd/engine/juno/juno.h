@@ -73,6 +73,14 @@ public:
      * releasing voice cut for a new key; stolenHeld: a voice taken from a key still held
      * (more than six keys); offMissed: a key released that no voice held. */
     struct Check { uint32_t ons = 0, offs = 0, retrig = 0, stolenRel = 0, stolenHeld = 0, offMissed = 0; };
+    /* juno~ addition: how keys reach the voices. POLY 1 (as the Juno-106): in turn, a released
+     * key rings on until its voice is needed, the one released longest ago goes first; POLY 2
+     * (Juno-106): the voice released last is used again (the same key mostly on the same
+     * voice), releases are cut; MONO: one voice, the last key; UNISON: all six on the last
+     * key, spread by detune (0..1 = 0..+-25 cents). */
+    enum Assign { kPoly1 = 0, kPoly2 = 1, kMono = 2, kUnison = 3 };
+    void setAssign(int mode);
+    void setUnisonDetune(float amount);
     Check check_;
     int heldVoices() const;
     void resetControllers();
@@ -149,6 +157,14 @@ private:
      * and for round-robin assignment. */
     uint32_t stamp_ = 0;
     uint32_t taken_[JUNO_VOICES] = {};
+    uint32_t released_[JUNO_VOICES] = {};   /* juno~: when each voice's key went up (stamp_) */
+    int      assign_ = kPoly1;
+    float    uniDetune_ = 0.0f;
+    int      keys_[16] = {};                 /* MONO / UNISON: the keys held, the last on top */
+    int      nkeys_ = 0;
+    int      lastVel_ = 127;
+    void     monoPlay(int note, int velocity, bool fresh);
+    void     applyUnisonPitch();
     bool     pedalHeld_[JUNO_VOICES] = {};
     int      nextVoice_ = 0;
 

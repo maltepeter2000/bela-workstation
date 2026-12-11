@@ -199,7 +199,7 @@ public:
             e = sE_; a = sA_; lfo = sLfo_; lfoRaw = sRaw_;
         }
 
-        dco_.setIncrement(baseInc_ * calPitch_);   /* juno~: calPitch_ */
+        dco_.setIncrement(baseInc_ * calPitch_ * uniPitch_);   /* juno~: calPitch_, uniPitch_ */
 
         /* --- Pulse width ------------------------------------------------ */
         /* The mode selector decides what moves it: the LFO, nothing, or the
@@ -284,6 +284,10 @@ private:
     float hE_ = 0.0f, hA_ = 0.0f, hLfo_ = 0.0f, hRaw_ = 0.0f;
     float sE_ = 0.0f, sA_ = 0.0f, sLfo_ = 0.0f, sRaw_ = 0.0f;
     float calPitch_ = 1.0f, calOct_ = 0.0f, calRes_ = 1.0f, calGain_ = 1.0f;
+    float uniPitch_ = 1.0f;   /* juno~ addition: the voice's detune in UNISON (1 = none) */
+public:
+    void setUnisonPitch(float mul) { uniPitch_ = mul; }
+private:
     float velOct_  = 0.0f;
     bool  held_    = false;
     bool       gateMode_ = false;

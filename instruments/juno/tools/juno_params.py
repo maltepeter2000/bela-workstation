@@ -63,6 +63,15 @@ SETTINGS = [
      "its own tuning, cutoff, resonance and level. 0 is six identical voices"),
     ("chorusnoise", 0, 127, 0, "Chorus hiss", "",
      "hiss of the chorus lines, heard while the chorus is on. 0 is none"),
+    ("assign", 0, 3, 0, "Assign", "POLY1|POLY2|MONO|UNISON",
+     "how keys reach the six voices. POLY1 as the Juno-106: in turn, a released key rings on "
+     "until its voice is needed, the one released longest ago goes first. POLY2 as the Juno-106: "
+     "the voice released last plays the next key, so a release is cut short and the same key "
+     "mostly sounds on the same voice. MONO: one voice, the last key held (letting it go returns "
+     "to a key still held). UNISON: all six voices on the last key, spread by detune. Changing it "
+     "lets the keys held go"),
+    ("detune", 0, 127, 32, "Detune", "",
+     "UNISON only: how far the six voices are spread around the key, up to +-25 cents"),
 ]
 
 # Controller pages (row k = CC page k of tools/ctlayer.py).
@@ -74,7 +83,7 @@ CC_ROWS = [
     ("ENV / VCA", ["attack", "decay", "sustain", "release", "env", "envpol", "vcamode", "level"]),
     ("LFO / VCF", ["lforate", "lfodelay", "vcflfo", "kybd"]),
     ("SETUP", ["tune", "bend", "octave", "vellevel", "velcutoff", "model"]),
-    ("VOICES", ["calibrate", "chorusnoise"]),
+    ("VOICES", ["calibrate", "chorusnoise", "assign", "detune"]),
 ]
 EXTRA_ROWS = []
 

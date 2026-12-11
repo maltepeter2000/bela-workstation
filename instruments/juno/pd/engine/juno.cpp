@@ -339,26 +339,41 @@ int Juno::allocate(int note)
             return i;
         }
 
-    for (int n = 0; n < JUNO_VOICES; ++n) {
-        const int i = (nextVoice_ + n) % JUNO_VOICES;
-        if (!voice_[i].isActive()) {
-            nextVoice_ = (i + 1) % JUNO_VOICES;
-            return i;
+    if (assign_ == kPoly2) {
+        /* POLY 2: the voice whose key went up last (a release is cut short); one that never
+         * played counts as released at the start, lowest first */
+        int best = -1;
+        uint32_t latest = 0;
+        for (int i = 0; i < JUNO_VOICES; ++i) {
+            if (voice_[i].isHeld()) continue;
+            if (best < 0 || released_[i] > latest) { latest = released_[i]; best = i; }
         }
+        if (best >= 0) {
+            if (voice_[best].isActive()) ++check_.stolenRel;
+            return best;
+        }
+    } else {
+        /* POLY 1: free voices in turn */
+        for (int n = 0; n < JUNO_VOICES; ++n) {
+            const int i = (nextVoice_ + n) % JUNO_VOICES;
+            if (!voice_[i].isActive()) {
+                nextVoice_ = (i + 1) % JUNO_VOICES;
+                return i;
+            }
+        }
+        /* none free: the voice released longest ago */
+        int best = -1;
+        uint32_t earliest = 0xFFFFFFFFu;
+        for (int i = 0; i < JUNO_VOICES; ++i) {
+            if (voice_[i].isHeld()) continue;
+            if (released_[i] < earliest) { earliest = released_[i]; best = i; }
+        }
+        if (best >= 0) { ++check_.stolenRel; nextVoice_ = (best + 1) % JUNO_VOICES; return best; }
     }
-
-    int best = -1;
-    float quietest = 1.0e9f;
-    for (int i = 0; i < JUNO_VOICES; ++i) {
-        if (voice_[i].isHeld()) continue;
-        const float c = voice_[i].claim();
-        if (c < quietest) { quietest = c; best = i; }
-    }
-    if (best >= 0) { ++check_.stolenRel; return best; }
 
     ++check_.stolenHeld;
     uint32_t oldest = 0xFFFFFFFFu;
-    best = 0;
+    int best = 0;
     for (int i = 0; i < JUNO_VOICES; ++i)
         if (taken_[i] < oldest) { oldest = taken_[i]; best = i; }
     return best;
@@ -390,6 +405,17 @@ void Juno::noteOn(int32_t note, int32_t velocity)
     }
 
     ++check_.ons;
+    if (assign_ == kMono || assign_ == kUnison) {
+        /* the key goes on top of the ones held (once) */
+        int j = 0;
+        for (int i = 0; i < nkeys_; ++i) if (keys_[i] != (int) note) keys_[j++] = keys_[i];
+        nkeys_ = j;
+        if (nkeys_ == 16) { for (int i = 1; i < 16; ++i) keys_[i - 1] = keys_[i]; --nkeys_; }
+        keys_[nkeys_++] = (int) note;
+        monoPlay((int) note, (int) velocity, true);
+        return;
+    }
+
     const int v = allocate((int) note);
     taken_[v]     = ++stamp_;
     pedalHeld_[v] = false;
@@ -401,6 +427,48 @@ void Juno::noteOn(int32_t note, int32_t velocity)
     voice_[v].noteOn((int) note, vp_, gain, oct);
 }
 
+/* MONO / UNISON: the voice (all six in UNISON) on this key. A key held again after the
+ * top one went up sounds at the velocity of the last key. */
+void Juno::monoPlay(int note, int velocity, bool fresh)
+{
+    if (fresh) lastVel_ = velocity;
+    const float vel  = (float) (lastVel_ > 127 ? 127 : lastVel_) / 127.0f;
+    float gain = 1.0f - velLevel_ * (1.0f - vel * vel);
+    const float oct  = velCutoff_ * (vel - 1.0f) * 4.0f;
+    const int n = assign_ == kUnison ? JUNO_VOICES : 1;
+    if (assign_ == kUnison) gain *= 0.45f;     /* six voices on one key: about the level of two */
+    for (int v = 0; v < n; ++v) {
+        taken_[v]     = ++stamp_;
+        pedalHeld_[v] = false;
+        voice_[v].noteOn(note, vp_, gain, oct);
+    }
+}
+
+void Juno::applyUnisonPitch()
+{
+    /* spread evenly, symmetric about the key: +-25 cents at the top */
+    static const float kSpread[JUNO_VOICES] = { -1.0f, -0.6f, -0.2f, 0.2f, 0.6f, 1.0f };
+    for (int i = 0; i < JUNO_VOICES; ++i)
+        voice_[i].setUnisonPitch(assign_ == kUnison
+                                 ? exp2f(kSpread[i] * uniDetune_ * 25.0f / 1200.0f) : 1.0f);
+}
+
+void Juno::setAssign(int mode)
+{
+    mode = mode < kPoly1 ? kPoly1 : (mode > kUnison ? kUnison : mode);
+    if (mode == assign_) return;
+    stopVoices();                     /* the keys held go up: the new way starts clean */
+    assign_ = mode;
+    nkeys_ = 0;
+    applyUnisonPitch();
+}
+
+void Juno::setUnisonDetune(float amount)
+{
+    uniDetune_ = amount < 0.0f ? 0.0f : (amount > 1.0f ? 1.0f : amount);
+    applyUnisonPitch();
+}
+
 void Juno::noteOff(int32_t note)
 {
     if (arpOn_) {
@@ -410,10 +478,29 @@ void Juno::noteOff(int32_t note)
     }
 
     ++check_.offs;
+    if (assign_ == kMono || assign_ == kUnison) {
+        int j = 0;
+        bool was = false;
+        const bool top = nkeys_ > 0 && keys_[nkeys_ - 1] == (int) note;
+        for (int i = 0; i < nkeys_; ++i) { if (keys_[i] == (int) note) was = true; else keys_[j++] = keys_[i]; }
+        nkeys_ = j;
+        if (!was) { ++check_.offMissed; return; }
+        if (!top) return;                             /* a key below the one sounding */
+        if (nkeys_ > 0) { monoPlay(keys_[nkeys_ - 1], 0, false); return; }   /* back to the one held */
+        const int n = assign_ == kUnison ? JUNO_VOICES : 1;
+        for (int i = 0; i < n; ++i) {
+            if (!voice_[i].isHeld()) continue;
+            released_[i] = ++stamp_;
+            if (sustain_) pedalHeld_[i] = true;
+            else          voice_[i].noteOff();
+        }
+        return;
+    }
     bool found = false;
     for (int i = 0; i < JUNO_VOICES; ++i) {
         if (voice_[i].isHeld() && voice_[i].note() == (int) note) {
             found = true;
+            released_[i] = ++stamp_;
             if (sustain_) pedalHeld_[i] = true;
             else          voice_[i].noteOff();
         }
@@ -430,6 +517,7 @@ int Juno::heldVoices() const
 
 void Juno::resetVoices()
 {
+    nkeys_ = 0;
     arp_.clear();
     for (int i = 0; i < JUNO_VOICES; ++i) voice_[i].reset();
     memset(pedalHeld_, 0, sizeof(pedalHeld_));
@@ -442,6 +530,7 @@ void Juno::resetVoices()
 
 void Juno::stopVoices()
 {
+    nkeys_ = 0;
     sustain_ = false;
     for (int i = 0; i < JUNO_VOICES; ++i) {
         pedalHeld_[i] = false;
@@ -479,8 +568,10 @@ void Juno::arpNoteOn(int note)
 void Juno::arpNoteOff(int note)
 {
     for (int i = 0; i < JUNO_VOICES; ++i)
-        if (voice_[i].isHeld() && voice_[i].note() == note)
+        if (voice_[i].isHeld() && voice_[i].note() == note) {
+            released_[i] = ++stamp_;
             voice_[i].noteOff();
+        }
 }
 
 /* ------------------------------------------------------------------------ */
