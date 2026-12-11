@@ -340,7 +340,7 @@ static void sysex(t_txn *x, const std::vector<uint8_t> &m)
 
 static void channel_msg(t_txn *x, uint8_t st, const uint8_t *d)
 {
-	if (!my_channel(x, st & 15)) return;
+	if (!x->ready || !my_channel(x, st & 15)) return;   // without the ROM there is no engine to play
 	switch (st & 0xF0)
 	{
 	case 0x80: x->eng->note_off(d[0]); break;
