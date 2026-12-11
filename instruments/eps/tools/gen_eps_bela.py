@@ -138,10 +138,9 @@ def build():
     lh = top.msg(f"library {LIB}", 380, 110); top.con(tb, 0, lh, 0)
     top.note("<- the library's folder on the Bela: change the path here (in the IDE: _main.pd, "
              "the line with library)", 520, 110)
-    # midilog 2: the notes checked, problems and a summary every 10 s in the console (for now:
-    # the Cirklon's dropped notes; remove when found)
+    # (midilog 2 checks the notes coming in: problems and a summary every 10 s in the console)
     # thru 0: the MIDI coming in is not sent out again (it went to the Launchkey: the Cirklon's notes)
-    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midilog 2, midiin hw:2", 300, 140); top.con(tb, 1, st, 0)
+    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midiin hw:2", 300, 140); top.con(tb, 1, st, 0)
     # Bela opens only hw:1,0,0 (the first device on its USB host port) by itself: the computer over
     # USB (the Bela as a MIDI device, f_midi, hw:0) and a second device on the host port's hub (the
     # Cirklon, hw:2) are opened here. Their channels (17-32, 33-48) fold to 1-16 in [pd midi].
