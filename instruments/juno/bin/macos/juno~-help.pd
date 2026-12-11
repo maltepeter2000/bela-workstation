@@ -1,7 +1,7 @@
-#N canvas 348 20 820 4598 12;
-#X obj 40 20 cnv 19 700 4558 empty empty empty 20 12 0 30 #fafaf2 #000000 0;
-#X obj 20 80 cnv 19 20 4498 empty empty empty 20 12 0 30 #ffcfd6 #000000 0;
-#X obj 560 140 cnv 19 200 4438 empty empty empty 20 12 0 30 #1e3791 #000000 0;
+#N canvas 348 20 820 4774 12;
+#X obj 40 20 cnv 19 700 4734 empty empty empty 20 12 0 30 #fafaf2 #000000 0;
+#X obj 20 80 cnv 19 20 4674 empty empty empty 20 12 0 30 #ffcfd6 #000000 0;
+#X obj 560 140 cnv 19 200 4614 empty empty empty 20 12 0 30 #1e3791 #000000 0;
 #X obj 60 40 cnv 10 10 10 empty empty juno.i~\ and\ juno~ 24 6 0 22 #1e3791 #000000 0;
 #X obj 60 76 cnv 10 10 10 empty empty Roland\ Juno-60\ with\ Juno-106\ patches\ and\ SysEx 24 6 0 16 #1e3791 #000000 0;
 #X obj 60 120 juno.i~ 1;
@@ -39,8 +39,8 @@
 #X text 82 4022 lforate (LFO rate) 0..127 \, CC 46: LFO rate \, 0.3 to 20 Hz \; lfodelay (LFO delay) 0..127 \, CC 47: time until the LFO sets in \;   after the first key of a phrase \; vcflfo (VCF LFO) 0..127 \, CC 48: LFO to cutoff \; kybd (VCF kybd) 0..127 \, CC 49: keyboard follow of the cutoff, f 64;
 #X obj 60 4116 cnv 10 10 10 empty empty PAGE\ 5\ \ SETUP\ \ CC\ 54\ 55\ 56\ 57\ 58\ 59 24 6 0 14 #1e3791 #000000 0;
 #X text 82 4144 tune (Tune) -50..50 \, CC 54: master tune in cents \; bend (Bend range) 0..7 \, CC 55: bender range in semitones \; octave (Octave) -2..2 \, CC 56: octave transposition of the \;   keyboard \; vellevel (Velo level) 0..127 \, CC 57: velocity to level. 0 is \;   the instrument \, which has no velocity \; velcutoff (Velo cutoff) 0..127 \, CC 58: velocity to cutoff \, a \;   soft key is darker \; model (Model) 0..1 \, CC 59: which Juno the patch plays on: the \;   Juno-60 \, or the Juno-106 as measured on Cherry Audio's \;   DCO-106 (cutoff and resonance \, contour times and depth \, LFO \, \;   high-pass \, chorus \, sub and noise levels \, pulse width \, VCA \;   level), f 64;
-#X obj 60 4366 cnv 10 10 10 empty empty PAGE\ 6\ \ VOICES\ \ CC\ 62\ 63 24 6 0 14 #1e3791 #000000 0;
-#X text 82 4394 calibrate (Calibrate) 0..127 \, CC 62: how far the six voices \;   drift apart \, as on an instrument out of calibration: each \;   voice its own tuning \, cutoff \, resonance and level. 0 is six \;   identical voices \; chorusnoise (Chorus hiss) 0..127 \, CC 63: hiss of the chorus \;   lines \, heard while the chorus is on. 0 is none, f 64;
-#X text 82 4510 Credits: Modelled on PicoFaceJ6 from PicoVintageSynthCollection by Michi71\; Pure Data adaptation with help by Claude, f 64;
+#X obj 60 4366 cnv 10 10 10 empty empty PAGE\ 6\ \ VOICES\ \ CC\ 62\ 63\ 70\ 71 24 6 0 14 #1e3791 #000000 0;
+#X text 82 4394 calibrate (Calibrate) 0..127 \, CC 62: how far the six voices \;   drift apart \, as on an instrument out of calibration: each \;   voice its own tuning \, cutoff \, resonance and level. 0 is six \;   identical voices \; chorusnoise (Chorus hiss) 0..127 \, CC 63: hiss of the chorus \;   lines \, heard while the chorus is on. 0 is none \; assign (Assign) 0..3 \, CC 70: how keys reach the six voices. \;   POLY1 as the Juno-106: in turn \, a released key rings on \;   until its voice is needed \, the one released longest ago goes \;   first. POLY2 as the Juno-106: the voice released last plays \;   the next key \, so a release is cut short and the same key \;   mostly sounds on the same voice. MONO: one voice \, the last \;   key held (letting it go returns to a key still held). \;   UNISON: all six voices on the last key \, spread by detune. \;   Changing it lets the keys held go \; detune (Detune) 0..127 \, CC 71: UNISON only: how far the six \;   voices are spread around the key \, up to +-25 cents, f 64;
+#X text 82 4686 Credits: Modelled on PicoFaceJ6 from PicoVintageSynthCollection by Michi71\; Pure Data adaptation with help by Claude, f 64;
 #X connect 5 0 7 0;
 #X connect 5 1 7 1;
