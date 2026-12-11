@@ -1037,6 +1037,7 @@ struct t_eps {
     double legendUntil;                  // the pad legend shows until then
     double plugCmdArm;                   // EDIT on a plugin track: CMD pressed once (INIT)
     std::string* plugLast;               // the plugin parameter turned last (its value shown)
+    double plugLastT;                    // when it was turned (its encoder keeps its own position meanwhile)
     std::string* bankRef;                // the bank loaded last: "<file>|<path>" (SAVE PERF)
     std::string* libhome;                // eps.i~: <patch folder>/eps (libhome)
     std::string* libarg;                 // eps.i~: argument 3 (libarg)
@@ -4926,7 +4927,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         } else if ((w == "info" || w == "fm") && argc >= 4 && argv[2].a_type == A_SYMBOL) {
             // a parameter's value (tx81z: fm <macro> <0-127> <text> for its PERFORM row)
             const std::string pn = atom_getsymbol(argv + 2)->s_name;
-            P.pval[pn] = static_cast<int>(atom_getfloat(argv + 3));
+            // the encoder being turned keeps its own position: a switch answers with the middle
+            // of its zone (saw on: 96), which sent back would pull the encoder there at every
+            // step and it could never leave the zone (range, chorus, model ... not editable)
+            const bool turning = k == x->sel && pn == *x->plugLast && clock_gettimesince(x->plugLastT) < 1000;
+            if (!turning) P.pval[pn] = static_cast<int>(atom_getfloat(argv + 3));
             P.ptext[pn] = sym(4);
             if (k == x->sel) lk_plug_info(x, pn);
             return;
@@ -5848,6 +5853,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->legendUntil = 0;
     x->plugCmdArm = -1e9;
     x->plugLast = new std::string();
+    x->plugLastT = -1e9;
     x->bankRef = new std::string();
     x->envbuf = nullptr;
     x->envUndo = nullptr;

@@ -905,6 +905,7 @@ bool lk_plug_encoder(t_eps* x, int cc, int v) {
     x->lk->fwPage = pg;
     P.pval[nm] = v;
     *x->plugLast = nm;
+    x->plugLastT = clock_getlogicaltime();
     t_atom a[4];
     SETFLOAT(&a[0], x->sel + 1);
     SETSYMBOL(&a[1], gensym("n"));
