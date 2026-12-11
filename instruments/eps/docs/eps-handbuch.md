@@ -267,6 +267,26 @@ Beim tx81z folgen die Pads 2–7 den drei Farbebenen des Stereoping Synth Contro
 
 **SAVE auf einem Plugin-Track** (zweimal): speichert den Klang in die User-Bank des Plugins, auf den gewählten oder zuletzt gespeicherten Platz. Die User-Plätze stehen im Ordner PLUGINS nach den Presets.
 
+### Sequencer (midiin) und LOCAL
+
+`midiin hw:2` lässt eps~ einen MIDI-Port selbst lesen (im Bela-Projekt der Cirklon), an Belas
+MIDI-Empfang vorbei, der unter Last Noten stauen konnte. Vom Sequencer gilt:
+
+- Noten spielen jeden Track auf ihrem Kanal, gewählt oder nicht. Basiskanal und Launchkey-Pads
+  gelten nur für die Tasten.
+- Plugin-Tracks: CC 20–119 = die Encoder-Seiten des Instruments (Juno: CC 20 cutoff, 21 res …).
+- EPS-Tracks: feste CCs wie die Encoder im PLAY-Modus. T1 TRACK: CC 20 Volume, 21 Pan, 22 Send 1,
+  23 Send 2, 26 Send 3. P1 PERFORM: CC 28 Cutoff, 29 Cutoff 2, 30 F Attack, 31 F Decay,
+  33 F Release, 34 A Attack, 35 A Decay, 36 A Release. P2 PLAY: CC 37 Volume, 39 Transpose,
+  40 Wave Pos, 41 Filter Env, 42 FX Mix. Die Werte liegen nur beim Spielen über den eigenen:
+  Perf und Instrument behalten ihre; ein Dreh am Encoder nimmt den CC wieder zurück.
+  Dazu wie bisher CC 1, 4, 7, 64, 120/123 und XCTRL.
+- LOCAL (Pad 8 oben rechts in PLAY, Nachricht `local 0|1`): weiß gedimmt = die Tasten spielen den
+  gewählten Track; rot = LOCAL OFF, die Tasten spielen nichts (Noten nur vom Sequencer, z. B. die
+  Tasten über den Launchkey-MIDI-Out zum Cirklon und zurück). Pads und Encoder bleiben.
+- `midilog 2` prüft die ankommenden Noten (Verluste, Notenlängen, Zeit Port bis eps~) und meldet
+  Probleme und alle 10 s eine Zusammenfassung; `midilog 0` aus.
+
 ### Performances
 
 Eine Performance hält den ganzen Aufbau von epsp fest. Sie liegt im Browser im Ordner **PERFS** ganz oben, auf der Platte als Textdatei `PERFS/<NAME>.PRF` im Library-Ordner.

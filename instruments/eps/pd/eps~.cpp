@@ -988,6 +988,15 @@ struct Part {
     std::map<std::string, std::string> ptext;
     std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, pdoly8 ... made by
                                          // epsp.i~), its audio into the plugin inlets; "" = EPS
+    // the sequencer's CCs (midiin) on an EPS track: TRACK, PERFORM and PLAY as the encoders of
+    // PLAY (CC 20 volume ... CC 42 FX mix). They lie over the values only while playing: neither
+    // the perf nor the instrument keeps them; turning that encoder takes it back. -1 / -999: none
+    int ov[kCtlCount];
+    int ovVol = -1, ovPan = -999, ovSend[3] = {-1, -1, -1};
+    Part() { std::fill(std::begin(ov), std::end(ov), -1); }
+    int effVol() const { return ovVol >= 0 ? ovVol : vol; }
+    int effPan() const { return ovPan > -999 ? ovPan : pan; }
+    int effSend(int q) const { return ovSend[q] >= 0 ? ovSend[q] : send[q]; }
 };
 constexpr int kPlugFirst = 8;            // tracks 9-16 can hold a plugin
 constexpr int kPlugTracks = kParts - kPlugFirst;
@@ -1375,8 +1384,18 @@ void out_edump(t_eps* x, const char* scopes) {
 // The controls -> the sampler.
 void apply_values(eps::Sampler* s, const int* v, float wheel, const float* ctl, float bend, bool sustain);
 
+// the values with the sequencer's CCs over them (Part::ov)
+const int* eff_values(const Part& P, const int* v, int* tmp) {
+    bool any = false;
+    for (int i = 0; i < kCtlCount; ++i) any = any || P.ov[i] >= 0;
+    if (!any) return v;
+    for (int i = 0; i < kCtlCount; ++i) tmp[i] = P.ov[i] >= 0 ? P.ov[i] : v[i];
+    return tmp;
+}
+
 void apply(t_eps* x) {
-    apply_values(x->sampler, x->value, x->wheel, x->ctl, x->bend, x->sustain);
+    int tmp[kCtlCount];
+    apply_values(x->sampler, eff_values(x->parts[x->sel], x->value, tmp), x->wheel, x->ctl, x->bend, x->sustain);
 }
 
 // A location's sampler (the selected one's or one of the others).
@@ -1385,7 +1404,8 @@ eps::Sampler* part_sampler(t_eps* x, int k) { return k == x->sel ? x->sampler : 
 void apply_part(t_eps* x, int k) {
     if (k == x->sel) { apply(x); return; }
     const Part& p = x->parts[k];
-    apply_values(p.sampler, p.value, p.wheel, p.ctl, p.bend, p.sustain);
+    int tmp[kCtlCount];
+    apply_values(p.sampler, eff_values(p, p.value, tmp), p.wheel, p.ctl, p.bend, p.sustain);
 }
 
 void apply_values(eps::Sampler* s, const int* v, float wheel, const float* ctl, float bend, bool sustain) {
@@ -4369,6 +4389,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         const int i = control_index(nc);
         const int before = x->value[i];
         x->value[i] = from127(*nc, atom_getfloat(argv + 1));
+        x->parts[x->sel].ov[i] = -1;                 // turned: the sequencer's CC no longer lies over it
         touched = nc;
         if (x->value[i] == before) out_info(x, i);   // always answered
     } else if (is("e")) {
@@ -4949,6 +4970,9 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         const int v = static_cast<int>(atom_getfloat(argv + 1));
         const int k = argc >= 3 ? std::clamp(static_cast<int>(atom_getfloat(argv + 2)) - 1, 0, kParts - 1) : x->sel;
         Part& P = x->parts[k];
+        if (w == "pan") P.ovPan = -999;
+        if (w == "vol") P.ovVol = -1;
+        if (w == "send1" || w == "send2" || w == "send3") P.ovSend[w[4] - '1'] = -1;
         if (w == "pan") P.pan = std::clamp(v, -64, 63);
         else if (w == "out") P.out = std::clamp(v, 0, trk_out_count() - 1);
         else if (w == "fx") P.fx = v != 0;
@@ -5421,6 +5445,33 @@ bool seq_plug_cc(t_eps* x, int k, int cc, int v) {
     return true;
 }
 
+// A CC 20-42 from the sequencer to an EPS track: the cells of T1 TRACK (volume, pan, sends),
+// P1 PERFORM and P2 PLAY as the encoders of PLAY have them (CC page 1-3); the value lies over the
+// track's own while playing (Part::ov), the encoder shows and keeps its own.
+bool seq_eps_cc(t_eps* x, int k, int cc, int v) {
+    Part& P = x->parts[k];
+    if (!P.plugin.empty()) return false;
+    if (cc == (k == x->sel ? x->value : P.value)[kC_xcc]) return false;   // XCTRL wins
+    int pg = 0, enc = 0;
+    if (!eps::Surface::ccPage(cc, pg, enc) || pg > 2) return false;
+    const eps::PageCell& c = eps::kPages[pg].cell[enc];
+    if (c.kind == 'c') {
+        const Control* nc = find_control(c.target);
+        if (!nc) return true;
+        P.ov[control_index(nc)] = from127(*nc, v);
+        apply_part(x, k);
+        return true;
+    }
+    if (c.kind == 't') {
+        const std::string n = c.target;
+        if (n == "vol") P.ovVol = std::clamp(v, 0, 127);
+        else if (n == "pan") P.ovPan = std::clamp(v - 64, -64, 63);
+        else if (n.compare(0, 4, "send") == 0) P.ovSend[std::clamp(n[4] - '1', 0, 2)] = std::clamp(v, 0, 127);
+        return true;                                 // MIDI IN / OUT, OUTPUT: not from the sequencer
+    }
+    return false;
+}
+
 // A message from the sequencer's port (midiin): every track on its channel plays it, selected
 // or not. The base channel (the keys play the selected track) and the Launchkey's pads and
 // encoders are for the keyboard ports only - the Cirklon's track 1 on channel 1 went to the
@@ -5433,7 +5484,7 @@ void midi_message_seq(t_eps* x, int status, int d1, int d2) {
     const int chan = (status & 0x0F) + 1;
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].channel == chan) {
-            if ((status & 0xF0) == 0xB0 && seq_plug_cc(x, k, d1, d2)) continue;
+            if ((status & 0xF0) == 0xB0 && (seq_plug_cc(x, k, d1, d2) || seq_eps_cc(x, k, d1, d2))) continue;
             if (k == x->sel) midi_selected(x, status, d1, d2);
             else part_midi(x, k, status, d1, d2);
         }
@@ -5862,12 +5913,13 @@ t_int* eps_perform(t_int* w) {
             s->processChannels(tc, n);
         }
         any = true;
-        const float gv = trk_gain(P.vol);
-        const float gl = (P.pan > 0 ? 1.f - P.pan / 64.f : 1.f) * gv, gr = (P.pan < 0 ? 1.f + P.pan / 64.f : 1.f) * gv;
+        const float gv = trk_gain(P.effVol());
+        const int pan = P.effPan();
+        const float gl = (pan > 0 ? 1.f - pan / 64.f : 1.f) * gv, gr = (pan < 0 ? 1.f + pan / 64.f : 1.f) * gv;
         // the sends, after volume and pan: 1 / 2 into the FX track's effects (outlets 12-15; no
         // effect there or bypassed: nothing), 3 into bus 1 of the EPS effect (sl3 / sr3)
         for (int q = 0; q < 3; ++q) {
-            if (!P.fx || !P.send[q]) continue;
+            if (!P.fx || !P.effSend(q)) continue;
             float *dl, *dr;
             if (q < 2) {
                 if (!x->fxt->fx[q] || x->fxt->fxByp[q] || !x->fxo[2 * q] || !x->fxo[2 * q + 1]) continue;
@@ -5876,7 +5928,7 @@ t_int* eps_perform(t_int* w) {
                 dl = sl3; dr = sr3;
                 send3 = true;
             }
-            const float sg = P.send[q] / 127.f;
+            const float sg = P.effSend(q) / 127.f;
             for (int i = 0; i < n; ++i) {
                 dl[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * sg;
                 dr[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * sg;
@@ -5951,7 +6003,8 @@ t_int* eps_perform(t_int* w) {
     if (esp || wetHere) {
         // the chip's channels: 0, 2, 3 into the ESP, 1 (aux) dry; FX mix towards the voices
         // that went into the ESP, without it
-        const float wet = float(x->value[kC_fxmix]) / 127.f;
+        const int fxm = x->parts[x->sel].ov[kC_fxmix];
+        const float wet = float(fxm >= 0 ? fxm : x->value[kC_fxmix]) / 127.f;
         for (int i = 0; i < n; ++i) {
             const float wl = wetHere ? el[i] : 0.f, wr = wetHere ? er[i] : 0.f;
             const float dl = ch[0][i] + ch[4][i] + ch[6][i], dr = ch[1][i] + ch[5][i] + ch[7][i];
