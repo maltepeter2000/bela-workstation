@@ -7,8 +7,8 @@
 #X msg 380 110 library /root/eps-lib;
 #X text 520 110 <- the library's folder on the Bela: change the path here (in the IDE: _main.pd \, the line with library), f 100;
 #X msg 300 140 channel 1 \, padchannel 10 \, lkgfxgap 3 \, lk 1;
-#X msg 600 140  \; bela_setMidi hw 0 0 0;
-#X text 600 165 <- MIDI from the computer (USB): Bela itself opens only hw:1 \,0 \,0 (the Launchkey) \; amidi -l on the Bela lists the devices, f 100;
+#X msg 600 140  \; bela_setMidi hw 0 0 0 \; bela_setMidi hw 2 0 0;
+#X text 600 165 <- MIDI from the computer (USB \, hw:0) and a second device on the hub (hw:2 \, e.g. the Cirklon): Bela itself opens only hw:1 \,0 \,0 \, the Launchkey must be that one (pads \, display). amidi -l on the Bela lists the devices, f 100;
 #X obj 10 70 r eps;
 #X obj 150 70 r eps-raw;
 #X obj 230 100 adc~ 1;
@@ -32,7 +32,7 @@
 #X obj 500 270 route float;
 #X obj 500 350 midiout;
 #X obj 590 310 lkdisplay;
-#X text 10 360 epsp-fx 2 / 3: FX2 / FX3 of the FX track (sverb~ vrs23~ on those buses). epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]) \, their externals from bela-workstation too. dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the two audio outputs). midiout \, the first MIDI port (the Launchkey): LEDs \, encoder values \, display., f 100;
+#X text 10 360 epsp-fx 2 / 3: SEND 1 / SEND 2 of the FX track (sverb~ vrsm-echo~ ... wet \, the tracks' sends). epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]) \, their externals from bela-workstation too. dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the two audio outputs). midiout \, the first MIDI port (the Launchkey): LEDs \, encoder values \, display., f 100;
 #N canvas 0 50 900 420 midi 0;
 #X text 10 10 MIDI from Bela -> raw bytes for eps~ (inlet 3). Bela passes MIDI to Pd parsed \, so it is put back together here. Channels of a second port (17-32) fold to 1-16. The pads (channel 10) go in too: eps~ takes them on its pad channel., f 100;
 #X obj 10 60 notein;
