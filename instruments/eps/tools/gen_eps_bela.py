@@ -141,13 +141,15 @@ def build():
     # midilog 2: the notes checked, problems and a summary every 10 s in the console (for now:
     # the Cirklon's dropped notes; remove when found)
     # thru 0: the MIDI coming in is not sent out again (it went to the Launchkey: the Cirklon's notes)
-    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midilog 2", 300, 140); top.con(tb, 1, st, 0)
+    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midilog 2, midiin hw:2", 300, 140); top.con(tb, 1, st, 0)
     # Bela opens only hw:1,0,0 (the first device on its USB host port) by itself: the computer over
     # USB (the Bela as a MIDI device, f_midi, hw:0) and a second device on the host port's hub (the
     # Cirklon, hw:2) are opened here. Their channels (17-32, 33-48) fold to 1-16 in [pd midi].
     # verbose 0: Bela prints no MIDI message (it printed every one in and every byte out, from the
     # audio thread; the console was full and eps~'s own messages could not be read)
-    um = top.msg("; bela_setMidi verbose 0; bela_setMidi hw 0 0 0; bela_setMidi hw 2 0 0", 600, 140)
+    # hw:2 (the Cirklon on the hub) is read by eps~ itself (midiin above): Bela's MIDI input came
+    # late under load, in bursts up to half a second
+    um = top.msg("; bela_setMidi verbose 0; bela_setMidi hw 0 0 0", 600, 140)
     top.con(lb, 0, um, 0)
     top.note("<- MIDI from the computer (USB, hw:0) and a second device on the hub (hw:2, e.g. the "
              "Cirklon): Bela itself opens only hw:1,0,0, the Launchkey must be that one (pads, display). "

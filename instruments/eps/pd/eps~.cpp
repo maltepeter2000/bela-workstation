@@ -119,6 +119,8 @@
 #include <execinfo.h>
 #include <signal.h>
 #include <sys/syscall.h>
+#include <poll.h>
+#include <fcntl.h>
 #include <ucontext.h>
 #include <unistd.h>
 #endif
@@ -680,6 +682,75 @@ struct MidiCheck {
     double medDur = 0, medGap = 0;        // the medians of the last 10 s (0: not yet known)
 };
 
+// midiin hw:C (device 0; in a Pd message no commas) or /dev/snd/midiCcDd: a MIDI port read by eps~ itself (Bela's MIDI input came late under load:
+// notes in bursts up to half a second late, so a chord lasted 0 ms, the one before 500 ms).
+// A thread of high priority waits on the port, parses the bytes (running status, real time
+// and SysEx left out) and puts each message with its time into a ring; eps~ takes them every
+// millisecond as if they came in at inlet 3.
+struct RawMidiIn {
+    struct Msg { uint8_t st, d1, d2; int64_t t; };
+    static constexpr int kSize = 1024;
+    Msg ring[kSize];
+    std::atomic<int> w{0}, r{0};
+    std::atomic<bool> quit{false};
+    std::thread th;
+    int fd = -1;
+    std::string dev;
+    std::atomic<int> lost{0};             // ring full (never expected)
+    static int64_t nowUs() {
+        return std::chrono::duration_cast<std::chrono::microseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+    void push(uint8_t st, uint8_t d1, uint8_t d2) {
+        const int wi = w.load(std::memory_order_relaxed), n = (wi + 1) % kSize;
+        if (n == r.load(std::memory_order_acquire)) { lost.fetch_add(1); return; }
+        ring[wi] = {st, d1, d2, nowUs()};
+        w.store(n, std::memory_order_release);
+    }
+    bool pop(Msg& m) {
+        const int ri = r.load(std::memory_order_relaxed);
+        if (ri == w.load(std::memory_order_acquire)) return false;
+        m = ring[ri];
+        r.store((ri + 1) % kSize, std::memory_order_release);
+        return true;
+    }
+    void run() {
+#ifdef __linux__
+        sched_param sp{};
+        sp.sched_priority = 80;                       // above Bela's MIDI tasks (50) and our workers
+        pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+        uint8_t st = 0, d[2] = {0, 0};
+        int have = 0;
+        bool sx = false;
+        uint8_t buf[256];
+        while (!quit.load(std::memory_order_acquire)) {
+            pollfd pf{fd, POLLIN, 0};
+            const int pr = ::poll(&pf, 1, 50);
+            if (pr <= 0) continue;
+            if (pf.revents & (POLLERR | POLLHUP | POLLNVAL)) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); continue; }
+            const ssize_t n = ::read(fd, buf, sizeof buf);
+            for (ssize_t i = 0; i < n; ++i) {
+                const uint8_t b = buf[i];
+                if (b >= 0xF8) continue;                  // real time: clock, start, stop ... left out
+                if (b == 0xF0) { sx = true; continue; }
+                if (b >= 0x80) {
+                    sx = false;
+                    if (b >= 0xF0) { st = 0; continue; }  // system common: no running status after it
+                    st = b; have = 0;
+                    continue;
+                }
+                if (sx || !st) continue;
+                d[have++] = b;
+                const int need = ((st & 0xF0) == 0xC0 || (st & 0xF0) == 0xD0) ? 1 : 2;
+                if (have < need) continue;
+                have = 0;                                 // running status: the next data bytes reuse st
+                push(st, d[0], need == 2 ? d[1] : 0);
+            }
+        }
+#endif
+    }
+};
+
 struct Loader {
     std::mutex m;                       // guards the request / result fields (short holds only)
     std::string path, label;
@@ -996,6 +1067,9 @@ struct t_eps {
                                          // midilog 2: only what does not add up, and every 10 s a summary
     struct MidiCheck* mchk;
     t_clock* mchkclock;
+    RawMidiIn* rmi;                      // midiin: a port read by eps~ itself (nullptr: none)
+    t_clock* rmiclock;
+    double rmiLatMax;                    // midilog 2: the longest time from the port to eps~ (ms)
     int source, index;
     std::string* bfile;                  // the folder shown: library file ("" = top level)
     std::string* bdir;                   // and directory in it (slot numbers)
@@ -1126,6 +1200,8 @@ bool lk_text(t_eps* x, const std::string& title, const std::string& value);
 bool lk_shown(t_eps* x, const char* name, const std::string& label, const std::string& value, int pic);
 void lk_draw(t_eps* x, lkg_t* g, int kind);
 void lk_refresh(t_eps* x, bool force);
+void rmi_open(t_eps* x, const std::string& spec);
+void rmi_close(t_eps* x);
 void lk_show_home(t_eps* x);
 void lk_meter(t_eps* x, float db);
 
@@ -4970,6 +5046,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("thru")) {
         x->thru = n != 0;
         out_value(x, "thru", x->thru);
+    } else if (is("midiin")) {
+        // midiin hw:2 (card 2, device 0): eps~ reads that MIDI port itself (not through Bela: its input came
+        // late under load); midiin off: no more. The port must not be opened by bela_setMidi.
+        rmi_open(x, argc > 0 && argv[0].a_type == A_SYMBOL ? atom_getsymbol(argv)->s_name
+                    : argc > 0 && atom_getfloat(argv) == 0 ? "off" : "");
     } else if (is("midilog")) {
         // midilog 1: every MIDI message eps~ receives (in) and every one it passes to a plugin
         // track (plug) to the Pd window, with the time in ms - to find notes that go missing
@@ -5298,6 +5379,62 @@ void eps_proxy_anything(t_eps_proxy* p, t_symbol* s, int argc, t_atom* argv) {
 
 void midi_selected(t_eps* x, int status, int d1, int d2);
 
+void midi_message(t_eps* x, int status, int d1, int d2);
+
+void rmi_tick(t_eps* x) {
+    RawMidiIn* R = x->rmi;
+    if (!R) return;
+    RawMidiIn::Msg m;
+    bool any = false;
+    while (R->pop(m)) {
+        const double lat = (RawMidiIn::nowUs() - m.t) / 1000.0;
+        if (lat > x->rmiLatMax) x->rmiLatMax = lat;
+        midi_message(x, m.st, m.d1, m.d2);
+        any = true;
+    }
+    if (any) lk_refresh(x, false);
+    clock_delay(x->rmiclock, 1);
+}
+
+void rmi_close(t_eps* x) {
+    if (!x->rmi) return;
+    x->rmi->quit.store(true, std::memory_order_release);
+    if (x->rmi->th.joinable()) x->rmi->th.join();
+#ifdef __linux__
+    if (x->rmi->fd >= 0) ::close(x->rmi->fd);
+#endif
+    post("eps~: midiin: %s closed", x->rmi->dev.c_str());
+    delete x->rmi;
+    x->rmi = nullptr;
+    clock_unset(x->rmiclock);
+}
+
+// midiin hw:C,D[,S] | /dev/snd/midiCcDd: read that port here; midiin off: no more
+void rmi_open(t_eps* x, const std::string& spec) {
+    rmi_close(x);
+    if (spec.empty() || spec == "off" || spec == "0") return;
+#ifdef __linux__
+    std::string path = spec;
+    int c = 0, d = 0;
+    if (std::sscanf(spec.c_str(), "hw:%d,%d", &c, &d) >= 1) path = "/dev/snd/midiC" + std::to_string(c) + "D" + std::to_string(d);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK);
+    if (fd < 0) {
+        pd_error(x, "eps~: midiin: cannot open %s (%s) - is it in use (bela_setMidi)?", path.c_str(), std::strerror(errno));
+        return;
+    }
+    RawMidiIn* R = new RawMidiIn();
+    R->fd = fd;
+    R->dev = spec;
+    R->th = std::thread([R] { R->run(); });
+    x->rmi = R;
+    x->rmiLatMax = 0;
+    post("eps~: midiin: reading %s (%s) itself", spec.c_str(), path.c_str());
+    clock_delay(x->rmiclock, 1);
+#else
+    pd_error(x, "eps~: midiin: only on Linux (the Bela)");
+#endif
+}
+
 void midi_check(t_eps* x, int status, int d1, int d2) {
     MidiCheck& M = *x->mchk;
     const int ch = status & 0x0F, k = d1 & 0x7F;
@@ -5376,6 +5513,11 @@ void midi_check_tick(t_eps* x) {
          M.ccs, cl.empty() ? "" : " (", cl.empty() ? "" : (cl.substr(1) + ")").c_str(), M.pcs, M.bends, M.others,
          M.fxLate0 < 0 ? 0 : late - M.fxLate0);
     M.fxLate0 = late;
+    if (x->rmi) {
+        post("eps~ check 10 s: midiin %s: port to eps~ at most %.1f ms%s", x->rmi->dev.c_str(), x->rmiLatMax,
+             x->rmi->lost.load() ? " - messages lost (ring full)" : "");
+        x->rmiLatMax = 0;
+    }
     auto stats = [](std::vector<double>& v, double& med, const char* what) {
         if (v.empty()) return;
         std::sort(v.begin(), v.end());
@@ -5831,6 +5973,9 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->midilog = 0;
     x->mchk = new MidiCheck();
     x->mchkclock = clock_new(x, reinterpret_cast<t_method>(midi_check_tick));
+    x->rmi = nullptr;
+    x->rmiLatMax = 0;
+    x->rmiclock = clock_new(x, reinterpret_cast<t_method>(rmi_tick));
     x->source = kNone;
     x->index = -1;
     x->bfile = new std::string();
@@ -5937,6 +6082,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
 void eps_free(t_eps* x) {
     clock_free(x->poll);
     clock_free(x->mchkclock);
+    rmi_close(x);
+    clock_free(x->rmiclock);
     delete x->mchk;
     clock_free(x->fxclock);
     fx_thread(x, false);
