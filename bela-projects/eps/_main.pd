@@ -6,8 +6,8 @@
 #X obj 300 85 t b b;
 #X msg 380 110 library /root/eps-lib;
 #X text 520 110 <- the library's folder on the Bela: change the path here (in the IDE: _main.pd \, the line with library), f 100;
-#X msg 300 140 channel 1 \, padchannel 10 \, lkgfxgap 3 \, lk 1;
-#X msg 600 140  \; bela_setMidi hw 0 0 0 \; bela_setMidi hw 2 0 0;
+#X msg 300 140 channel 1 \, padchannel 10 \, lkgfxgap 3 \, thru 0 \, lk 1 \, midilog 2;
+#X msg 600 140  \; bela_setMidi verbose 0 \; bela_setMidi hw 0 0 0 \; bela_setMidi hw 2 0 0;
 #X text 600 165 <- MIDI from the computer (USB \, hw:0) and a second device on the hub (hw:2 \, e.g. the Cirklon): Bela itself opens only hw:1 \,0 \,0 \, the Launchkey must be that one (pads \, display). amidi -l on the Bela lists the devices, f 100;
 #X obj 10 70 r eps;
 #X obj 150 70 r eps-raw;
