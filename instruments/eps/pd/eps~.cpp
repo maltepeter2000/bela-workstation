@@ -671,6 +671,9 @@ struct MidiCheck {
     uint32_t ons = 0, offs = 0, offNoOn = 0, onHeld = 0, chords = 0;
     double lastOn = -1e9, chordStart = 0, spreadMax = 0;
     int chordN = 0;
+    uint32_t ccs = 0, pcs = 0, bends = 0, others = 0;
+    bool ccSeen[128] = {};
+    long fxLate0 = -1;                    // the EPS effect's late blocks at the last summary
 };
 
 struct Loader {
@@ -5295,7 +5298,25 @@ void midi_check(t_eps* x, int status, int d1, int d2) {
     MidiCheck& M = *x->mchk;
     const int ch = status & 0x0F, k = d1 & 0x7F;
     const double now = clock_gettimesince(0);
-    if ((status & 0xF0) == 0x90 && d2 > 0) {
+    const int type = status & 0xF0;
+    if (type != 0x90 && type != 0x80) {             // what else comes: some of it stops or holds notes
+        if (type == 0xB0) {
+            ++M.ccs;
+            M.ccSeen[k] = true;
+            if (k == 64 || k == 120 || k == 121 || k == 123 || k == 7)
+                post("eps~ check: ch %d CC %d = %d (%s)", ch + 1, k, d2 & 0x7F,
+                     k == 64 ? "sustain: notes held on" : k == 7 ? "volume" : k == 121 ? "reset controllers" : "all notes off");
+        } else if (type == 0xC0) {
+            ++M.pcs;
+            post("eps~ check: ch %d program change %d (the plugin changes its preset)", ch + 1, k);
+        } else if (type == 0xE0) {
+            ++M.bends;
+        } else {
+            ++M.others;
+        }
+        return;
+    }
+    if (type == 0x90 && d2 > 0) {
         ++M.ons;
         if (M.held[ch][k])
             post("eps~ check: ch %d key %d on again, still held since %.0f ms (its off lost, or notes overlap)",
@@ -5332,6 +5353,15 @@ void midi_check_tick(t_eps* x) {
             }
     post("eps~ check 10 s: %u on %u off, %u chords, off without on %u, on while held %u, chord spread max %.1f ms, keys held now %d",
          M.ons, M.offs, M.chords, M.offNoOn, M.onHeld, M.spreadMax, heldNow);
+    std::string cl;
+    for (int c = 0; c < 128; ++c) if (M.ccSeen[c]) cl += " " + std::to_string(c);
+    const long late = x->fx->work ? x->fx->work->overruns : 0;
+    post("eps~ check 10 s: %u CC%s%s, %u program change, %u bend, %u other; EPS effect late blocks (lost) %ld",
+         M.ccs, cl.empty() ? "" : " (", cl.empty() ? "" : (cl.substr(1) + ")").c_str(), M.pcs, M.bends, M.others,
+         M.fxLate0 < 0 ? 0 : late - M.fxLate0);
+    M.fxLate0 = late;
+    M.ccs = M.pcs = M.bends = M.others = 0;
+    std::fill(std::begin(M.ccSeen), std::end(M.ccSeen), false);
     M.ons = M.offs = M.offNoOn = M.onHeld = M.chords = 0;
     M.spreadMax = 0;
     for (int k = kPlugFirst; k < kParts; ++k)          // juno~ tells what its voices did
@@ -5346,7 +5376,7 @@ void midi_check_tick(t_eps* x) {
 
 void midi_message(t_eps* x, int status, int d1, int d2) {
     const int type = status & 0xF0;
-    if (x->midilog == 2 && (type == 0x90 || type == 0x80)) midi_check(x, status, d1, d2);
+    if (x->midilog == 2) midi_check(x, status, d1, d2);
     if (x->midilog == 1 && type != 0xB0) post("eps~ midi in   %9.1f ch %2d %s %3d %3d", clock_gettimesince(0), (status & 0x0F) + 1,
                                            type == 0x90 ? (d2 ? "on " : "off") : type == 0x80 ? "off" : "msg", d1, d2);
     // The Launchkey surface takes its pads and encoders first (they are not passed thru).
