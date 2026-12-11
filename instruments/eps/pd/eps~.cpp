@@ -727,8 +727,11 @@ struct RawMidiIn {
             pollfd pf{fd, POLLIN, 0};
             const int pr = ::poll(&pf, 1, 50);
             if (pr <= 0) continue;
-            if (pf.revents & (POLLERR | POLLHUP | POLLNVAL)) { std::this_thread::sleep_for(std::chrono::milliseconds(200)); continue; }
-            const ssize_t n = ::read(fd, buf, sizeof buf);
+            if (!(pf.revents & POLLIN)) {                 // gone (unplugged): wait, try again
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+                continue;
+            }
+            const ssize_t n = ::read(fd, buf, sizeof buf);   // what is still there comes first
             for (ssize_t i = 0; i < n; ++i) {
                 const uint8_t b = buf[i];
                 if (b >= 0xF8) continue;                  // real time: clock, start, stop ... left out
@@ -5395,6 +5398,29 @@ void midi_selected(t_eps* x, int status, int d1, int d2);
 void part_midi(t_eps* x, int k, int status, int d1, int d2);
 void midi_check(t_eps* x, int status, int d1, int d2);
 
+// A CC 20-119 from the sequencer to a plugin track: the controller layer's pages, as on the
+// Mac (juno CC 20 cutoff, 21 res ...): the same as turning that encoder, the track selected or
+// not; the Launchkey's encoders follow, the display stays quiet.
+bool seq_plug_cc(t_eps* x, int k, int cc, int v) {
+    Part& P = x->parts[k];
+    if (k < kPlugFirst || P.plugin.empty()) return false;
+    int pg = 0, enc = 0;
+    if (!eps::Surface::ccPage(cc, pg, enc)) return false;
+    const PlugDef* d = nullptr;
+    for (const PlugDef& e : kPlugDefs) if (P.plugin == e.name) d = &e;
+    if (!d) return false;
+    if (pg >= d->rows || !*d->row[pg].names[enc]) return true;   // a place without a control
+    const char* nm = d->row[pg].names[enc];
+    P.pval[nm] = v;
+    t_atom a[4];
+    SETFLOAT(&a[0], k + 1);
+    SETSYMBOL(&a[1], gensym("n"));
+    SETSYMBOL(&a[2], gensym(nm));
+    SETFLOAT(&a[3], v);
+    outlet_anything(x->info, gensym("plugctl"), 4, a);
+    return true;
+}
+
 // A message from the sequencer's port (midiin): every track on its channel plays it, selected
 // or not. The base channel (the keys play the selected track) and the Launchkey's pads and
 // encoders are for the keyboard ports only - the Cirklon's track 1 on channel 1 went to the
@@ -5407,6 +5433,7 @@ void midi_message_seq(t_eps* x, int status, int d1, int d2) {
     const int chan = (status & 0x0F) + 1;
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].channel == chan) {
+            if ((status & 0xF0) == 0xB0 && seq_plug_cc(x, k, d1, d2)) continue;
             if (k == x->sel) midi_selected(x, status, d1, d2);
             else part_midi(x, k, status, d1, d2);
         }
