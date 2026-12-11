@@ -114,6 +114,14 @@
 #ifndef _WIN32
 #include <dirent.h>
 #endif
+#ifdef __linux__
+#include <dlfcn.h>
+#include <execinfo.h>
+#include <signal.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <unistd.h>
+#endif
 
 extern "C" {
 #include "m_pd.h"
@@ -5834,6 +5842,62 @@ void eps_free(t_eps* x) {
 
 }  // namespace
 
+#ifdef __linux__
+// A crash anywhere in the process (Bela's own backtrace shows "??" for code in an external):
+// the faulting instruction and the call chain as <file> + <offset>, so that addr2line on the
+// same build finds the source line; then Bela's handler as before.
+namespace {
+struct sigaction g_oldSegv, g_oldBus;
+
+void crash_line(const char* what, void* a) {
+    char b[300];
+    Dl_info di{};
+    int n;
+    if (dladdr(a, &di) && di.dli_fname) {
+        const char* f = std::strrchr(di.dli_fname, '/');
+        n = std::snprintf(b, sizeof b, "eps~ crash: %s %s+0x%lx (%s)\n", what, f ? f + 1 : di.dli_fname,
+                          static_cast<unsigned long>(reinterpret_cast<uintptr_t>(a) - reinterpret_cast<uintptr_t>(di.dli_fbase)),
+                          di.dli_sname ? di.dli_sname : "?");
+    } else {
+        n = std::snprintf(b, sizeof b, "eps~ crash: %s %p\n", what, a);
+    }
+    if (n > 0) { ssize_t r = write(2, b, size_t(std::min(n, int(sizeof b) - 1))); (void)r; }
+}
+
+void crash_handler(int sig, siginfo_t* si, void* ctx) {
+    char b[120];
+    const int n = std::snprintf(b, sizeof b, "eps~ crash: signal %d at address %p, thread %ld\n", sig,
+                                si ? si->si_addr : nullptr, long(syscall(SYS_gettid)));
+    if (n > 0) { ssize_t r = write(2, b, size_t(n)); (void)r; }
+    const ucontext_t* uc = static_cast<const ucontext_t*>(ctx);
+#if defined(__aarch64__)
+    crash_line("pc", reinterpret_cast<void*>(uc->uc_mcontext.pc));
+    crash_line("lr", reinterpret_cast<void*>(uc->uc_mcontext.regs[30]));
+#elif defined(__x86_64__)
+    crash_line("pc", reinterpret_cast<void*>(uc->uc_mcontext.gregs[REG_RIP]));
+#elif defined(__arm__)
+    crash_line("pc", reinterpret_cast<void*>(uc->uc_mcontext.arm_pc));
+    crash_line("lr", reinterpret_cast<void*>(uc->uc_mcontext.arm_lr));
+#endif
+    void* fr[32];
+    const int k = backtrace(fr, 32);
+    for (int i = 1; i < k; ++i) crash_line("at", fr[i]);
+    // back to the handler before: the instruction faults again and that one reports as always
+    sigaction(SIGSEGV, &g_oldSegv, nullptr);
+    sigaction(SIGBUS, &g_oldBus, nullptr);
+}
+
+void crash_install() {
+    struct sigaction sa{};
+    sa.sa_sigaction = crash_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGSEGV, &sa, &g_oldSegv);
+    sigaction(SIGBUS, &sa, &g_oldBus);
+}
+}  // namespace
+#endif
+
 extern "C" {
 #if defined(_WIN32)
 __declspec(dllexport)
@@ -5841,6 +5905,9 @@ __declspec(dllexport)
 __attribute__((visibility("default")))
 #endif
 void eps_tilde_setup(void) {
+#ifdef __linux__
+    crash_install();
+#endif
     eps_class = class_new(gensym("eps~"), reinterpret_cast<t_newmethod>(eps_new),
                           reinterpret_cast<t_method>(eps_free), sizeof(t_eps), CLASS_DEFAULT, A_GIMME, 0);
     class_addfloat(eps_class, reinterpret_cast<t_method>(eps_float));
