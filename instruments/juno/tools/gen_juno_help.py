@@ -209,7 +209,8 @@ CONTROLS_INTRO = [
 
 def control_line(nm):
     lo, hi = rng(nm)
-    cc = f", CC {CC[nm]}" if nm in CC else ""
+    ccs = [str(c) for n, c in ctlayer.cc_pairs(T.CC_ROWS) if n == nm]   # on two pages: both
+    cc = f", CC {' / '.join(ccs)}" if ccs else ""
     return f"{nm} ({E.label(nm)}) {lo}..{hi}{cc}: {helptext(nm)}"
 
 

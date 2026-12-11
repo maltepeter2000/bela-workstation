@@ -24,13 +24,14 @@ velocity, bend, program change, CC 1 7 64 and Juno-106 SysEx.
 |---|---|---|
 | 1 PERFORM | 20–27 | `cutoff res attack release dcolfo chorus env volume` |
 | 2 DCO | 28–31, 33–36 | `range pulse saw sub noise pwm pwmmode hpf` |
-| 3 ENV / LFO / VCF / VCA | 37, 39–45 | `decay sustain lforate lfodelay vcflfo kybd envpol level` |
-| 4 VCA | 46 | `vcamode` |
+| 3 ENV / VCA | 37, 39–45 | `attack decay sustain release env envpol vcamode level` |
+| 4 LFO / VCF | 46–49 | `lforate lfodelay vcflfo kybd` |
 | 5 SETUP | 54–59 | `tune bend octave vellevel velcutoff model` |
 | 6 VOICES | 62–63 | `calibrate chorusnoise` |
 
 Page 1 is the same in every instrument of bela-workstation: bright, resonance, attack, release,
-vibrato, effect, the instrument's own (here the VCF envelope), volume. Everything on pages 1 to
+vibrato, effect, the instrument's own (here the VCF envelope), volume. Page 3 holds the whole
+envelope, so attack, release and env are on two pages (both CCs work and both get feedback). Everything on pages 1 to
 4 except `volume` is the patch: the 16 sliders (0–127) and 8 switches of a Juno-106. `volume`
 and pages 5 and 6 belong to the instrument and are not stored: `calibrate`
 lets the six voices drift apart in tuning, cutoff, resonance and level as on an

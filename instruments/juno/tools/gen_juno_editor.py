@@ -27,8 +27,8 @@ D, SP, SEMI, COMMA = BS + "$", BS + " ", BS + ";", BS + ","
 CC = ctlayer.cc_map(T.CC_ROWS)                    # name -> CC number
 ROWS = [(f"PAGE {k + 1}  {t}", list(ns)) for k, (t, ns) in enumerate(T.CC_ROWS)] + list(T.EXTRA_ROWS)
 LEFT, RIGHT = ROWS, []
-ALL = [n for _, ns in ROWS for n in ns if n]
-assert len(ALL) == len(set(ALL)) == len(T.CONTROLS)
+ALL = list(dict.fromkeys(n for _, ns in ROWS for n in ns if n))   # a control on two pages: once
+assert len(ALL) == len(T.CONTROLS)
 
 CW, ROWH, X0 = 80, 88, 10
 BAND_Y = 44
@@ -46,7 +46,10 @@ def label(nm):
 
 
 def cc_text(ns):
-    ccs = [CC[n] for n in ns if n in CC]
+    # the CCs of this row (a control on two pages has a CC on each)
+    rows = [list(r) for _, r in T.CC_ROWS]
+    ccs = ([c for c in ctlayer.row_ccs(T.CC_ROWS, rows.index(list(ns))) if c is not None]
+           if list(ns) in rows else [CC[n] for n in ns if n in CC])
     if not ccs:
         return "no CC (mouse only)"
     return "CC " + " ".join(map(str, ccs))        # every CC, never a range (see the pd-help-layout skill)

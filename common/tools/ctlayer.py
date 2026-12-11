@@ -47,17 +47,30 @@ PAGES = [FREE[k:k + 8] for k in range(0, len(FREE), 8)]
 assert len(PAGES) == 11 and len(PAGES[-1]) == 4
 
 
-def cc_map(rows):
-    """rows: [(title, [name or None, ...]), ...] -> {name: cc}"""
+def cc_pairs(rows):
+    """rows: [(title, [name or None, ...]), ...] -> [(name, cc), ...] in page order. A name may
+    be on two pages (juno: the envelope on PERFORM and on ENV); never twice on one page."""
     assert len(rows) <= len(PAGES), "more rows than pages"
-    m = {}
+    v = []
     for (title, names), page in zip(rows, PAGES):
         assert len(names) <= len(page), f"row {title}: {len(names)} > {len(page)} places"
-        for nm, cc in zip(names, page):
-            if nm:
-                assert nm not in m, f"{nm} twice"
-                m[nm] = cc
+        ns = [n for n in names if n]
+        assert len(ns) == len(set(ns)), f"row {title}: a name twice"
+        v += [(nm, cc) for nm, cc in zip(names, page) if nm]
+    return v
+
+
+def cc_map(rows):
+    """rows -> {name: cc}, the first CC of a name"""
+    m = {}
+    for nm, cc in cc_pairs(rows):
+        m.setdefault(nm, cc)
     return m
+
+
+def row_ccs(rows, k):
+    """the CC numbers of row k, one per name (None for an empty place)"""
+    return [cc if nm else None for nm, cc in zip(rows[k][1], PAGES[k])]
 
 
 def page_text(k):
@@ -152,6 +165,10 @@ def build(title, rows, sel=("n", "ninfo", "info")):
     ts = p.add("text search $0-map", 10, 1060); p.con(li, 0, ts, 0)
     mo = p.add("moses 0", 10, 1090); p.con(ts, 0, mo, 0)
     ti = p.add("t f b f", 10, 1120); p.con(mo, 1, ti, 0)
+    if len(cc_pairs(rows)) > len(m):                 # names on two pages: their second CC too
+        ts2 = p.add("text search $0-map2", 150, 1060); p.con(li, 0, ts2, 0)
+        mo2 = p.add("moses 0", 150, 1090); p.con(ts2, 0, mo2, 0); p.con(mo2, 1, ti, 0)
+        p.add("text define -k $0-map2", 560, 970)
     wcur = p.add("tabwrite $0-cur", 300, 1260); wpk2 = p.add("tabwrite $0-pk", 420, 1260)
     fbin, fbidx = feedback_queue(p, tb, chmax)
     p.con(ti, 2, wcur, 1); p.con(ti, 2, wpk2, 1)
@@ -224,12 +241,17 @@ def feedback_queue(p, tb, chmax):
 def write(path, title, rows, sel=("n", "ninfo", "info")):
     import patchwriter as G
     p, m = build(title, rows, sel)
-    by = {cc: nm for nm, cc in m.items()}
+    pairs = cc_pairs(rows)
+    by = {cc: nm for nm, cc in pairs}                # CC in: every CC of a name
     data = [by.get(k, "-") for k in range(128)]
+    second = {cc: nm for nm, cc in pairs if m[nm] != cc}   # feedback: the second CCs
+    data2 = [second.get(k, "-") for k in range(128)]
     out = []
     for ln in p.lines(top=True):
         out.append(ln)
         if ln.endswith("text define -k \\$0-map;"):
             out.append(G.table_data(data))
+        if ln.endswith("text define -k \\$0-map2;"):
+            out.append(G.table_data(data2))
     open(path, "w").write("\n".join(out) + "\n")
     return m

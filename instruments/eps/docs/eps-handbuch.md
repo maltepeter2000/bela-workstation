@@ -259,7 +259,7 @@ Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat 
 
 | Plugin | Reihen (Pad 1 …) |
 | --- | --- |
-| juno | PERFORM, DCO, ENV / LFO / VCF / VCA, VCA, SETUP, VOICES |
+| juno | PERFORM, DCO, ENV / VCA, LFO / VCF, SETUP, VOICES |
 | tx81z | PERFORM (Makros, mod A = Obertongehalt), LEVEL / WAVE, COARSE / FINE, LFO / ATTACK, DECAY 1 / D1 LEVEL, VOICE / VELOCITY, DECAY 2 / RELEASE, LFO+ / RATE SCALE, FIXED / LEVEL SCALE, DETUNE / AM, EG SHIFT / BIAS, MOD / WHEEL |
 | pdoly8 | PLAY, FILTER, OSC, WALSH-RING, SYNC-XMOD, MG, DELAY-EQ, PLAY MODE, MORE |
 

@@ -71,9 +71,8 @@ CC_ROWS = [
     # effect, own (here the VCF envelope amount), volume (docs/instrument-contract.md)
     ("PERFORM", ["cutoff", "res", "attack", "release", "dcolfo", "chorus", "env", "volume"]),
     ("DCO", ["range", "pulse", "saw", "sub", "noise", "pwm", "pwmmode", "hpf"]),
-    ("ENV / LFO / VCF / VCA", ["decay", "sustain", "lforate", "lfodelay", "vcflfo", "kybd",
-                               "envpol", "level"]),
-    ("VCA", ["vcamode"]),
+    ("ENV / VCA", ["attack", "decay", "sustain", "release", "env", "envpol", "vcamode", "level"]),
+    ("LFO / VCF", ["lforate", "lfodelay", "vcflfo", "kybd"]),
     ("SETUP", ["tune", "bend", "octave", "vellevel", "velcutoff", "model"]),
     ("VOICES", ["calibrate", "chorusnoise"]),
 ]
@@ -100,9 +99,9 @@ for i, (nm, lo, hi, dflt, lbl, names, hlp) in enumerate(SETTINGS):
     CONTROLS[nm] = ("S", i, lo, hi, lbl, names, hlp)
     DEFAULTS[nm] = dflt
 
-_listed = [n for _, ns in ALL_ROWS for n in ns]
-assert len(_listed) == len(set(_listed)) and set(_listed) == set(CONTROLS), \
-    set(CONTROLS) ^ set(_listed)
+# every control on a page; attack, release and env are on PERFORM and on ENV / VCA
+_listed = list(dict.fromkeys(n for _, ns in ALL_ROWS for n in ns))
+assert set(_listed) == set(CONTROLS), set(CONTROLS) ^ set(_listed)
 ORDER = _listed
 
 
