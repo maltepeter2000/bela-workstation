@@ -1009,6 +1009,7 @@ void lk_refresh(t_eps* x, bool force) {
     }
     int col[16];
     S.padColours(lk_status(x), clock_gettimesince(0), col);
+    if (S.mode == eps::Surface::Play) col[7] = x->local ? 17 : 2;   // pad 8 LOCAL: dim white on, red off
     for (int i = 0; i < 16; ++i) {
         if (!force && col[i] == x->ledSent[i]) continue;
         x->ledSent[i] = col[i];
@@ -1395,6 +1396,13 @@ void lk_pad(t_eps* x, int note, bool down) {
     }
     if (lk_plug_edit(x)) {                           // EDIT on a plugin track
         if (down && note >= 36 && note <= 51) lk_plug_pad(x, note - 36);
+        return;
+    }
+    if (x->lk->mode == eps::Surface::Play && note == 43) {   // pad 8 in PLAY: LOCAL on / off
+        if (down) {
+            t_atom a;
+            eps_command(x, gensym("local"), 0, &a);
+        }
         return;
     }
     int col[16];

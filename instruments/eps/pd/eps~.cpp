@@ -1063,6 +1063,8 @@ struct t_eps {
     int shown[kCtlCount];                // what outlet 3 said last
     float sr;
     int channel, txchannel, thru;
+    int local;                           // local 0 ("local off"): the keys (inlet 3) play nothing, notes come
+                                         // only from the sequencer (midiin); pads and encoders work as ever
     int midilog;                         // midilog 1: every MIDI message in, and to a plugin, to the Pd window
                                          // midilog 2: only what does not add up, and every 10 s a summary
     struct MidiCheck* mchk;
@@ -1202,6 +1204,7 @@ void lk_draw(t_eps* x, lkg_t* g, int kind);
 void lk_refresh(t_eps* x, bool force);
 void rmi_open(t_eps* x, const std::string& spec);
 void rmi_close(t_eps* x);
+void eps_command(t_eps* x, t_symbol* s, int argc, t_atom* argv);
 void lk_show_home(t_eps* x);
 void lk_meter(t_eps* x, float db);
 
@@ -5046,6 +5049,14 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("thru")) {
         x->thru = n != 0;
         out_value(x, "thru", x->thru);
+    } else if (is("local")) {
+        // local 1: the keys play the selected track; local 0 (local off): only the sequencer
+        // (midiin) plays, the keys go out to it and come back; local: toggle. Pad 8 in PLAY.
+        x->local = argc > 0 ? (n != 0) : !x->local;
+        out_value(x, "local", x->local);
+        if (!lk_text(x, x->local ? "LOCAL ON" : "LOCAL OFF", x->local ? "KEYS PLAY" : "KEYS SILENT"))
+            out_display_text(x, x->local ? "LOCAL ON" : "LOCAL OFF", x->local ? "keys play" : "keys silent");
+        lk_refresh(x, false);
     } else if (is("midiin")) {
         // midiin hw:2 (card 2, device 0): eps~ reads that MIDI port itself (not through Bela: its input came
         // late under load); midiin off: no more. The port must not be opened by bela_setMidi.
@@ -5588,6 +5599,10 @@ void midi_message(t_eps* x, int status, int d1, int d2) {
         return;
     }
     if (x->lkOn && mine && type == 0xB0 && lk_encoder(x, d1, d2)) return;
+    // local off: what the keys play is left out (their notes come back through the sequencer)
+    if (!x->local && (type == 0x80 || type == 0x90 || type == 0xA0 || type == 0xD0 || type == 0xE0 ||
+                      (type == 0xB0 && (d1 == 1 || d1 == 64))))
+        return;
     if (x->thru) {
         outlet_float(x->info, status);
         outlet_float(x->info, d1);
@@ -5991,6 +6006,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     x->txchannel = 1;
     x->thru = 1;
     x->midilog = 0;
+    x->local = 1;
     x->mchk = new MidiCheck();
     x->mchkclock = clock_new(x, reinterpret_cast<t_method>(midi_check_tick));
     x->rmi = nullptr;
