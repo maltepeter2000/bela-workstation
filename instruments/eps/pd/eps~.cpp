@@ -674,6 +674,10 @@ struct MidiCheck {
     uint32_t ccs = 0, pcs = 0, bends = 0, others = 0;
     bool ccSeen[128] = {};
     long fxLate0 = -1;                    // the EPS effect's late blocks at the last summary
+    // timing: how long each note lasted (on to off) and the time between chords, as eps~
+    // sees them (the sequencer sends them evenly: what differs was delayed on the way)
+    std::vector<double> durs, gaps;
+    double medDur = 0, medGap = 0;        // the medians of the last 10 s (0: not yet known)
 };
 
 struct Loader {
@@ -5324,6 +5328,12 @@ void midi_check(t_eps* x, int status, int d1, int d2) {
         M.held[ch][k] = true;
         M.onT[ch][k] = now;
         if (now - M.lastOn > 30) {                   // a new chord (notes within 30 ms: one chord)
+            if (M.chords > 0 || M.lastOn > 0) {
+                const double gap = now - M.chordStart;
+                M.gaps.push_back(gap);
+                if (M.medGap > 0 && std::fabs(gap - M.medGap) > 0.15 * M.medGap + 3)
+                    post("eps~ check: chord %.0f ms after the one before (usually %.0f ms)", gap, M.medGap);
+            }
             M.chordStart = now;
             M.chordN = 0;
             ++M.chords;
@@ -5336,6 +5346,12 @@ void midi_check(t_eps* x, int status, int d1, int d2) {
     } else {
         ++M.offs;
         if (!M.held[ch][k]) post("eps~ check: ch %d key %d off without its on (the on was lost)", ch + 1, k), ++M.offNoOn;
+        else {
+            const double d = now - M.onT[ch][k];
+            M.durs.push_back(d);
+            if (M.medDur > 0 && std::fabs(d - M.medDur) > 0.15 * M.medDur + 3)
+                post("eps~ check: ch %d key %d lasted %.0f ms (usually %.0f ms)", ch + 1, k, d, M.medDur);
+        }
         M.held[ch][k] = false;
     }
 }
@@ -5360,6 +5376,15 @@ void midi_check_tick(t_eps* x) {
          M.ccs, cl.empty() ? "" : " (", cl.empty() ? "" : (cl.substr(1) + ")").c_str(), M.pcs, M.bends, M.others,
          M.fxLate0 < 0 ? 0 : late - M.fxLate0);
     M.fxLate0 = late;
+    auto stats = [](std::vector<double>& v, double& med, const char* what) {
+        if (v.empty()) return;
+        std::sort(v.begin(), v.end());
+        med = v[v.size() / 2];
+        post("eps~ check 10 s: %s min %.0f median %.0f max %.0f ms (%d)", what, v.front(), med, v.back(), int(v.size()));
+        v.clear();
+    };
+    stats(M.durs, M.medDur, "note length");
+    stats(M.gaps, M.medGap, "chord to chord");
     M.ccs = M.pcs = M.bends = M.others = 0;
     std::fill(std::begin(M.ccSeen), std::end(M.ccSeen), false);
     M.ons = M.offs = M.offNoOn = M.onHeld = M.chords = 0;
