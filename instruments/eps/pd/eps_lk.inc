@@ -991,8 +991,8 @@ void lk_refresh(t_eps* x, bool force) {
             outlet_float(x->info, fv[i]);
         }
         for (int i = 0; i < 16; ++i) {
-            // the slot shown: white; a slot in use: purple (dim); empty: off; pad 16 back: dim white
-            const int c = i == 15 ? 17 : i == x->modSlot ? 1 : x->mod[i].in >= 0 ? 16 + 8 : 0;
+            // the slot shown: white; a slot in use: purple; empty: off; pad 16 back: dim white
+            const int c = i == 15 ? 17 : i == x->modSlot ? 1 : x->mod[i].in >= 0 ? 8 : 0;
             if (!force && c == x->ledSent[i]) continue;
             x->ledSent[i] = c;
             outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
@@ -1046,7 +1046,8 @@ void lk_refresh(t_eps* x, bool force) {
         col[7] = x->local ? 17 : 2;                  // pad 8 LOCAL: dim white on, red off
         bool any = false;
         for (const ModSlot& m : x->mod) any = any || m.in >= 0;
-        col[4] = any ? 8 : 16 + 8;                   // pad 5 MOD: purple, bright while a slot is in use
+        col[4] = any ? 8 + 64 : 8;                   // pad 5 MOD: purple, pulsing while a slot is in use (purple
+                                                     // dimmed is black with the firmware's sixteenth)
     }
     for (int i = 0; i < 16; ++i) {
         if (!force && col[i] == x->ledSent[i]) continue;
