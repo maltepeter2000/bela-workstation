@@ -131,7 +131,7 @@ def bank_rewrite(lines, f):
 def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkdisplay=None,
           midi=("raw", 2), pads_channel_rule=True, more_edits=(), save=True, store_writes=False,
           editor_bank=None, channel_msg="channel", clock=False, dir_msgs=(), sig_in=None, adc_in=False,
-          surface=False, arg3=None, aux_dac=0, plugins=None, fx=None):
+          surface=False, arg3=None, aux_dac=0, plugins=None, fx=None, cv_in=None):
     """obj: 'juno.i~', ext: the external with its arguments ('juno~'), short: bus name,
     edit / cc / pads / nav / lkdisplay: paths of the generated abstractions,
     edit_title: the title of the bare editor ('juno~ editor'), more_edits: [(path, name)] more
@@ -335,6 +335,11 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         con(a, o, jn, i)
     for sl, i in slots:
         con(sl, 0, jn, i); con(sl, 1, jn, i + 1); con(sl, 2, jn, 0)   # 3: plugmsg
+    if cv_in:                                    # (first inlet, count): catch~ <name>1 .. (the Bela's
+        first, count, name = cv_in               # analog inputs throw~ there; nothing: 0)
+        for c in range(count):
+            cv = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 55 + 25 * (c // 4)} catch~ {name}{c + 1};")
+            con(cv, 0, jn, first + c)
     if sgi is not None:
         con(sgi, 0, jn, sig_in)
     for m in adc_out:

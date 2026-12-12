@@ -287,6 +287,28 @@ MIDI-Empfang vorbei, der unter Last Noten stauen konnte. Vom Sequencer gilt:
 - `midilog 2` prüft die ankommenden Noten (Verluste, Notenlängen, Zeit Port bis eps~) und meldet
   Probleme und alle 10 s eine Zusammenfassung; `midilog 0` aus.
 
+### CV-Modulation (MOD-Matrix)
+
+Die 8 Analog-Eingänge des Bela Gem Multi (in Pd `adc~ 11–18`, 0 … max. Spannung = 0 … 1) gehen in
+eps~ (Inlets 21–28; in `epsp.i~` über `throw~ epsp-cv1` … `epsp-cv8`). Die MOD-Matrix verbindet sie
+mit Zielen: PLAY, **Pad 5** öffnet sie (lila, hell solange ein Slot belegt ist). Pads 1–15 wählen den
+Slot, Pad 16 führt zurück.
+
+| Encoder | Einstellung | Werte |
+|---|---|---|
+| E1 | CV IN | CV 1–8, OFF |
+| E2 | TRACK | 1–16, SEL (der gewählte Track) |
+| E3 | ZIEL | EPS-Track: WHEEL, PEDAL, XCTRL, PRESS · TX81Z: WHEEL, BREATH, FOOT |
+| E4 | STÄRKE | −100 … +100 % |
+| E5 | BEREICH | UNI (0 … 1) / BI (Mitte = 0) |
+
+- EPS-Tracks: Das CV kommt zum MIDI-Wert der Modulationsquelle hinzu und wirkt über die
+  Modulationsmatrix des Instruments (PITCH, FILTER FC1/FC2, AMP, PAN, LFO RATE/DEPTH, WAVE MOD).
+- TX81Z: als Mod-Wheel (CC 1), Breath (CC 2), Foot (CC 4), alle 5 ms bei Änderung.
+- Mehrere Slots dürfen denselben Eingang nutzen. Geglättet über 5 ms. Die Matrix kommt in die Perf,
+  die Werte nie. Nachrichten: `mod <slot> <cv 0-8> <track 0-16> <ziel> <stärke> <bi>`, `cv` zeigt die
+  Eingänge.
+
 ### Performances
 
 Eine Performance hält den ganzen Aufbau von epsp fest. Sie liegt im Browser im Ordner **PERFS** ganz oben, auf der Platte als Textdatei `PERFS/<NAME>.PRF` im Library-Ordner.

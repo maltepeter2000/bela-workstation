@@ -455,4 +455,5 @@ if __name__ == "__main__":
                   midi=("raw", 2, "sysex"),
                   sig_in=3, adc_in=True, aux_dac=4,
                   plugins=("epsp-slot", 9, 8, 4),
+                  cv_in=(20, 8, "epsp-cv"),     # eps~ inlets 21-28: the MOD matrix's CV inputs
                   fx=[("epsp-fx 2", 3 + 2 * 4), ("epsp-fx 3", 3 + 2 * 4 + 2)])

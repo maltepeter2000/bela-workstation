@@ -93,6 +93,7 @@
 #include <fstream>
 #include <map>
 #include "epsp_plugins.h"
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -754,6 +755,18 @@ struct RawMidiIn {
     }
 };
 
+// MOD matrix: the 8 CV inputs (Bela Gem Multi analog in, through throw~ epsp-cv1..8 into inlets
+// 21-28, 0..1) on the modulation sources of a track. 15 slots (pads 1-15 of the MOD view, PLAY
+// pad 5): CV in, track (or the selected one), target, amount -100..100 %, UNI / BI. An EPS track:
+// its WHEEL, PEDAL, XCTRL, PRESS (added to what MIDI says, through its instrument's routing);
+// tx81z: its mod wheel, breath, foot controller (CC 1, 2, 4, sent when they change, every 5 ms).
+// Smoothed (5 ms); kept in the perf, the values never.
+constexpr int kCvIns = 8, kModSlots = 15, kModSel = 16;   // trk kModSel (= kParts): the selected track
+struct ModSlot { int in = -1, trk = kModSel, tgt = 0, amt = 0; bool bi = false; };
+const char* const kModEps[] = {"WHEEL", "PEDAL", "XCTRL", "PRESS"};
+const char* const kModTx[] = {"WHEEL", "BREATH", "FOOT"};
+const int kModTxCc[] = {1, 2, 4};
+
 struct Loader {
     std::mutex m;                       // guards the request / result fields (short holds only)
     std::string path, label;
@@ -938,6 +951,7 @@ struct LkScreen {
 // loader, one surface for all. The selected one lives in t_eps (sampler, entry, value ...);
 // the others here.
 constexpr int kParts = 16;
+static_assert(kModSel == kParts, "the MOD matrix: SEL after the tracks");
 constexpr int kBankTracks = 8;           // the EPS bank holds tracks 1-8
 // The pitch table commands: their settings and the tables before the last change (RESTORE).
 struct PTab {
@@ -1075,6 +1089,14 @@ struct t_eps {
     int shown[kCtlCount];                // what outlet 3 said last
     float sr;
     int channel, txchannel, thru;
+    ModSlot mod[kModSlots];              // the MOD matrix (CV inputs)
+    t_sample* cvin[kCvIns];              // inlets 21-28
+    float cvS[kCvIns];                   // smoothed 0..1
+    bool modWas[kParts];                 // an EPS track had modulation last block (to give it back)
+    int modTxWant[kParts][3], modTxSent[kParts][3];
+    t_clock* modclock;
+    bool modView;                        // the MOD view on the Launchkey (PLAY pad 5)
+    int modSlot;                         // its slot shown
     int local;                           // local 0 ("local off"): the keys (inlet 3) play nothing, notes come
                                          // only from the sequencer (midiin); pads and encoders work as ever
     int midilog;                         // midilog 1: every MIDI message in, and to a plugin, to the Pd window
@@ -1217,6 +1239,10 @@ void lk_refresh(t_eps* x, bool force);
 void rmi_open(t_eps* x, const std::string& spec);
 void rmi_close(t_eps* x);
 void eps_command(t_eps* x, t_symbol* s, int argc, t_atom* argv);
+int mod_track(const t_eps* x, const ModSlot& m);
+int mod_targets(const t_eps* x, int k, const char* const** names);
+std::string mod_text(const t_eps* x, int i);
+void mod_show(t_eps* x, const char* field = nullptr);
 void lk_show_home(t_eps* x);
 void lk_meter(t_eps* x, float db);
 
@@ -2538,6 +2564,11 @@ bool perf_save(t_eps* x, const std::string& name, std::string& err) {
                      P.mout, P.out, P.fx ? 1 : 0, P.send[2]);
     }
     std::fprintf(f, "outs 3\n");
+    for (int i = 0; i < kModSlots; ++i) {           // the MOD matrix (the slots in use)
+        const ModSlot& m = x->mod[i];
+        if (m.in >= 0) std::fprintf(f, "mod %d %d %d %d %d %d\n", i + 1, m.in + 1, m.trk >= kModSel ? 0 : m.trk + 1,
+                                    m.tgt + 1, m.amt, m.bi ? 1 : 0);
+    }
     fxt_perf_save(x, f);
     std::fprintf(f, "sel %d\n", x->sel + 1);
     std::fclose(f);
@@ -2551,6 +2582,7 @@ void perf_load(t_eps* x, const std::string& name) {
     if (x->loader->state.load() != 0 || x->pending || !x->bankq->empty()) { std::fclose(f); out_display(x, "PERF", "BUSY"); return; }
     struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx, s3; };
     std::vector<Mix> mix;
+    std::vector<std::array<int, 6>> modLines;
     std::vector<std::string> fxtLines;
     int outs = 0;                                    // the numbering of TRACK OUT (outs 2, 3)
     std::vector<std::pair<int, std::string>> eps, plugs;
@@ -2577,8 +2609,23 @@ void perf_load(t_eps* x, const std::string& name) {
         } else if (ws == "fxtrk" || ws == "fx2" || ws == "fx3" || ws == "fxprog") {
             fxtLines.push_back(line);
         } else if (ws == "sel") std::sscanf(line, "sel %d", &sel);
+        else if (ws == "mod") {
+            int i = 0, in = 0, t = 0, tg = 1, am = 0, bi = 0;
+            if (std::sscanf(line, "mod %d %d %d %d %d %d", &i, &in, &t, &tg, &am, &bi) >= 5)
+                modLines.push_back({i, in, t, tg, am, bi});
+        }
     }
     std::fclose(f);
+    for (ModSlot& m : x->mod) m = ModSlot();         // the matrix: as the perf says (none: empty)
+    for (const auto& v : modLines) {
+        if (v[0] < 1 || v[0] > kModSlots) continue;
+        ModSlot& m = x->mod[v[0] - 1];
+        m.in = std::clamp(v[1], 0, kCvIns) - 1;
+        m.trk = v[2] <= 0 ? kModSel : std::clamp(v[2] - 1, 0, kParts - 1);
+        m.tgt = std::max(0, v[3] - 1);
+        m.amt = std::clamp(v[4], -100, 100);
+        m.bi = v[5] != 0;
+    }
     auto split = [](const std::string& r, std::string& file, std::string& p) {
         const size_t bar = r.find('|');
         file = r.substr(0, bar);
@@ -5076,6 +5123,24 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("thru")) {
         x->thru = n != 0;
         out_value(x, "thru", x->thru);
+    } else if (is("mod")) {
+        // mod <slot 1-15> <cv 1-8, 0 off> <track 1-16, 0 the selected> <target 1..> <amount -100..100> <bi 0|1>
+        // (the targets: EPS track WHEEL PEDAL XCTRL PRESS, tx81z WHEEL BREATH FOOT); mod <slot>: shows it
+        if (argc < 1) return;
+        const int i = std::clamp(int(atom_getfloat(argv)) - 1, 0, kModSlots - 1);
+        ModSlot& m = x->mod[i];
+        if (argc >= 2) m.in = std::clamp(int(atom_getfloat(argv + 1)), 0, kCvIns) - 1;
+        if (argc >= 3) { const int t = int(atom_getfloat(argv + 2)); m.trk = t <= 0 ? kModSel : std::clamp(t - 1, 0, kParts - 1); }
+        if (argc >= 4) m.tgt = std::max(0, int(atom_getfloat(argv + 3)) - 1);
+        if (argc >= 5) m.amt = std::clamp(int(atom_getfloat(argv + 4)), -100, 100);
+        if (argc >= 6) m.bi = atom_getfloat(argv + 5) != 0;
+        post("eps~: mod %d: %s", i + 1, mod_text(x, i).c_str());
+        lk_refresh(x, false);
+    } else if (is("cv")) {
+        // cv: the CV inputs now (0..1, smoothed) to the Pd window
+        std::string t;
+        for (int c = 0; c < kCvIns; ++c) { char b[24]; std::snprintf(b, sizeof b, " %d:%.3f", c + 1, x->cvS[c]); t += b; }
+        post("eps~: cv%s", t.c_str());
     } else if (is("local")) {
         // local 1: the keys play the selected track; local 0 (local off): only the sequencer
         // (midiin) plays, the keys go out to it and come back; local: toggle. Pad 8 in PLAY.
@@ -5828,6 +5893,92 @@ void record_block(Recorder& R, const t_sample* in, int n) {
     R.peak = pk;
 }
 
+// ---- MOD matrix ------------------------------------------------------------------
+
+int mod_track(const t_eps* x, const ModSlot& m) { return m.trk >= kModSel ? x->sel : std::clamp(m.trk, 0, kParts - 1); }
+
+// the targets a track has: EPS 4 sources, tx81z 3 controllers, others none (yet)
+int mod_targets(const t_eps* x, int k, const char* const** names) {
+    const std::string& pl = x->parts[k].plugin;
+    if (pl.empty()) { *names = kModEps; return 4; }
+    if (pl == "tx81z") { *names = kModTx; return 3; }
+    *names = nullptr;
+    return 0;
+}
+
+void mod_block(t_eps* x, int n) {
+    const float ks = 1.f - std::exp(-float(n) / (x->sr * 0.005f));   // 5 ms
+    for (int c = 0; c < kCvIns; ++c) {
+        float m = 0.f;
+        if (x->cvin[c]) { for (int i = 0; i < n; ++i) m += x->cvin[c][i]; m /= float(n); }
+        x->cvS[c] += ks * (std::clamp(m, 0.f, 1.f) - x->cvS[c]);
+    }
+    float sum[kParts][4] = {};
+    bool use[kParts] = {}, used[kParts][4] = {};
+    for (const ModSlot& m : x->mod) {
+        if (m.in < 0 || !m.amt) continue;
+        const int k = mod_track(x, m);
+        const char* const* nm;
+        if (m.tgt < 0 || m.tgt >= mod_targets(x, k, &nm)) continue;
+        const float c = x->cvS[m.in], v = m.bi ? 2.f * c - 1.f : c;
+        sum[k][m.tgt] += float(m.amt) / 100.f * v;
+        use[k] = used[k][m.tgt] = true;
+    }
+    for (int k = 0; k < kParts; ++k) {
+        Part& P = x->parts[k];
+        if (P.plugin.empty()) {
+            if (!use[k] && !x->modWas[k]) continue;
+            x->modWas[k] = use[k];
+            eps::Sampler* sp = part_sampler(x, k);
+            if (!sp) continue;
+            const float wheel = k == x->sel ? x->wheel : P.wheel;
+            const float* ctl = k == x->sel ? x->ctl : P.ctl;
+            auto c01 = [](float v) { return std::clamp(v, 0.f, 1.f); };
+            sp->setModWheel(c01(wheel + sum[k][0]));
+            sp->setPedal(c01(ctl[1] + sum[k][1]));
+            sp->setXctrl(c01(ctl[2] + sum[k][2]));
+            sp->setPressure(c01(ctl[0] + sum[k][3]));
+        } else if (P.plugin == "tx81z") {
+            for (int t = 0; t < 3; ++t)
+                x->modTxWant[k][t] = used[k][t] ? std::clamp(int(std::lround(sum[k][t] * 127.f)), 0, 127) : -1;
+        }
+    }
+}
+
+bool plug_midi(t_eps* x, int k, int status, int d1, int d2);
+
+// every 5 ms: the tx81z controllers that changed (as MIDI; nothing while no slot drives them)
+void mod_tick(t_eps* x) {
+    for (int k = kPlugFirst; k < kParts; ++k) {
+        if (x->parts[k].plugin != "tx81z") continue;
+        const int ch = std::max(1, x->parts[k].channel);
+        for (int t = 0; t < 3; ++t) {
+            const int w = x->modTxWant[k][t];
+            if (w < 0) {
+                if (x->modTxSent[k][t] > 0) plug_midi(x, k, 0xB0 | (ch - 1), kModTxCc[t], 0);   // given back
+                x->modTxSent[k][t] = -1;
+                continue;
+            }
+            if (w == x->modTxSent[k][t]) continue;
+            x->modTxSent[k][t] = w;
+            plug_midi(x, k, 0xB0 | (ch - 1), kModTxCc[t], w);
+        }
+    }
+    clock_delay(x->modclock, 5);
+}
+
+std::string mod_text(const t_eps* x, int i) {
+    const ModSlot& m = x->mod[i];
+    if (m.in < 0) return "OFF";
+    const int k = mod_track(x, m);
+    const char* const* nm;
+    const int nt = mod_targets(x, k, &nm);
+    char b[96];
+    std::snprintf(b, sizeof b, "CV%d>%s %s %+d%%%s", m.in + 1, m.trk >= kModSel ? "SEL" : ("T" + std::to_string(m.trk + 1)).c_str(),
+                  m.tgt < nt ? nm[m.tgt] : "-", m.amt, m.bi ? " BI" : "");
+    return b;
+}
+
 t_int* eps_perform(t_int* w) {
     t_eps* x = reinterpret_cast<t_eps*>(w[1]);
     t_sample* l = reinterpret_cast<t_sample*>(w[3]);
@@ -5841,6 +5992,7 @@ t_int* eps_perform(t_int* w) {
     if (mon) std::copy(in, in + n, R.mon.begin());
     if (!resample && recPlug < 0) record_block(R, in, n);
     t_eps::Fx& F = *x->fx;
+    mod_block(x, n);                                 // the CV inputs (read before any outlet is written)
     for (int c = 0; c < 2 * kPlugTracks; ++c)        // the plugins' audio, before any outlet is written
         if (x->pin[c] && static_cast<int>(x->pbuf[c].size()) >= n) std::copy(x->pin[c], x->pin[c] + n, x->pbuf[c].begin());
     auto plugOk = [&](int j) { return j >= 0 && j + 1 < 2 * kPlugTracks && static_cast<int>(x->pbuf[j].size()) >= n &&
@@ -6052,8 +6204,10 @@ void eps_dsp(t_eps* x, t_signal** sp) {
     for (int k = 0; k < kParts; ++k)
         if (x->parts[k].sampler) x->parts[k].sampler->setSampleRate(x->sr);
     // sp[0]: the audio to sample (inlet 4), sp[1 .. 16]: the plugins of tracks 9-16 (L R),
-    // sp[17], sp[18]: left, right, sp[19 ..]: the AUX outlets, then FX2 and FX3 (L R L R)
-    const int P0 = 1, O0 = 1 + 2 * kPlugTracks;
+    // sp[17 .. 24]: CV 1-8, sp[25], sp[26]: left, right, sp[27 ..]: the AUX outlets, then FX2 and
+    // FX3 (L R L R)
+    const int P0 = 1, C0 = 1 + 2 * kPlugTracks, O0 = C0 + kCvIns;
+    for (int c = 0; c < kCvIns; ++c) x->cvin[c] = sp[C0 + c]->s_vec;
     for (int c = 0; c < 2 * kPlugTracks; ++c) {
         x->pin[c] = sp[P0 + c]->s_vec;
         x->pbuf[c].assign(static_cast<size_t>(sp[0]->s_n), 0.f);
@@ -6138,6 +6292,18 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
     for (int c = 0; c < 2 * kPlugTracks; ++c)        // inlets 5-20: the plugins of tracks 9-16, L R
         inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
+    for (int c = 0; c < kCvIns; ++c)                 // inlets 21-28: CV 1-8 (0..1), the MOD matrix
+        inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
+    for (int c = 0; c < kCvIns; ++c) { x->cvin[c] = nullptr; x->cvS[c] = 0.f; }
+    for (int k = 0; k < kParts; ++k) {
+        x->modWas[k] = false;
+        for (int t = 0; t < 3; ++t) x->modTxWant[k][t] = x->modTxSent[k][t] = -1;
+    }
+    for (ModSlot& m : x->mod) m = ModSlot();
+    x->modView = false;
+    x->modSlot = 0;
+    x->modclock = clock_new(x, reinterpret_cast<t_method>(mod_tick));
+    clock_delay(x->modclock, 5);
     x->pbuf = new std::vector<float>[2 * kPlugTracks];
     for (auto& p : x->pin) p = nullptr;
     outlet_new(&x->obj, &s_signal);
@@ -6198,6 +6364,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
 void eps_free(t_eps* x) {
     clock_free(x->poll);
     clock_free(x->mchkclock);
+    clock_free(x->modclock);
     rmi_close(x);
     clock_free(x->rmiclock);
     delete x->mchk;

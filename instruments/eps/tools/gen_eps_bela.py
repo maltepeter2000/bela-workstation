@@ -159,6 +159,11 @@ def build():
     j = top.add("eps~", 10, 220)
     top.con(r, 0, j, 0); top.con(st, 0, j, 0); top.con(lh, 0, j, 0); top.con(rr, 0, j, 2)
     top.con(adc, 0, j, 3)
+    # the MOD matrix's CV inputs: the 8 analog inputs into eps~ inlets 21-28 (0..1). In Pd on Bela
+    # the analog channels follow the audio channels: the Gem Multi has 10, so adc~ 11-18
+    cva = top.add("adc~ " + " ".join(str(CV_ADC + c) for c in range(8)), 300, 190)
+    for c in range(8):
+        top.con(cva, c, j, 20 + c)
     d = top.add("dac~ 1 2", 10, 270); top.con(j, 0, d, 0); top.con(j, 1, d, 1)
     for k in range(4):
         a_ = top.add(f"dac~ {2 * k + 3} {2 * k + 4}", 10 + 80 * k, 320)
@@ -184,6 +189,9 @@ def build():
     top.sub(oled_sub(), 110, 440)
     top.sub(remote_sub(), 210, 440)
     return "\n".join(top.lines(top=True)) + "\n"
+
+
+CV_ADC = 11   # the first analog input in Pd: after the Gem Multi's 10 audio channels
 
 
 if __name__ == "__main__":

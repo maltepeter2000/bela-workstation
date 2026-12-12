@@ -640,6 +640,13 @@ void lk_home_name(const t_eps* x, std::string& a, std::string& b) {
     b = pl.empty() ? "EMPTY" : lk_up(pl, 10);
 }
 
+// the MOD view's slot on the display: MOD 3 (the field turned), CV2>T16 XCTRL +40% BI
+void mod_show(t_eps* x, const char* field) {
+    const std::string t = "MOD " + std::to_string(x->modSlot + 1) + (field ? std::string("  ") + field : "");
+    const std::string v = mod_text(x, x->modSlot);
+    if (!lk_text(x, t, v)) out_display_text(x, t, v);
+}
+
 void lk_show_page(t_eps* x) {
     if (!lk_drawing(x)) {
         out_display_text(x, x->lk->current().id, x->lk->current().title);
@@ -968,6 +975,32 @@ void lk_refresh(t_eps* x, bool force) {
     if (!x->lkOn) return;
     if (x->fxt->on) { fxt_refresh(x, force); return; }   // the FX track
     eps::Surface& S = *x->lk;
+    if (x->modView) {                                // the MOD view: its slot on the encoders, the slots on the pads
+        const ModSlot& m = x->mod[x->modSlot];
+        const char* const* nm;
+        const int nt = std::max(1, mod_targets(x, mod_track(x, m), &nm));
+        const int fv[5] = {lk_n127(m.in + 1, kCvIns + 1), lk_n127(m.trk, kParts + 1), lk_n127(std::min(m.tgt, nt - 1), nt),
+                           std::clamp(int(std::lround((m.amt + 100) * 127.0 / 200.0)), 0, 127), m.bi ? 127 : 0};
+        for (int i = 0; i < 5; ++i) {
+            if (!force && fv[i] == x->fbSent[i]) continue;
+            x->fbSent[i] = fv[i];
+            const int cc = eps::Surface::ccOf(S.fwPage, i);
+            if (cc < 0) continue;
+            outlet_float(x->info, 0xB0 | ((lk_channel(x) - 1) & 15));
+            outlet_float(x->info, cc);
+            outlet_float(x->info, fv[i]);
+        }
+        for (int i = 0; i < 16; ++i) {
+            // the slot shown: white; a slot in use: purple (dim); empty: off; pad 16 back: dim white
+            const int c = i == 15 ? 17 : i == x->modSlot ? 1 : x->mod[i].in >= 0 ? 16 + 8 : 0;
+            if (!force && c == x->ledSent[i]) continue;
+            x->ledSent[i] = c;
+            outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
+            outlet_float(x->info, 36 + i);
+            outlet_float(x->info, c ? c : 16);
+        }
+        return;
+    }
     const eps::Page& p = S.current();
     if (lk_plug_edit(x)) {                           // a plugin's row: its values and pads
         const PlugDef* d = lk_plug_def(x);
@@ -1009,7 +1042,12 @@ void lk_refresh(t_eps* x, bool force) {
     }
     int col[16];
     S.padColours(lk_status(x), clock_gettimesince(0), col);
-    if (S.mode == eps::Surface::Play) col[7] = x->local ? 17 : 2;   // pad 8 LOCAL: dim white on, red off
+    if (S.mode == eps::Surface::Play) {
+        col[7] = x->local ? 17 : 2;                  // pad 8 LOCAL: dim white on, red off
+        bool any = false;
+        for (const ModSlot& m : x->mod) any = any || m.in >= 0;
+        col[4] = any ? 8 : 16 + 8;                   // pad 5 MOD: purple, bright while a slot is in use
+    }
     for (int i = 0; i < 16; ++i) {
         if (!force && col[i] == x->ledSent[i]) continue;
         x->ledSent[i] = col[i];
@@ -1231,6 +1269,21 @@ void lk_smpl_show(t_eps* x) {
 
 bool lk_encoder(t_eps* x, int cc, int v) {
     if (x->fxt->on) return fxt_encoder(x, cc, v);
+    if (x->modView) {                                // MOD: E1 CV IN, E2 TRACK, E3 TARGET, E4 AMOUNT, E5 UNI/BI
+        int pg = 0, enc = 0;
+        if (!eps::Surface::ccPage(cc, pg, enc)) return true;
+        ModSlot& m = x->mod[x->modSlot];
+        const char* const* nm;
+        if (enc == 0) m.in = lk_k127(v, kCvIns + 1) - 1;
+        else if (enc == 1) m.trk = lk_k127(v, kParts + 1);
+        else if (enc == 2) m.tgt = lk_k127(v, std::max(1, mod_targets(x, mod_track(x, m), &nm)));
+        else if (enc == 3) m.amt = std::clamp(int(std::lround(v * 200.0 / 127.0)) - 100, -100, 100);
+        else if (enc == 4) m.bi = v >= 64;
+        else return true;
+        static const char* const kField[5] = {"CV IN", "TRACK", "TARGET", "AMOUNT", "RANGE"};
+        mod_show(x, kField[enc]);
+        return true;
+    }
     if (lk_plug_edit(x)) return lk_plug_encoder(x, cc, v);
     if (x->lk->morphSel) {                         // SELECT WS: encoder 1 the wavesample
         int pg = 0, enc = 0;
@@ -1396,6 +1449,16 @@ void lk_pad(t_eps* x, int note, bool down) {
     }
     if (lk_plug_edit(x)) {                           // EDIT on a plugin track
         if (down && note >= 36 && note <= 51) lk_plug_pad(x, note - 36);
+        return;
+    }
+    if (x->modView) {                                // the MOD view: pads 1-15 the slots, 16 back
+        if (down && note >= 36 && note <= 50) { x->modSlot = note - 36; for (int& f : x->fbSent) f = -1; mod_show(x); }
+        else if (down && note == 51) { x->modView = false; for (int& f : x->fbSent) f = -1; lk_show_page(x); }
+        lk_refresh(x, true);
+        return;
+    }
+    if (x->lk->mode == eps::Surface::Play && note == 40) {   // pad 5 in PLAY: the MOD matrix (CV)
+        if (down) { x->modView = true; for (int& f : x->fbSent) f = -1; mod_show(x); lk_refresh(x, true); }
         return;
     }
     if (x->lk->mode == eps::Surface::Play && note == 43) {   // pad 8 in PLAY: LOCAL on / off
