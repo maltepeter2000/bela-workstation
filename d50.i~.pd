@@ -1658,7 +1658,7 @@
 #X obj 10 585 noteout;
 #X obj 10 115 t f f;
 #X obj 400 530 t b;
-#X msg 400 560 36 7 \, 37 5 \, 38 3 \, 39 16 \, 40 16 \, 41 16 \, 42 16 \, 43 16 \, 44 7 \, 45 5 \, 46 5 \, 47 16 \, 48 16 \, 49 16 \, 50 16 \, 51 16;
+#X msg 400 560 36 7 \, 37 5 \, 38 3 \, 39 16 \, 40 16 \, 41 16 \, 42 16 \, 43 16 \, 44 7 \, 45 5 \, 46 1 \, 47 16 \, 48 16 \, 49 16 \, 50 16 \, 51 16;
 #X obj 400 620 s \$0-pads-led;
 #X obj 600 530 ctlin 3;
 #X obj 600 555 pack f f;
@@ -1684,7 +1684,7 @@
 #X obj 860 200 sel 1;
 #X obj 860 225 t b b b;
 #X msg 860 260 savecancel;
-#X msg 960 260 46 5;
+#X msg 960 260 46 1;
 #X obj 120 330 t b b;
 #X msg 120 360 presetstep 1;
 #X obj 210 330 f;
@@ -1714,12 +1714,12 @@
 #X obj 570 360 sel 0 1;
 #X obj 570 390 t b b b;
 #X msg 570 420 savearm;
-#X msg 590 445 46 37;
+#X msg 590 445 46 33;
 #X obj 620 390 t b b b;
 #X msg 620 420 save;
 #X msg 590 470 46 1;
 #X obj 620 445 del 600;
-#X msg 590 495 46 5;
+#X msg 590 495 46 1;
 #X connect 1 0 2 0;
 #X connect 2 0 3 0;
 #X connect 4 0 5 0;

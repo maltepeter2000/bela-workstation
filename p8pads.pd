@@ -11,7 +11,7 @@
 #X obj 10 585 noteout;
 #X obj 10 115 t f f;
 #X obj 400 530 t b;
-#X msg 400 560 36 7 \, 37 5 \, 38 3 \, 39 8 \, 40 8 \, 41 8 \, 42 8 \, 43 8 \, 44 7 \, 45 5 \, 46 5 \, 47 8 \, 48 8 \, 49 16 \, 50 16 \, 51 16;
+#X msg 400 560 36 7 \, 37 5 \, 38 3 \, 39 8 \, 40 8 \, 41 8 \, 42 8 \, 43 8 \, 44 7 \, 45 5 \, 46 1 \, 47 8 \, 48 8 \, 49 16 \, 50 16 \, 51 16;
 #X obj 400 620 s \$0-led;
 #X obj 600 530 ctlin 3;
 #X obj 600 555 pack f f;
@@ -37,7 +37,7 @@
 #X obj 860 200 sel 1;
 #X obj 860 225 t b b b;
 #X msg 860 260 savecancel;
-#X msg 960 260 46 5;
+#X msg 960 260 46 1;
 #X obj 120 330 t b b;
 #X msg 120 360 presetstep 1;
 #X obj 210 330 f;
@@ -82,12 +82,12 @@
 #X obj 1020 360 sel 0 1;
 #X obj 1020 390 t b b b;
 #X msg 1020 420 savearm;
-#X msg 1040 445 46 37;
+#X msg 1040 445 46 33;
 #X obj 1070 390 t b b b;
 #X msg 1070 420 save;
 #X msg 1040 470 46 1;
 #X obj 1070 445 del 600;
-#X msg 1040 495 46 5;
+#X msg 1040 495 46 1;
 #X obj 1110 330 t b b;
 #X msg 1110 390 random strings;
 #X msg 1130 450 display Random strings;
