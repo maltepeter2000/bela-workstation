@@ -561,6 +561,60 @@ std::vector<std::string> perf_files() {
 }
 const char* const kPlugNames[] = {"juno", "tx81z", "pdoly8"};
 std::map<std::string, std::vector<std::string>> g_plugPresets;
+// The names of the plugins' user slots (SAVE: NAME?): <plugin>user-names.txt beside its user bank
+// (the folder of the patch), a line "<slot> <NAME>" each. tx81z also has the name in the voice.
+std::string g_plugHome;                          // that folder (libhome's parent; "" = not saved)
+std::map<std::string, std::map<int, std::string>> g_plugNames;
+std::map<std::string, bool> g_plugNamesRead;
+std::string plug_names_path(const std::string& p) {
+    if (g_plugHome.empty()) return "";
+    if (p == "juno") return g_plugHome + "/junouser-names.txt";
+    if (p == "tx81z") return g_plugHome + "/txuser-names.txt";
+    if (p == "pdoly8") return g_plugHome + "/p8user-names.txt";
+    return "";
+}
+std::map<int, std::string>& plug_names(const std::string& p) {
+    std::map<int, std::string>& m = g_plugNames[p];
+    if (g_plugNamesRead[p]) return m;
+    g_plugNamesRead[p] = true;
+    const std::string path = plug_names_path(p);
+    if (FILE* f = path.empty() ? nullptr : std::fopen(path.c_str(), "r")) {
+        char line[256];
+        while (std::fgets(line, sizeof line, f)) {
+            int u = -1, at = 0;
+            if (std::sscanf(line, "%d %n", &u, &at) < 1 || at <= 0 || u < 0) continue;
+            std::string t = line + at;           // the line end would become '-': cut it first
+            while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
+            if (!eps::ensoniqName(t).empty()) m[u] = eps::ensoniqName(t);
+        }
+        std::fclose(f);
+    }
+    return m;
+}
+bool plug_names_write(const std::string& p, std::string& err) {
+    const std::string path = plug_names_path(p);
+    if (path.empty()) return true;               // the bare eps~: kept until Pd quits
+    FILE* f = std::fopen(path.c_str(), "w");
+    if (!f) { err = "cannot write " + path; return false; }
+    for (const auto& kv : plug_names(p)) std::fprintf(f, "%d %s\n", kv.first, kv.second.c_str());
+    std::fclose(f);
+    return true;
+}
+// A user slot's number as shown: juno 11-78 (8 x 7 as the Juno-60), tx81z and pdoly8 01-64.
+std::string plug_slot_num(const std::string& p, int u) {
+    if (p == "juno") return std::to_string((u / 8 + 1) * 10 + u % 8 + 1);
+    return std::string(u < 9 ? "0" : "") + std::to_string(u + 1);
+}
+std::string plug_slot_name(const std::string& p, int u) {          // the sound's name: NAME or USER 11
+    const std::map<int, std::string>& m = plug_names(p);
+    const auto it = m.find(u);
+    return it != m.end() ? it->second : "USER " + plug_slot_num(p, u);
+}
+std::string plug_slot_label(const std::string& p, int u) {         // in the browser: 11 NAME or USER 11
+    const std::map<int, std::string>& m = plug_names(p);
+    const auto it = m.find(u);
+    return it != m.end() ? plug_slot_num(p, u) + " " + it->second : "USER " + plug_slot_num(p, u);
+}
 bool plug_dir(const std::string& d) { return d.compare(0, kPlugDir.size(), kPlugDir) == 0; }
 std::string plug_of_dir(const std::string& d) {   // "<PLUGINS>/juno" -> "juno"
     return d.size() > kPlugDir.size() + 1 ? d.substr(kPlugDir.size() + 1) : "";
@@ -607,10 +661,9 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
             for (size_t i = 0; i < ps.size(); ++i) v.push_back({'Q', ps[i], "", p, int(i)});
             // then its user bank (where SAVE stores): juno 7 x 8 slots as the Juno-60, tx81z and
             // pdoly8 64 (pdoly8: p8user in the slot, p8user-bank.txt)
-            if (p == "juno")
-                for (int u = 0; u < 56; ++u) v.push_back({'Q', "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1), "", p, 1000 + u});
-            else if (p == "tx81z" || p == "pdoly8")
-                for (int u = 0; u < 64; ++u) v.push_back({'Q', std::string("USER ") + (u < 9 ? "0" : "") + std::to_string(u + 1), "", p, 1000 + u});
+            // (a named slot: 11 NAME)
+            const int slots = p == "juno" ? 56 : (p == "tx81z" || p == "pdoly8") ? 64 : 0;
+            for (int u = 0; u < slots; ++u) v.push_back({'Q', plug_slot_label(p, u), "", p, 1000 + u});
         }
         return v;
     }
@@ -951,6 +1004,17 @@ struct LkScreen {
     float db = -100.f;                   // the level on the SAMPLE page
 };
 
+// SAVE's name entry on the Launchkey (eps_lk.inc, name_*): the name (max characters, padded with
+// spaces), the cursor, what is saved; REPLACE? when the name is taken.
+struct LkName {
+    int kind = 0;            // 0 off, 1 the instrument, 2 the bank, 3 the performance, 4 a plugin's user slot
+    std::string text;
+    int cur = 0, max = 12;
+    bool ask = false;        // REPLACE? (SAVE: yes, another pad: back to the name)
+    int slot = -1;           // kind 4: the user slot
+    std::string perf;        // the performance loaded or saved last: the next one's name to start with
+};
+
 // The tracks 1-16 (epsp): 1-8 the instrument locations of the EPS (the bank), 9-16 more of
 // them (saved with the performance, not in the bank). One sampler each, one effect, one
 // loader, one surface for all. The selected one lives in t_eps (sampler, entry, value ...);
@@ -1158,6 +1222,7 @@ struct t_eps {
     double lkResync;                     // lk 1: the pads and values again then (MIDI out may not run yet)
     int lkResyncN;
     LkScreen* scr;
+    LkName* naming;                      // SAVE: NAME? on the Launchkey
     double legendUntil;                  // the pad legend shows until then
     double plugCmdArm;                   // EDIT on a plugin track: CMD pressed once (INIT)
     std::string* plugLast;               // the plugin parameter turned last (its value shown)
@@ -2022,6 +2087,7 @@ void out_part(t_eps* x, int k);
 void plug_set(t_eps* x, int k, const std::string& nm);
 void perf_load(t_eps* x, const std::string& name);
 void plug_preset(t_eps* x, int i);
+void plug_store(t_eps* x, int slot);
 void lk_plug_info(t_eps* x, const std::string& name);
 void bank_next(t_eps* x);
 
@@ -2219,8 +2285,8 @@ std::string pd_text(int argc, t_atom* argv) {
 }
 
 // Write the instrument that plays. replace: over the file it came from; else a new
-// file `name` in the folder shown.
-bool save_instrument(t_eps* x, std::string name, bool replace, std::string& err) {
+// file `name` in the folder shown (over: over the one of that name there, REPLACE? answered).
+bool save_instrument(t_eps* x, std::string name, bool replace, std::string& err, bool over = false) {
     if (!x->sampler) { err = "nothing loaded"; return false; }
     eps::Instrument& in = x->sampler->editInstrument();
     const LibEntry src = *x->entry;
@@ -2250,12 +2316,15 @@ bool save_instrument(t_eps* x, std::string name, bool replace, std::string& err)
             std::vector<eps::FsEntry> l;
             if (!vol.list(dir, l, err)) return false;
             for (const eps::FsEntry& e : l)
-                if (e.type == eps::kInstrument && e.name == name) { err = name + " is already in this folder"; return false; }
+                if (e.type == eps::kInstrument && e.name == name) {
+                    if (!over) { err = name + " is already in this folder"; return false; }
+                    replaceSlot = e.slot;
+                }
         }
     } else {
         ne.file = replace ? src.file : rel_join(*x->bdir, spaces_to_underscore(name) + ".efe");
         efePath = join(g_lib_dir, ne.file);
-        if (!replace)
+        if (!replace && !over)
             if (FILE* f = std::fopen(efePath.c_str(), "rb")) { std::fclose(f); err = ne.file + " is already there"; return false; }
     }
     bake_offsets(x);
@@ -2305,9 +2374,10 @@ std::string free_name(t_eps* x) {
 }
 
 // A file into the folder shown: into the image (a free name: a number added), or NAME.efe at
-// the top of the library (only when efeOk).
+// the top of the library (only when efeOk). mode 1: the name as it is, refused when taken
+// ("already"); mode 2: over the file of that name (REPLACE? answered).
 bool write_shown(t_eps* x, const std::string& base, int type, const std::vector<uint8_t>& data, bool efeOk,
-                 std::string& saved, std::string& err) {
+                 std::string& saved, std::string& err, int mode = 0) {
     const LibFile* lf = x->bfile->empty() ? nullptr : lib_file(*x->bfile);
     auto numbered = [&](int k) {
         if (k == 0) return base;
@@ -2327,23 +2397,33 @@ bool write_shown(t_eps* x, const std::string& base, int type, const std::vector<
         std::vector<eps::FsEntry> l;
         if (!vol.list(dir, l, err)) return false;
         std::string nm;
-        for (int k = 0; k < 100 && nm.empty(); ++k) {
+        int over = -1;
+        for (int k = 0; k < (mode ? 1 : 100) && nm.empty(); ++k) {
             const std::string c = numbered(k);
             bool used = false;
-            for (const eps::FsEntry& e : l) used = used || e.name == c;
-            if (!used) nm = c;
+            for (const eps::FsEntry& e : l)
+                if (e.name == eps::ensoniqName(c)) {
+                    used = true;
+                    if (mode == 2 && e.type == type) over = e.slot;
+                }
+            if (!used || over >= 0) nm = c;
         }
+        if (nm.empty()) { err = mode ? eps::ensoniqName(base) + " is already there" : "no free name"; return false; }
         int slot = -1;
         bool exists = false;
-        if (!vol.writeFile(dir, nm, type, data, -1, slot, exists, err)) return false;
+        if (!vol.writeFile(dir, nm, type, data, over, slot, exists, err)) return false;
         vol.close();
         saved = nm;
     } else {
         if (!efeOk) { err = "open a folder in a disk image first"; return false; }
         std::string path;
-        for (int k = 0; k < 100 && path.empty(); ++k) {
+        for (int k = 0; k < (mode ? 1 : 100) && path.empty(); ++k) {
             const std::string c = join(g_lib_dir, rel_join(*x->bdir, spaces_to_underscore(numbered(k)) + ".efe"));
-            if (FILE* f = std::fopen(c.c_str(), "rb")) { std::fclose(f); continue; }
+            if (FILE* f = mode == 2 ? nullptr : std::fopen(c.c_str(), "rb")) {
+                std::fclose(f);
+                if (mode) { err = numbered(k) + " is already there"; return false; }
+                continue;
+            }
             path = c;
             saved = numbered(k);
         }
@@ -2579,6 +2659,7 @@ bool perf_save(t_eps* x, const std::string& name, std::string& err) {
     fxt_perf_save(x, f);
     std::fprintf(f, "sel %d\n", x->sel + 1);
     std::fclose(f);
+    x->naming->perf = name;
     return true;
 }
 
@@ -2587,6 +2668,7 @@ void perf_load(t_eps* x, const std::string& name) {
     FILE* f = std::fopen(path.c_str(), "r");
     if (!f) { out_display(x, "PERF", "NOT FOUND " + name); return; }
     if (x->loader->state.load() != 0 || x->pending || !x->bankq->empty()) { std::fclose(f); out_display(x, "PERF", "BUSY"); return; }
+    x->naming->perf = name;
     struct Mix { int k, vol, pan, s1, s2, ch, mout, out, fx, s3; };
     std::vector<Mix> mix;
     std::vector<std::array<int, 6>> modLines;
@@ -2700,7 +2782,7 @@ void perf_load(t_eps* x, const std::string& name) {
 
 // SAVE BANK: the locations (their files on this disk), volumes, the bank effect, into the
 // folder shown of a disk image.
-bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err) {
+bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err, int mode = 0) {
     const LibFile* lf = x->bfile->empty() ? nullptr : lib_file(*x->bfile);
     const bool folder = !lf;                     // a library folder: an EFE bank, its instruments EFEs there
     if (lf && !lf->image) { err = "a bank goes into a folder (of the library or a disk image), with its instruments"; return false; }
@@ -2764,7 +2846,7 @@ bool save_bank(t_eps* x, std::string name, std::string& saved, std::string& err)
     }
     fx_park(x);
     b.effect = x->fx->bank;
-    if (!write_shown(x, b.name, eps::kPlusBank, eps::buildBank(b), folder, saved, err)) return false;
+    if (!write_shown(x, b.name, eps::kPlusBank, eps::buildBank(b), folder, saved, err, mode)) return false;
     b.name = saved;
     *x->bank = b;
     if (!missing.empty()) {
@@ -3967,6 +4049,46 @@ void plug_file_msg(t_eps* x, int k, const char* sel, const char* word, const std
     outlet_anything(x->info, gensym(sel), 3, a);
 }
 
+// A plugin track's sound into its own user bank, the bank file in the project folder (plug_bank;
+// the bare eps~: where the plugin keeps it). slot: that user slot (SAVE: NAME?); -1: the slot
+// played or stored last (pdoly8: the one played, else the first).
+void plug_store(t_eps* x, int slot) {
+    Part& P = x->parts[x->sel];
+    const std::string bank = plug_bank(x, P.plugin);
+    if (P.plugin == "pdoly8") {                      // p8user: store u, then the file
+        const int u = slot >= 0 ? slot : P.pidx >= 1000 ? P.pidx - 1000 : 0;
+        t_atom a[4];
+        SETFLOAT(&a[0], x->sel + 1);
+        SETSYMBOL(&a[1], gensym("store"));
+        SETFLOAT(&a[2], u);
+        outlet_anything(x->info, gensym("plugusr"), 3, a);
+        plug_file_msg(x, x->sel, "plugwrite", "write", bank.empty() ? "p8user-bank.txt" : bank);
+        P.pidx = 1000 + u;
+        P.name = plug_slot_name(P.plugin, u);
+        out_part(x, x->sel);
+        return;
+    }
+    t_atom a[3];
+    SETFLOAT(&a[0], x->sel + 1);
+    SETSYMBOL(&a[1], gensym("store"));
+    if (slot >= 0) SETFLOAT(&a[2], slot);
+    if (!bank.empty()) {                             // store, then the file
+        // (tx81zn~ writes on store, into the file named last: name it first)
+        if (P.plugin == "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
+        outlet_anything(x->info, gensym("plugctl"), slot >= 0 ? 3 : 2, a);
+        if (P.plugin != "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
+    } else {                                         // the bare eps~: the plugin's own save
+        if (slot >= 0) outlet_anything(x->info, gensym("plugctl"), 3, a);
+        SETSYMBOL(&a[1], gensym("save"));
+        outlet_anything(x->info, gensym("plugctl"), 2, a);
+    }
+    if (slot >= 0) {
+        P.pidx = 1000 + slot;
+        P.name = plug_slot_name(P.plugin, slot);
+        out_part(x, x->sel);
+    }
+}
+
 void plug_set(t_eps* x, int k, const std::string& nm) {
     Part& P = x->parts[k];
     if (nm == P.plugin) return;
@@ -4015,7 +4137,7 @@ void plug_preset(t_eps* x, int i) {
     t_symbol* sel = gensym("plugctl");
     if (i >= 1000) {                                 // a slot of its user bank
         const int u = i - 1000;
-        P.name = p == "juno" ? "USER " + std::to_string((u / 8 + 1) * 10 + u % 8 + 1) : "USER " + std::to_string(u + 1);
+        P.name = plug_slot_name(p, u);
         SETSYMBOL(&a[1], gensym("user"));
         SETFLOAT(&a[2], u);
         if (p == "pdoly8") { sel = gensym("plugusr"); SETFLOAT(&a[1], u); na = 2; }
@@ -4532,6 +4654,11 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         else if (is("libarg")) *x->libarg = a == "0" ? std::string() : a;
         const std::string& lh = *x->libhome;
         const std::string home = lh.empty() ? std::string() : lh.substr(0, lh.rfind('/'));
+        if (home != g_plugHome) {                    // the user slots' names: read again from there
+            g_plugHome = home;
+            g_plugNames.clear();
+            g_plugNamesRead.clear();
+        }
         auto resolve = [&home](std::string p) {
             if (p.empty()) return p;
             if (p[0] == '~') { const char* h = getenv("HOME"); p = std::string(h ? h : "") + p.substr(1); }
@@ -4783,7 +4910,8 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
             const int by = argc > 1 && atom_getfloat(argv + 1) < 0 ? -1 : 1;
             const int cnt = static_cast<int>(v.size());
             if (cnt) x->bsel = ((x->bsel + by) % cnt + cnt) % cnt;
-            if (cnt && v[size_t(x->bsel)].kind == 'Q') plug_preset(x, v[size_t(x->bsel)].lib);   // heard at once
+            if (cnt && v[size_t(x->bsel)].kind == 'Q' && !x->lk->saveTo)   // heard at once (not while SAVE TO?:
+                plug_preset(x, v[size_t(x->bsel)].lib);                     // the slot to save into is chosen)
         } else if (w == "open") {          // a folder: into it; an instrument: load it
             if (x->bsel < 0 || x->bsel >= static_cast<int>(v.size())) return;
             const BItem it = v[size_t(x->bsel)];
@@ -4898,35 +5026,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         if (argc >= 1 && argv[0].a_type == A_SYMBOL) perf_load(x, atom_getsymbol(argv)->s_name);
         return;
     } else if ((is("saveas") || is("replace") || is("save")) && !x->parts[x->sel].plugin.empty()) {
-        // a plugin track: its sound into its own user bank, on the slot chosen or stored last,
-        // the bank file in the project folder (plug_bank; the bare eps~: where the plugin keeps it)
-        Part& P = x->parts[x->sel];
-        const std::string bank = plug_bank(x, P.plugin);
-        if (P.plugin == "pdoly8") {                  // p8user: store u, then the file
-            const int u = P.pidx >= 1000 ? P.pidx - 1000 : 0;
-            t_atom a[4];
-            SETFLOAT(&a[0], x->sel + 1);
-            SETSYMBOL(&a[1], gensym("store"));
-            SETFLOAT(&a[2], u);
-            outlet_anything(x->info, gensym("plugusr"), 3, a);
-            plug_file_msg(x, x->sel, "plugwrite", "write", bank.empty() ? "p8user-bank.txt" : bank);
-            P.pidx = 1000 + u;
-            P.name = "USER " + std::to_string(u + 1);
-            out_part(x, x->sel);
-        } else if (!bank.empty()) {                  // store (the slot played or stored last), then the file
-            // (tx81zn~ writes on store, into the file named last: name it first)
-            if (P.plugin == "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
-            t_atom a[2];
-            SETFLOAT(&a[0], x->sel + 1);
-            SETSYMBOL(&a[1], gensym("store"));
-            outlet_anything(x->info, gensym("plugctl"), 2, a);
-            if (P.plugin != "tx81z") plug_file_msg(x, x->sel, "plugctl", "userwrite", bank);
-        } else {
-            t_atom a[2];
-            SETFLOAT(&a[0], x->sel + 1);
-            SETSYMBOL(&a[1], gensym("save"));
-            outlet_anything(x->info, gensym("plugctl"), 2, a);
-        }
+        plug_store(x, -1);
         out_display(x, "SAVED", part_name(x, x->sel));
         x->lk->saveTo = false;
         x->lk->saveBank = false;
@@ -6378,6 +6478,7 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     for (int& v : x->ledSent) v = -1;
     x->lkclock = clock_new(x, reinterpret_cast<t_method>(eps_lk_tick));
     x->scr = new LkScreen();
+    x->naming = new LkName();
     x->legendUntil = 0;
     x->plugCmdArm = -1e9;
     x->plugLast = new std::string();
@@ -6427,6 +6528,7 @@ void eps_free(t_eps* x) {
     clock_free(x->lkclock);
     delete x->lk;
     delete x->scr;
+    delete x->naming;
     delete x->envbuf;
     delete x->envUndo;
     delete x->ptab;

@@ -690,7 +690,10 @@ void lk_fx_type_show(t_eps* x) {
 }
 
 void fxt_show(t_eps* x);
+bool name_on(const t_eps* x);
+void name_show(t_eps* x);
 void lk_show_home(t_eps* x) {
+    if (name_on(x)) { name_show(x); return; }        // SAVE: NAME? stays
     if (x->fxt->on) { fxt_show(x); return; }
     if (x->lk->mode == eps::Surface::Edit) { lk_show_page(x); return; }
     if (!lk_drawing(x)) return;
@@ -762,6 +765,13 @@ void lk_draw(t_eps* x, lkg_t* g, int kind) {
             const int x0 = 2 + 12 * s.ulFrom, x1 = std::min(LKG_W - 1, x0 + 12 * s.ulLen - 3);
             lkg_hdots(g, x0, x1, 45, 2);
             lkg_hdots(g, x0 + 1, x1, 46, 2);
+        }
+    } else if (kind == 15) {             // NAME?: two big lines (10 + 2 characters), the cursor underlined
+        lkg_text2(g, 2, 11, s.b1.c_str());
+        lkg_text2(g, 2, 29, s.b2.c_str());
+        if (s.ulFrom >= 0) {
+            const int x0 = 2 + 12 * (s.ulFrom % 10), y = s.ulFrom < 10 ? 26 : 44;
+            lkg_fill(g, x0, y, 10, 2);
         }
     } else if (kind == 11) {             // the encoders of the page: 2 x 4 boxes
         const eps::Page& p = x->lk->current();
@@ -971,8 +981,276 @@ void lk_plug_colours(t_eps* x, int col[16]) {
 
 #include "eps_fxtrk.inc"
 
+// ---- SAVE: the name ---------------------------------------------------------------------------
+// PLAY: SAVE, SAVE TO? (navigate), SAVE again: NAME?, as on the old devices. Encoder 1 the
+// character at the cursor, encoder 2 the cursor; pads > and < the cursor, INS (a space), DEL, CLR;
+// SAVE saves, EXIT cancels. A name taken: REPLACE? (SAVE yes, another pad back to the name).
+// What is saved: in PERFS a performance; a plugin track its sound into a user slot (the slot chosen
+// in the browser, else the one playing, else the first without a name); SEL + SAVE the bank; else
+// the instrument into the folder shown.
+const char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+";
+constexpr int kNameCharN = int(sizeof kNameChars) - 1;
+enum { kNameRight = 0, kNameIns = 2, kNameDel = 3, kNameClr = 4, kNameLeft = 8, kNameSave = 10, kNameExit = 14 };
+
+bool name_on(const t_eps* x) { return x->naming->kind != 0; }
+
+std::string name_trimmed(const LkName& N) {
+    std::string t = N.text;
+    while (!t.empty() && t.back() == ' ') t.pop_back();
+    size_t a = 0;
+    while (a < t.size() && t[a] == ' ') ++a;
+    return t.substr(a);
+}
+
+int name_char_index(char c) {
+    for (int i = 0; i < kNameCharN; ++i) if (kNameChars[i] == c) return i;
+    return 0;
+}
+
+// The user slot a plugin track saves into.
+int plug_save_slot(t_eps* x) {
+    const Part& P = x->parts[x->sel];
+    if (x->bfile->empty() && plug_dir(*x->bdir) && plug_of_dir(*x->bdir) == P.plugin) {
+        const std::vector<BItem> v = folder_items(*x->bfile, *x->bdir);
+        if (x->bsel >= 0 && x->bsel < int(v.size()) && v[size_t(x->bsel)].kind == 'Q' && v[size_t(x->bsel)].lib >= 1000)
+            return v[size_t(x->bsel)].lib - 1000;
+    }
+    if (P.pidx >= 1000) return P.pidx - 1000;
+    const int slots = P.plugin == "juno" ? 56 : 64;
+    const std::map<int, std::string>& m = plug_names(P.plugin);
+    for (int u = 0; u < slots; ++u) if (!m.count(u)) return u;
+    return 0;
+}
+
+void name_show(t_eps* x) {
+    const LkName& N = *x->naming;
+    std::string what;
+    if (N.kind == 1) what = "INST";
+    else if (N.kind == 2) what = "BANK";
+    else if (N.kind == 3) what = "PERF";
+    else what = lk_up(x->parts[x->sel].plugin, 6) + " " + plug_slot_num(x->parts[x->sel].plugin, N.slot);
+    if (N.ask) {
+        std::string a, b;
+        lk_split(name_trimmed(N), a, b);
+        if (lk_drawing(x)) lk_screen(x, 10, "REPLACE?  SAVE: YES", a, b);
+        else out_display_text(x, "Replace? SAVE: yes", name_trimmed(N));
+        return;
+    }
+    if (lk_drawing(x)) {
+        lk_screen(x, 15, what + " NAME?", N.text.substr(0, 10), N.text.size() > 10 ? N.text.substr(10) : "", N.cur, 1);
+    } else {
+        std::string t = N.text;
+        t.insert(size_t(N.cur) + 1, "]");
+        t.insert(size_t(N.cur), "[");
+        out_display_text(x, what + " name?", t);
+    }
+}
+
+void name_begin(t_eps* x, bool bank) {
+    LkName& N = *x->naming;
+    const Part& P = x->parts[x->sel];
+    std::string start;
+    N.ask = false;
+    N.max = 12;
+    N.slot = -1;
+    if (x->bfile->empty() && *x->bdir == kPerfDir) {
+        N.kind = 3;
+        start = N.perf;
+        if (start.empty()) {
+            const std::vector<std::string> have = perf_files();
+            for (int i = 1; i < 100 && start.empty(); ++i) {
+                char b[16];
+                std::snprintf(b, sizeof b, "PERF%02d", i);
+                if (std::find(have.begin(), have.end(), b) == have.end()) start = b;
+            }
+        }
+    } else if (!P.plugin.empty()) {
+        N.kind = 4;
+        N.max = P.plugin == "tx81z" ? 10 : 12;      // the TX81Z's voice name: 10
+        N.slot = plug_save_slot(x);
+        start = P.name;
+    } else if (plug_dir(*x->bdir)) {                 // not into PLUGINS: the message says so
+        lk_send(x, "save");
+        return;
+    } else if (bank) {
+        N.kind = 2;
+        start = x->bank->name.empty() ? "BANK" : x->bank->name;
+    } else {
+        if (!x->sampler) { if (!lk_text(x, "SAVE", "NOTHING LOADED")) out_display_text(x, "Save", "nothing loaded"); return; }
+        N.kind = 1;
+        start = x->sampler->instrument().name;
+    }
+    start = eps::ensoniqName(start);
+    if (start.size() > size_t(N.max)) start.resize(size_t(N.max));
+    N.text = start + std::string(size_t(N.max) - start.size(), ' ');
+    N.cur = std::min(int(start.size()), N.max - 1);
+    for (int& f : x->fbSent) f = -1;
+    name_show(x);
+    lk_refresh(x, true);
+}
+
+void name_end(t_eps* x) {
+    x->naming->kind = 0;
+    x->naming->ask = false;
+    x->lk->saveTo = false;
+    x->lk->saveBank = false;
+    for (int& f : x->fbSent) f = -1;
+    lk_refresh(x, true);
+}
+
+// SAVE in NAME? (over: REPLACE? answered yes)
+void name_commit(t_eps* x, bool over) {
+    LkName& N = *x->naming;
+    const std::string name = eps::ensoniqName(name_trimmed(N));
+    if (name.empty()) { if (!lk_text(x, "NAME?", "EMPTY")) out_display_text(x, "Name?", "empty"); return; }
+    auto ask = [&] { N.ask = true; name_show(x); lk_refresh(x, true); };
+    std::string err;
+    if (N.kind == 1) {
+        wave_settle(x);
+        if (!save_instrument(x, name, false, err, over)) {
+            if (!over && err.find("already") != std::string::npos) { ask(); return; }
+            pd_error(x, "eps~: save: %s", err.c_str());
+            out_display(x, "Not saved", err);
+        } else {
+            out_display(x, "Saved", *x->name);
+            outlet_anything(x->info, gensym("saved"), 0, nullptr);
+        }
+        report(x);
+    } else if (N.kind == 2) {
+        std::string saved;
+        if (!save_bank(x, name, saved, err, over ? 2 : 1)) {
+            if (!over && err.find("already") != std::string::npos) { ask(); return; }
+            pd_error(x, "eps~: banksave: %s", err.c_str());
+            out_display(x, "Bank not saved", err);
+        } else {
+            out_display(x, "Bank saved", saved + (err.empty() ? "" : " - " + err));
+            follow_entry(x);
+        }
+    } else if (N.kind == 3) {
+        const std::vector<std::string> have = perf_files();
+        if (!over && std::find(have.begin(), have.end(), name) != have.end()) { ask(); return; }
+        if (perf_save(x, name, err)) out_display(x, "PERF SAVED", name);
+        else { pd_error(x, "eps~: perfsave: %s", err.c_str()); out_display(x, "PERF NOT SAVED", err); }
+        out_folder(x);
+    } else if (N.kind == 4) {
+        const std::string pl = x->parts[x->sel].plugin;
+        std::map<int, std::string>& m = plug_names(pl);
+        const auto it = m.find(N.slot);
+        if (!over && it != m.end()) { ask(); return; }   // the slot holds a named sound
+        if (pl == "tx81z")                           // the name into the voice too (VCED 77-86)
+            for (int i = 0; i < 10; ++i) {
+                t_atom a[4];
+                SETFLOAT(&a[0], x->sel + 1);
+                SETSYMBOL(&a[1], gensym("vced"));
+                SETFLOAT(&a[2], 77 + i);
+                SETFLOAT(&a[3], i < int(name.size()) ? static_cast<unsigned char>(name[size_t(i)]) : ' ');
+                outlet_anything(x->info, gensym("plugctl"), 4, a);
+            }
+        m[N.slot] = name;
+        if (!plug_names_write(pl, err)) pd_error(x, "eps~: %s", err.c_str());
+        plug_store(x, N.slot);
+        out_display(x, "SAVED", lk_up(pl, 6) + " " + plug_slot_num(pl, N.slot) + " " + name);
+        out_folder(x);
+    }
+    name_end(x);
+}
+
+// a pad in NAME? (i 0-15)
+void name_pad(t_eps* x, int i) {
+    LkName& N = *x->naming;
+    if (N.ask) {                                     // REPLACE?: SAVE yes, EXIT cancels, else back
+        if (i == kNameSave) { name_commit(x, true); return; }
+        N.ask = false;
+        if (i == kNameExit) {
+            name_end(x);
+            if (!lk_text(x, "SAVE", "CANCELLED")) out_display_text(x, "Save", "cancelled");
+            return;
+        }
+        name_show(x);
+        lk_refresh(x, true);
+        return;
+    }
+    switch (i) {
+        case kNameRight: N.cur = std::min(N.cur + 1, N.max - 1); break;
+        case kNameLeft: N.cur = std::max(N.cur - 1, 0); break;
+        case kNameIns:
+            N.text.insert(size_t(N.cur), " ");
+            N.text.resize(size_t(N.max));
+            break;
+        case kNameDel:
+            N.text.erase(size_t(N.cur), 1);
+            N.text += ' ';
+            break;
+        case kNameClr:
+            N.text.assign(size_t(N.max), ' ');
+            N.cur = 0;
+            break;
+        case kNameSave: name_commit(x, false); return;
+        case kNameExit:
+            name_end(x);
+            if (!lk_text(x, "SAVE", "CANCELLED")) out_display_text(x, "Save", "cancelled");
+            return;
+        default: return;
+    }
+    name_show(x);
+    lk_refresh(x, false);
+}
+
+// encoder 1 the character, encoder 2 the cursor
+void name_encoder(t_eps* x, int enc, int v) {
+    LkName& N = *x->naming;
+    if (N.ask) return;
+    if (enc == 0) {
+        N.text[size_t(N.cur)] = kNameChars[lk_k127(v, kNameCharN)];
+        x->fbSent[0] = v;
+    } else if (enc == 1) {
+        N.cur = lk_k127(v, N.max);
+        x->fbSent[1] = v;
+        x->fbSent[0] = -1;                           // encoder 1: the character there
+    } else {
+        return;
+    }
+    name_show(x);
+    lk_refresh(x, false);
+}
+
+void name_refresh(t_eps* x, bool force) {
+    const LkName& N = *x->naming;
+    eps::Surface& S = *x->lk;
+    const int fv[2] = {lk_n127(name_char_index(N.text[size_t(N.cur)]), kNameCharN), lk_n127(N.cur, N.max)};
+    for (int i = 0; i < 2; ++i) {
+        if (N.ask || (!force && fv[i] == x->fbSent[i])) continue;
+        x->fbSent[i] = fv[i];
+        const int cc = eps::Surface::ccOf(S.fwPage, i);
+        if (cc < 0) continue;
+        outlet_float(x->info, 0xB0 | ((lk_channel(x) - 1) & 15));
+        outlet_float(x->info, cc);
+        outlet_float(x->info, fv[i]);
+    }
+    int col[16] = {};
+    if (N.ask) {
+        col[kNameSave] = 1 + 32;                     // SAVE: yes (white, flashing), EXIT: cyan
+        col[kNameExit] = 6;
+    } else {
+        col[kNameRight] = col[kNameLeft] = 1;        // the cursor: white
+        col[kNameIns] = 5;                           // INS green, DEL orange, CLR red
+        col[kNameDel] = 3;
+        col[kNameClr] = 2;
+        col[kNameSave] = 1 + 32;
+        col[kNameExit] = 16 + 6;
+    }
+    for (int i = 0; i < 16; ++i) {
+        if (!force && col[i] == x->ledSent[i]) continue;
+        x->ledSent[i] = col[i];
+        outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
+        outlet_float(x->info, 36 + i);
+        outlet_float(x->info, col[i] ? col[i] : 16);
+    }
+}
+
 void lk_refresh(t_eps* x, bool force) {
     if (!x->lkOn) return;
+    if (name_on(x)) { name_refresh(x, force); return; }   // SAVE: NAME?
     if (x->fxt->on) { fxt_refresh(x, force); return; }   // the FX track
     eps::Surface& S = *x->lk;
     if (x->modView) {                                // the MOD view: its slot on the encoders, the slots on the pads
@@ -1268,6 +1546,11 @@ void lk_smpl_show(t_eps* x) {
 }
 
 bool lk_encoder(t_eps* x, int cc, int v) {
+    if (name_on(x)) {                                // SAVE: NAME?
+        int pg = 0, enc = 0;
+        if (eps::Surface::ccPage(cc, pg, enc)) name_encoder(x, enc, v);
+        return true;
+    }
     if (x->fxt->on) return fxt_encoder(x, cc, v);
     if (x->modView) {                                // MOD: E1 CV IN, E2 TRACK, E3 TARGET, E4 AMOUNT, E5 UNI/BI
         int pg = 0, enc = 0;
@@ -1444,6 +1727,10 @@ void lk_pad(t_eps* x, int note, bool down) {
         if (!lk_text(x, "TRANSWAVE", "CANCELLED")) out_display_text(x, "Transwave", "cancelled");
         return;
     }
+    if (name_on(x)) {                                // SAVE: NAME?
+        if (down && note >= 36 && note <= 51) name_pad(x, note - 36);
+        return;
+    }
     if (x->fxt->on) {                                // the FX track
         if (down && note >= 36 && note <= 51) fxt_pad(x, note - 36);
         return;
@@ -1474,6 +1761,10 @@ void lk_pad(t_eps* x, int note, bool down) {
     const int i = note - 36;
     const bool dark = i >= 0 && i < 16 && col[i] == 0;
     const eps::Surface::Actions acts = x->lk->pad(note, down, clock_gettimesince(0), lk_status(x));
+    if (acts.size() == 1 && (acts[0] == "save" || acts[0] == "banksave")) {   // SAVE TO? answered: NAME?
+        name_begin(x, acts[0] == "banksave");
+        return;
+    }
     if (acts.empty() && dark) {                      // a pad without a function: nothing to see
         if (down && lk_drawing(x)) lk_screen(x, 14, "", "", "");
         return;

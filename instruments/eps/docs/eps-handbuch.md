@@ -82,7 +82,7 @@ Im PLAY-Modus wählst du Instrumente, spielst sie und drehst an den wichtigsten 
 | Pad 4 / Pad 12 | PAT> / PAT< | Patch Select 00, 0\*, \*0, \*\* (welche Layer klingen) |
 | Pad 3 | INIT | zweimal: neues leeres Instrument mit einem Layer |
 | Pad 6 | SMPL | Sampling starten (siehe Sampling) |
-| Pad 11 | SAVE | SAVE TO?: Ordner mit > < OPEN EXIT wählen, SAVE nochmal speichert |
+| Pad 11 | SAVE | SAVE TO?: Ordner mit > < OPEN EXIT wählen, SAVE nochmal: NAME?, SAVE speichert (siehe „Speichern, Bänke, Bela“) |
 | Pad 13 | SEL | gehalten: SEL + SAVE speichert die Bank, SEL + OPEN fragt DELETE? (SEL = ja) |
 | Pad 16 | MODE | nach EDIT |
 
@@ -253,6 +253,8 @@ Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein O
 
 Die User-Bänke liegen im Projektordner, also im Ordner des Patches, der epsp.i\~ enthält – wie bei den Instrumenten für sich (juno.i\~, tx81zn.i\~, pdoly8.i\~), mit denselben Dateinamen. epsp liest die Datei, wenn das Plugin erzeugt wird; SAVE schreibt sie, das erste SAVE legt sie an.
 
+**Speichern auf einem Plugin-Track:** SAVE, bei SAVE TO? im Plugin-Ordner den User-Platz wählen (> < spielen dabei nichts ab), SAVE: NAME? (siehe „Speichern, Bänke, Bela“), SAVE speichert dorthin. Ohne Wahl im Browser: der Platz, der gerade spielt, sonst der erste ohne Namen. Die Namen stehen in einer eigenen Datei neben der Bank (`junouser-names.txt`, `txuser-names.txt`, `p8user-names.txt`, je Zeile `<Platz> <NAME>`); der Browser zeigt einen benannten Platz als `12 NAME`. Beim tx81z kommt der Name (10 Zeichen) auch in die Stimme.
+
 Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat Volume, Pan, die Sends und den ESP-Effekt wie jeder Track; WS BUS und DRY legen das Plugin auf DRY, FX1, FX2 und AUX auf diesen Bus, Effekt aus auf AUX.
 
 **EDIT auf einem Plugin-Track** (MODE): Die Pads 1–n wählen die Reihen des Plugins, wie in seinem Editor; die Encoder 1–8 stellen deren Parameter, das Display zeigt den Wert so, wie das Plugin ihn meldet. Pad 15 CMD: INIT (zweimal drücken; juno, tx81z). Pad 16 MODE: zurück in den TRACK MODE.
@@ -321,7 +323,7 @@ Slot, Pad 16 führt zurück.
 Eine Performance hält den ganzen Aufbau von epsp fest. Sie liegt im Browser im Ordner **PERFS** ganz oben, auf der Platte als Textdatei `PERFS/<NAME>.PRF` im Library-Ordner.
 
 - **Inhalt:** die zuletzt geladene Bank (Tracks 1–8 und ihr Effekt), die Instrumente der übrigen Tracks, die Plugins mit ihren Presets, je Track Volume, Pan, Sends, MIDI IN und OUT, Ausgang und Effekt an/aus, und der gewählte Track.
-- **Speichern:** SAVE, bei SAVE TO? den Ordner PERFS wählen, SAVE: eine neue Performance (PERF01, PERF02 …).
+- **Speichern:** SAVE, bei SAVE TO? den Ordner PERFS wählen, SAVE: NAME? mit dem Namen der zuletzt geladenen oder gespeicherten Performance (sonst PERF01 …), SAVE speichert.
 - **Laden:** OPEN auf einer Performance in PERFS.
 - **Ohne Launchkey:** `perfsave [Name]`, `perfload <Name>`.
 
@@ -382,8 +384,22 @@ Auf dem Bela braucht der Effekt etwa 40 % der CPU; mit EFFECT aus (Seite E1T) sp
 
 Gespeichert wird immer im Ensoniq-Format, das Original-EPS lädt die Dateien.
 
-- **Instrument speichern:** SAVE in PLAY fragt SAVE TO?. Wähle mit > < OPEN EXIT einen Ordner (ein Image oder einen Library-Ordner) und drücke SAVE nochmal. In ein Image schreibt eps\~ ins Ensoniq-Dateisystem, in einen Library-Ordner als EFE-Datei. Die Regler-Offsets werden dabei ins Instrument übernommen.
-- **Bank speichern:** SEL halten und SAVE: speichert alle Tracks mit Kanal, Lautstärke, Pan, Ausgang und Bank-Effekt, in ein Image oder als EFE in einen Library-Ordner.
+- **Instrument speichern:** SAVE in PLAY fragt SAVE TO?. Wähle mit > < OPEN EXIT einen Ordner (ein Image oder einen Library-Ordner) und drücke SAVE nochmal: NAME? mit dem Namen des Instruments. SAVE speichert. In ein Image schreibt eps\~ ins Ensoniq-Dateisystem, in einen Library-Ordner als EFE-Datei. Die Regler-Offsets werden dabei ins Instrument übernommen.
+- **Bank speichern:** SEL halten und SAVE (SAVE BANK TO?), dann wie beim Instrument: speichert alle Tracks mit Kanal, Lautstärke, Pan, Ausgang und Bank-Effekt, in ein Image oder als EFE in einen Library-Ordner.
+- **NAME?** (Instrument, Bank, Performance, Plugin-Platz), wie an den alten Geräten:
+
+  | Bedienung | Funktion |
+  | --- | --- |
+  | Encoder 1 | das Zeichen an der Cursor-Stelle: Leerzeichen, A–Z, 0–9, - + |
+  | Encoder 2 | der Cursor |
+  | Pad 1 > / Pad 9 < | Cursor rechts / links (weiß) |
+  | Pad 3 INS | ein Leerzeichen einfügen (grün) |
+  | Pad 4 DEL | das Zeichen löschen (orange) |
+  | Pad 5 CLR | den Namen leeren (rot) |
+  | Pad 11 SAVE | speichern (weiß, blinkt) |
+  | Pad 15 EXIT | abbrechen (cyan) |
+
+  Ein Name hat höchstens 12 Zeichen (tx81z: 10); das Display unterstreicht die Cursor-Stelle. Ist der Name im Ordner schon vergeben (beim Plugin: der Platz hat schon einen Namen), fragt eps\~ **REPLACE?**: SAVE überschreibt, EXIT bricht ab, jedes andere Pad geht zurück zum Namen. Die Messages `save`, `banksave`, `perfsave` speichern wie bisher ohne Nachfrage.
 - **Bank laden:** eine Bank-Datei mit OPEN öffnen lädt ihre Instrumente in die Tracks.
 - **Löschen:** SEL halten und OPEN fragt DELETE?; SEL bestätigt, jedes andere Pad bricht ab.
 - **Sicherheit:** Vor dem Schreiben in ein Image prüft eps\~ es und lehnt ab, wenn etwas nicht stimmt. Jeder geänderte Block wird vorher in `<image>.undo` gesichert. HFE-Images sind nur lesbar.
