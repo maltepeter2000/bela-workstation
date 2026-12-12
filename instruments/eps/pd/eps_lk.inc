@@ -962,9 +962,9 @@ void lk_plug_colours(t_eps* x, int col[16]) {
     for (int i = 0; i < 16; ++i) col[i] = 0;
     if (!d) return;
     const int row = std::clamp(x->parts[x->sel].prow, 0, d->rows - 1);
-    for (int i = 0; i < d->rows && i < 14; ++i)    // the plugin's own colour (tx81z: Stereoping layers)
-        col[i] = d->colour[i] ? 16 + d->colour[i] : base[i % 7] ? base[i % 7] : 21;
-    col[row] = (col[row] & 31) | 64;                 // the row shown pulses
+    for (int i = 0; i < d->rows && i < 14; ++i)    // the area colour of each row, dimmed
+        col[i] = d->colour[i] ? 16 + d->colour[i] : 16 + 1;
+    col[row] = (col[row] & 15) ? (col[row] & 15) : 1;   // the row shown: bright
     col[14] = x->parts[x->sel].plugin == "pdoly8" ? 0 : base[13];
     col[15] = base[15];
 }
@@ -991,8 +991,8 @@ void lk_refresh(t_eps* x, bool force) {
             outlet_float(x->info, fv[i]);
         }
         for (int i = 0; i < 16; ++i) {
-            // the slot shown: white; a slot in use: purple; empty: off; pad 16 back: dim white
-            const int c = i == 15 ? 17 : i == x->modSlot ? 1 : x->mod[i].in >= 0 ? 8 : 0;
+            // the slot shown: white; a slot in use: sky (modulation); empty: off; pad 16 back: purple
+            const int c = i == 15 ? 8 : i == x->modSlot ? 1 : x->mod[i].in >= 0 ? 14 : 0;
             if (!force && c == x->ledSent[i]) continue;
             x->ledSent[i] = c;
             outlet_float(x->info, 0x90 | ((x->padch - 1) & 15));
@@ -1046,8 +1046,7 @@ void lk_refresh(t_eps* x, bool force) {
         col[7] = x->local ? 17 : 2;                  // pad 8 LOCAL: dim white on, red off
         bool any = false;
         for (const ModSlot& m : x->mod) any = any || m.in >= 0;
-        col[4] = any ? 8 + 64 : 8;                   // pad 5 MOD: purple, pulsing while a slot is in use (purple
-                                                     // dimmed is black with the firmware's sixteenth)
+        col[4] = any ? 14 + 64 : 14;                 // pad 5 MOD: sky (modulation), pulsing while a slot is in use
     }
     for (int i = 0; i < 16; ++i) {
         if (!force && col[i] == x->ledSent[i]) continue;

@@ -558,15 +558,15 @@ void fxt_colours(t_eps* x, int col[16]) {
     const t_eps::Fx& F = *x->fx;
     for (int i = 0; i < 16; ++i) col[i] = kFxtOff;
     if (x->lk->mode == eps::Surface::Play) {
-        col[0] = kFxtGreen + (T.slot == 0 ? kFxtPulse : 0);
+        col[0] = kFxtCyan + (T.slot == 0 ? kFxtPulse : 0);   // effects: cyan
         for (int q = 0; q < 2; ++q)
             col[1 + q] = (fx3_def(x, q) ? kFxtCyan : kFxtDim + kFxtCyan) + (T.slot == 1 + q ? kFxtPulse : 0);
         col[9] = kFxtDim + kFxtOrange;
-        col[15] = kFxtBlue;
+        col[15] = kFxtPurple;                        // MODE
         return;
     }
     const int pages = T.slot == 0 ? (F.m.loaded() ? int(fx_pages(F.m).size()) : 0) : (fx3_def(x, cp) ? fx3_def(x, cp)->pages : 0);
-    const int c = T.slot == 0 ? kFxtGreen : kFxtCyan;
+    const int c = kFxtCyan;                          // effects: cyan (EPS, SEND 1, SEND 2 by their pads)
     for (int i = 0; i < std::min(pages, 14); ++i) col[i] = i == T.page ? c + kFxtPulse : kFxtDim + c;
     col[14] = T.cmdArm > 0 && clock_gettimesince(0) - T.cmdArm < 3 * eps::Surface::kTwiceMs ? kFxtWhite + kFxtFlash : kFxtDim + kFxtWhite;
     col[15] = kFxtPurple;

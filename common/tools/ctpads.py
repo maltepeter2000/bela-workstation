@@ -32,7 +32,7 @@ leds.
 
 Pad colours, the same in every instrument (by the pad's message, see color()):
 
-    factory +/-  blue        user +/- and save  green (the user bank)
+    factory +/-  blue        user +/-  green (load)       save  white (as eps~)
     init  orange (flashing while armed)     save flashing while it asks, white when stored
     own pads     purple      free pads  dark (velocity 16: black, not the Launchkey's own LED)
 
@@ -66,7 +66,7 @@ OFF, WHITE, RED, ORANGE, YELLOW, GREEN, CYAN, BLUE, PURPLE = range(9)
 # Launchkey's own LED, which lights it.
 DARK = 16
 FLASH, PULSE = 32, 64
-COLORS = {"presetstep": BLUE, "userstep": GREEN, "init": ORANGE, "save": GREEN}
+COLORS = {"presetstep": BLUE, "userstep": GREEN, "init": ORANGE, "save": WHITE}   # as eps~: white save, green load
 STORE_TIMEOUT_MS = 10000
 OWN_COLOR = PURPLE
 SAVE_ACK_MS = 600

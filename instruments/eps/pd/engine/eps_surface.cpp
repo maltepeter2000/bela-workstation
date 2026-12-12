@@ -19,7 +19,14 @@ constexpr int kWhite = 1, kRed = 2, kOrange = 3, kYellow = 4, kGreen = 5, kCyan 
 constexpr int kDim = 16, kFlash = 32, kPulse = 64;
 // EDIT, top row: a colour of its own for each area (dimmed, bright when its page is shown):
 // INST white, LAYER yellow, WAVE cyan, PITCH pink, FILTER lime, AMP amber, LFO sky, ENV magenta
-constexpr int kAreaColour[8] = {1, 4, 6, 9, 10, 13, 14, 12};
+// One colour per job, in eps~ and in every plugin (the same areas):
+// white PERFORM / CMD / SEL, yellow oscillator and voice (WAVE, PITCH), green FILTER, amber AMP,
+// magenta envelopes, sky modulation (LFO, MOD matrix), cyan effects, teal setup (INST, LAYER);
+// actions: green open / load, orange INIT (flashing while it waits for the second press), red
+// sampling, purple MODE / back (never dimmed), navigation cyan / orange / pink.
+// Order: INST LAYER WAVE PITCH FILTER AMP LFO ENV
+constexpr int kTeal = 11, kMagenta = 12, kAmber = 13, kSky = 14;
+constexpr int kAreaColour[8] = {kTeal, kTeal, kYellow, kYellow, kGreen, kAmber, kSky, kMagenta};
 
 int sampleColour(int rec) {
     switch (rec) {
@@ -264,14 +271,14 @@ void Surface::colours(const Status &st, double now, int out[16]) const {
         out[0] = out[8] = kDim + kCyan;               // > < through the folder
         out[3] = out[11] = kDim + kPink;              // PAT> PAT<
         out[1] = out[9] = kDim + kOrange;             // TRK> <TRK
-        out[2] = now - initArm_ < kTwiceMs ? kWhite + kFlash : avail;
+        out[2] = now - initArm_ < kTwiceMs ? kOrange + kFlash : kDim + kOrange;   // INIT
         out[10] = saveTo ? kWhite + kFlash : avail;
         if (delAsk) out[12] = kRed + kFlash;          // SEL: yes, delete
         out[6] = st.navDir ? kGreen : kDim + kGreen;  // OPEN: bright on a folder, dim on a patch
-        out[14] = st.navTop ? kOff : kDim + kYellow;  // EXIT
+        out[14] = st.navTop ? kOff : kDim + kCyan;    // EXIT (up a folder: navigation)
         out[5] = sampleColour(st.rec);
         out[12] = selHeld ? kWhite : avail;
-        out[15] = kBlue;
+        out[15] = kPurple;                            // MODE
         return;
     }
     const int a = kPages[page].area;
@@ -281,11 +288,11 @@ void Surface::colours(const Status &st, double now, int out[16]) const {
     for (int e = 0; e < 3; ++e) out[7 + e] = kAreaColour[7] + (a == 7 && st.env == e ? on : kDim);
     if (a == kAreaCommand && cmdArea == 7) out[7 + st.env] = kAreaColour[7] + kFlash;   // ENV's commands
     if (a == kAreaPTable) out[3] = kAreaColour[3] + kFlash;                                // EDIT PITCH TABLE
-    out[10] = kDim + kYellow;                        // L>
-    if (st.fxSystem) {
-        out[11] = a == kAreaFxType ? kGreen + on : kDim + kGreen;
+    out[10] = kDim + kTeal;                          // L> (the layers: setup)
+    if (st.fxSystem) {                               // the effect: cyan
+        out[11] = a == kAreaFxType ? kCyan + on : kDim + kCyan;
         out[12] = st.fxPages <= 0 && a != kAreaFxCmd ? kOff
-                : a == kAreaFxCmd ? kGreen + kFlash : a == kAreaEffect ? kGreen + on : kDim + kGreen;
+                : a == kAreaFxCmd ? kCyan + kFlash : a == kAreaEffect ? kCyan + on : kDim + kCyan;
     }
     out[14] = a == kAreaSample && st.rec == 0 ? kRed : sampleColour(st.rec);
     if (st.cmd == 1) out[13] = kWhite + kPulse;
