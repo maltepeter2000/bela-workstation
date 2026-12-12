@@ -1280,6 +1280,7 @@ bool lk_encoder(t_eps* x, int cc, int v) {
         else if (enc == 3) m.amt = std::clamp(int(std::lround(v * 200.0 / 127.0)) - 100, -100, 100);
         else if (enc == 4) m.bi = v >= 64;
         else return true;
+        x->modDirty = true;
         static const char* const kField[5] = {"CV IN", "TRACK", "TARGET", "AMOUNT", "RANGE"};
         mod_show(x, kField[enc]);
         return true;

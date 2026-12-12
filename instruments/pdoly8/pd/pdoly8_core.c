@@ -881,11 +881,14 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
         mg_hz *= 1.0f + 0.1f * e->drift * clampf(e->mg_dr, -2.0f, 2.0f);
         dr_oct = 0.2f * e->drift * e->f_dr;
     } else for (int t = 0; t < P8_TG; t++) e->tg[t].dfac = 1.0f;
-    /* timbre position moved by the MG (per block) */
-    const int fmod = e->sm.hm > 1e-3f || e->h_m > 0.0f;
+    /* timbre position moved by the MG and a CV (per block; the CV's mean) */
+    float tim_cv = 0.0f;
+    if (e->cvm[P8_CVM_TIMBRE]) { for (unsigned i = 0; i < n; i++) tim_cv += e->cvm[P8_CVM_TIMBRE][i]; tim_cv /= (float)n; }
+    const int fmod = e->sm.hm > 1e-3f || e->h_m > 0.0f || e->cvm[P8_CVM_TIMBRE] || e->tim_was;
+    e->tim_was = e->cvm[P8_CVM_TIMBRE] != 0;
     if (fmod)
         for (int g = 0; g < 2; g++)
-            foot_targets(e, g, clampf(e->har[g] + e->sm.hm * e->mg_val, 0.0f, 127.0f), 0.0f, 0.0f);
+            foot_targets(e, g, clampf(e->har[g] + e->sm.hm * e->mg_val + tim_cv, 0.0f, 127.0f), 0.0f, 0.0f);
     /* Walsh loop position moved by the MG and DEG3 (per block) */
     if (fmod || e->sm.wsm > 1e-3f || fabsf(e->sm.wse) > 1e-3f || e->ws_m > 0.0f || e->ws_e != 0.0f)
         for (int g = 0; g < 2; g++)
@@ -955,6 +958,23 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
             swp = exp2f(clampf(e->sm.swp + e->sm.swe * e->e3n + e->sm.swm * mg_tri, -48.0f, 96.0f) / 12.0f);
         if (e->xm_e != 0.0f || e->xm_m != 0.0f)              /* cross mod moved by DEG3 and the MG */
             fm_i[0] = clampf(clampf(e->sm.fm[0], 0.0f, 16.0f) + e->xm_e * e->e3n + e->xm_m * mg_tri, 0.0f, 16.0f);
+        /* CV modulation (per sample) */
+        float cv_pm = 1.0f;
+        if (e->cvm[P8_CVM_PITCH]) cv_pm = exp2f(clampf(e->cvm[P8_CVM_PITCH][i], -8.0f, 8.0f));
+        if (e->cvm[P8_CVM_XMOD]) {
+            const float b = (e->xm_e != 0.0f || e->xm_m != 0.0f) ? fm_i[0] : clampf(e->sm.fm[0], 0.0f, 16.0f);
+            fm_i[0] = clampf(b + 16.0f * e->cvm[P8_CVM_XMOD][i], 0.0f, 16.0f);
+        } else if (e->xm_cv) fm_i[0] = clampf(e->sm.fm[0], 0.0f, 16.0f);
+        e->xm_cv = e->cvm[P8_CVM_XMOD] != 0;
+        if (e->cvm[P8_CVM_RING]) ring = clampf(clampf(e->sm.ring, 0.0f, 1.0f) + e->cvm[P8_CVM_RING][i], 0.0f, 1.0f);
+        else if (e->ring_cv) ring = clampf(e->sm.ring, 0.0f, 1.0f);
+        e->ring_cv = e->cvm[P8_CVM_RING] != 0;
+        if (e->cvm[P8_CVM_PWM])
+            for (int g = 0; g < 2; g++) wcur[g] = clampf(wcur[g] + 0.47f * e->cvm[P8_CVM_PWM][i], 0.03f, 0.97f);
+        if (e->cvm[P8_CVM_RES]) vk = vcf_k(clampf(e->sm.res + 15.0f * e->cvm[P8_CVM_RES][i], 0.0f, 15.0f));
+        else if (e->res_cv) vk = vcf_k(e->sm.res);
+        e->res_cv = e->cvm[P8_CVM_RES] != 0;
+        const float cv_vca = e->cvm[P8_CVM_VCA] ? clampf(1.0f + e->cvm[P8_CVM_VCA][i], 0.0f, 2.0f) : 1.0f;
         float t16[P8_VOICES][P8_RMAX]; int n16[P8_VOICES] = {0, 0, 0, 0};
         float rs0[P8_VOICES] = {1.0f, 1.0f, 1.0f, 1.0f};    /* ring: 16' of DCO1 at the start of the sample */
         if (ring > 0.0f) for (int k = 0; k < P8_VOICES; k++)
@@ -980,7 +1000,7 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
                 continue;
             }
             /* counter steps: band-limited edges */
-            float clk = clk0 * cf * (slave ? det * swp : 1.0f) * g->dfac;
+            float clk = clk0 * cf * cv_pm * (slave ? det * swp : 1.0f) * g->dfac;
             float inc = 2.0f * clk / g->counter * inv_fs;
             if (g->glide != 0.0f) {                          /* portamento */
                 inc *= exp2f(g->glide / 1200.0f);
@@ -990,7 +1010,7 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
             int generic = pwm;
             /* linear FM, through zero: cross mod (DCO2 -> DCO1, fm_i[0]) and the external
              * signal (both DCOs, fm_i[1]) */
-            if ((!slave && fm_i[0] > 0.0f) || (fm_i[1] > 0.0f && e->fm_in)) {
+            if ((!slave && fm_i[0] > 0.0f) || (fm_i[1] > 0.0f && (e->fm_in || e->cvm[P8_CVM_EXTFM]))) {
                 float a = 0.0f;
                 if (!slave && fm_i[0] > 0.0f) {              /* DCO2 of the same voice: its foot shape, +-1, */
                     const unsigned h2 = tg_bits(&e->tg[k + 4]);   /* without its level or envelope (Jupiter-8 X-MOD) */
@@ -998,7 +1018,9 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
                     for (int f = 0; f < P8_FEET; f++) m += e->Wm[1][f] * (((h2 >> (3 - f)) & 1u) ? 1.0f : -1.0f);
                     a += fm_i[0] * m;
                 }
-                if (fm_i[1] > 0.0f && e->fm_in) a += fm_i[1] * clampf(e->fm_in[i], -2.0f, 2.0f);
+                if (fm_i[1] > 0.0f && (e->fm_in || e->cvm[P8_CVM_EXTFM]))   /* the inlet and / or a CV */
+                    a += fm_i[1] * clampf((e->fm_in ? e->fm_in[i] : 0.0f)
+                                          + (e->cvm[P8_CVM_EXTFM] ? e->cvm[P8_CVM_EXTFM][i] : 0.0f), -2.0f, 2.0f);
                 inc *= 1.0f + a;
                 generic = 1;
             }
@@ -1036,7 +1058,8 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
         deg_tick(e, &e->deg3, 2);
         const float e3 = deg_level(e->deg3.amp);
         e->e3n = e3 / 31.0f;
-        float oct = e->sm.cut + cut_rel + eg_oct * e3 / 31.0f + e->sm.mgv * mg_tri + dr_oct;
+        float oct = e->sm.cut + cut_rel + eg_oct * e3 / 31.0f + e->sm.mgv * mg_tri + dr_oct
+                  + (e->cvm[P8_CVM_CUTOFF] ? e->cvm[P8_CVM_CUTOFF][i] : 0.0f);
         float fc = exp2f(oct) ;
         fc = fc < 20.0f ? 20.0f : fc > fc_max ? fc_max : fc;
         const float vg = tanf(P8_PI * fc * inv_fs), VG = vg / (1.0f + vg), VB = 1.0f / (1.0f + vg);
@@ -1077,7 +1100,7 @@ void p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n)
                 y = x - e->dc_x[c] + e->dc_k * e->dc_y[c];
                 e->dc_x[c] = x; e->dc_y[c] = y;
             }
-            o[c] = y;
+            o[c] = y * cv_vca;                               /* CV: VCA */
         }
         if (ddl_on || e->ddl_fb > 0.0f) {
             if (e->ddl_glide) e->ddl_ms_s += 0.0003f * (e->ddl_ms - e->ddl_ms_s);   /* glide, about 70 ms at 48 kHz */

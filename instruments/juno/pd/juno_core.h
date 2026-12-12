@@ -78,6 +78,9 @@ public:
 
     void set_sample_rate(float sr);
     void render(float* left, float* right, int frames);
+    // CV modulation for the next render: per target (pitch, cutoff, res, pwm, vca; see juno.h)
+    // a buffer of frames, or null
+    void set_cvmod(const float* const* bufs);
 
     void note_on(int note, float velocity);   // velocity 0..1
     void note_off(int note);

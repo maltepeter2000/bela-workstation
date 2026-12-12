@@ -97,6 +97,8 @@ EDITOR = [
 
 INLETS = [
     "1 <pitch> <velocity> and the messages below.",
+    "2 signal: external FM (extfm).",
+    "3-10 signal: CV 1-8 (0..1), audio-rate modulation (cvmod).",
 ]
 
 OUTLETS = [
@@ -124,6 +126,10 @@ MESSAGES = [
     "<pitch> <velocity>, note <p> <v>: note on/off (0 = off)",
     "<p> <v> <channel>: from [notein], filtered by ch1",
     "<setting> <value>: e.g. cut 60 (all names: Controls)",
+    "cvmod <target> <cv> <amount> <bi>: CV cv (1-8) moves",
+    "  target per sample: PITCH (4 oct at 100), CUTOFF (8 oct),",
+    "  RES, PWM, VCA, EXTFM, XMOD, RING, TIMBRE (per block);",
+    "  amount -100..100, bi 1: middle = 0; cvmod clear",
     "ctl <index> <0-127>, params v0 v1 ...: set by index",
     "delay flanger / chorus1 / chorus2 / slap / long / off",
     "bend <-1..1>: pitch bend of all voices, times bnd semitones",

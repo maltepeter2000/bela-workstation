@@ -765,6 +765,9 @@ constexpr int kCvIns = 8, kModSlots = 15, kModSel = 16;   // trk kModSel (= kPar
 struct ModSlot { int in = -1, trk = kModSel, tgt = 0, amt = 0; bool bi = false; };
 const char* const kModEps[] = {"WHEEL", "PEDAL", "XCTRL", "PRESS"};
 const char* const kModTx[] = {"WHEEL", "BREATH", "FOOT"};
+// the plugins with audio-rate CV inputs (cvmod): the routes go to them, they modulate per sample
+const char* const kModJuno[] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA"};
+const char* const kModP8[] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA", "EXTFM", "XMOD", "RING", "TIMBRE"};
 const int kModTxCc[] = {1, 2, 4};
 
 struct Loader {
@@ -1096,6 +1099,8 @@ struct t_eps {
     int modTxWant[kParts][3], modTxSent[kParts][3];
     t_clock* modclock;
     bool modView;                        // the MOD view on the Launchkey (PLAY pad 5)
+    bool modDirty;                       // the routes of the audio-rate plugins: to be sent again
+    int modSentSel;                      // the selected track they were sent for (SEL)
     int modSlot;                         // its slot shown
     int local;                           // local 0 ("local off"): the keys (inlet 3) play nothing, notes come
                                          // only from the sequencer (midiin); pads and encoders work as ever
@@ -2626,6 +2631,7 @@ void perf_load(t_eps* x, const std::string& name) {
         m.amt = std::clamp(v[4], -100, 100);
         m.bi = v[5] != 0;
     }
+    x->modDirty = true;
     auto split = [](const std::string& r, std::string& file, std::string& p) {
         const size_t bar = r.find('|');
         file = r.substr(0, bar);
@@ -3964,6 +3970,7 @@ void plug_set(t_eps* x, int k, const std::string& nm) {
     if (nm == P.plugin) return;
     if (!nm.empty() && part_sampler(x, k)) delete_part(x, k, true);
     P.plugin = nm;
+    x->modDirty = true;                              // its CV routes (audio-rate plugins)
     P.name.clear();
     t_atom a[2];
     SETFLOAT(&a[0], k + 1);
@@ -5134,6 +5141,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         if (argc >= 4) m.tgt = std::max(0, int(atom_getfloat(argv + 3)) - 1);
         if (argc >= 5) m.amt = std::clamp(int(atom_getfloat(argv + 4)), -100, 100);
         if (argc >= 6) m.bi = atom_getfloat(argv + 5) != 0;
+        x->modDirty = true;
         post("eps~: mod %d: %s", i + 1, mod_text(x, i).c_str());
         lk_refresh(x, false);
     } else if (is("cv")) {
@@ -5902,6 +5910,8 @@ int mod_targets(const t_eps* x, int k, const char* const** names) {
     const std::string& pl = x->parts[k].plugin;
     if (pl.empty()) { *names = kModEps; return 4; }
     if (pl == "tx81z") { *names = kModTx; return 3; }
+    if (pl == "juno") { *names = kModJuno; return 5; }
+    if (pl == "pdoly8") { *names = kModP8; return 9; }
     *names = nullptr;
     return 0;
 }
@@ -5947,8 +5957,37 @@ void mod_block(t_eps* x, int n) {
 
 bool plug_midi(t_eps* x, int k, int status, int d1, int d2);
 
-// every 5 ms: the tx81z controllers that changed (as MIDI; nothing while no slot drives them)
+bool mod_audio_plugin(const std::string& pl) { return pl == "juno" || pl == "pdoly8"; }
+
+// the routes to the audio-rate plugins (juno, pdoly8): cvmod clear, cvmod <target> <cv> <amount> <bi>
+void mod_send_routes(t_eps* x) {
+    for (int k = kPlugFirst; k < kParts; ++k) {
+        if (!mod_audio_plugin(x->parts[k].plugin)) continue;
+        auto send = [&](std::initializer_list<t_atom> v) {
+            std::vector<t_atom> a(v);
+            outlet_anything(x->info, gensym("plugctl"), int(a.size()), a.data());
+        };
+        t_atom h[3];
+        SETFLOAT(&h[0], k + 1); SETSYMBOL(&h[1], gensym("cvmod")); SETSYMBOL(&h[2], gensym("clear"));
+        send({h[0], h[1], h[2]});
+        for (const ModSlot& m : x->mod) {
+            if (m.in < 0 || !m.amt || mod_track(x, m) != k) continue;
+            const char* const* nm;
+            if (m.tgt >= mod_targets(x, k, &nm)) continue;
+            t_atom a[6];
+            SETFLOAT(&a[0], k + 1); SETSYMBOL(&a[1], gensym("cvmod")); SETSYMBOL(&a[2], gensym(nm[m.tgt]));
+            SETFLOAT(&a[3], m.in + 1); SETFLOAT(&a[4], m.amt); SETFLOAT(&a[5], m.bi ? 1 : 0);
+            send({a[0], a[1], a[2], a[3], a[4], a[5]});
+        }
+    }
+    x->modDirty = false;
+    x->modSentSel = x->sel;
+}
+
+// every 5 ms: the tx81z controllers that changed (as MIDI; nothing while no slot drives them),
+// the routes of the audio-rate plugins when the matrix, a plugin or the selected track changed
 void mod_tick(t_eps* x) {
+    if (x->modDirty || x->modSentSel != x->sel) mod_send_routes(x);
     for (int k = kPlugFirst; k < kParts; ++k) {
         if (x->parts[k].plugin != "tx81z") continue;
         const int ch = std::max(1, x->parts[k].channel);
@@ -6302,6 +6341,8 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     for (ModSlot& m : x->mod) m = ModSlot();
     x->modView = false;
     x->modSlot = 0;
+    x->modDirty = true;
+    x->modSentSel = -1;
     x->modclock = clock_new(x, reinterpret_cast<t_method>(mod_tick));
     clock_delay(x->modclock, 5);
     x->pbuf = new std::vector<float>[2 * kPlugTracks];

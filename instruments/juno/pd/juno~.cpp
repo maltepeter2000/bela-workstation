@@ -78,6 +78,7 @@ extern "C" {
 
 #include "juno_core.h"
 #include "../../../common/gfx/lkgfx_pd.h"
+#include "../../../common/gfx/cvmod.h"
 
 namespace {
 
@@ -121,7 +122,15 @@ struct t_juno {
     int thru;                  // pass incoming MIDI on to outlet 3
     int store_to;              // savearm .. save: the user slot chosen, -1 none
     lkg_pd_t* gfx;             // Launchkey pictures (common/gfx): 1 ADSR, 2 filter, 3 the DCO wave
+    cvmod_t* cvm;              // CV modulation: inlets 4-11 (CV 1-8), the routes (cvmod)
+    t_sample* cvin[CVMOD_INS];
+    std::vector<float>* cvbuf; // one block per target
 };
+
+// the CV modulation targets (eps~'s MOD matrix) and their units at 100 %
+const char* const kCvmName[] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA"};
+const float kCvmScale[] = {4.0f, 8.0f, 1.0f, 1.0f, 1.0f};
+constexpr int kCvm = 5;
 
 // ---- data files -------------------------------------------------------------
 // Nothing is needed. Juno-106 banks (*.syx) beside the external join the
@@ -474,6 +483,12 @@ void juno_command(t_juno* x, t_symbol* s, int argc, t_atom* argv) {
         echo = false;
     } else if (is("sysexdump")) {
         y.dump_sysex(out_sysex, x, x->txchannel - 1);
+    } else if (is("cvmod")) {    // cvmod clear | cvmod <target> <cv 1-8> <amount -100..100> <bi 0|1>
+        if (argc >= 1 && argv[0].a_type == A_SYMBOL && atom_getsymbol(argv) == gensym("clear")) { cvmod_clear(x->cvm); return; }
+        if (argc < 3 || argv[0].a_type != A_SYMBOL) return;
+        if (cvmod_add(x->cvm, atom_getsymbol(argv)->s_name, static_cast<int>(atom_getfloat(argv + 1)), atom_getfloat(argv + 2),
+                      argc > 3 && atom_getfloat(argv + 3) != 0, kCvmName, kCvm) < 0)
+            pd_error(x, "juno~: cvmod: no target '%s'", atom_getsymbol(argv)->s_name);
     } else if (is("check")) {    // check: what the voice assignment did since the last check
         post("juno~ check: %s", y.check().c_str());
     } else if (is("thru")) {
@@ -623,13 +638,28 @@ t_int* juno_perform(t_int* w) {
     t_sample* l = reinterpret_cast<t_sample*>(w[2]);
     t_sample* r = reinterpret_cast<t_sample*>(w[3]);
     const int n = static_cast<int>(w[4]);
+    float* ob[kCvm];
+    int use[kCvm] = {};
+    const float* ci[CVMOD_INS];
+    for (int c = 0; c < CVMOD_INS; ++c) ci[c] = x->cvin[c];   // read before an output is written
+    if (static_cast<int>(x->cvbuf->size()) >= kCvm * n) {
+        for (int t = 0; t < kCvm; ++t) ob[t] = x->cvbuf->data() + t * n;
+        cvmod_block(x->cvm, ci, n, ob, use, kCvmScale, kCvm);
+    }
+    const float* mb[kCvm];
+    for (int t = 0; t < kCvm; ++t) mb[t] = use[t] ? ob[t] : nullptr;
+    x->synth->set_cvmod(mb);
     x->synth->render(l, r, n);
     return w + 5;
 }
 
 void juno_dsp(t_juno* x, t_signal** sp) {
     x->synth->set_sample_rate(sp[0]->s_sr);
-    dsp_add(juno_perform, 4, x, sp[0]->s_vec, sp[1]->s_vec, static_cast<t_int>(sp[0]->s_n));
+    cvmod_set_fs(x->cvm, sp[0]->s_sr);
+    x->cvbuf->assign(static_cast<size_t>(kCvm * sp[0]->s_n), 0.f);
+    // sp[0 .. 7]: CV 1-8, sp[8], sp[9]: left, right
+    for (int c = 0; c < CVMOD_INS; ++c) x->cvin[c] = sp[c]->s_vec;
+    dsp_add(juno_perform, 4, x, sp[CVMOD_INS]->s_vec, sp[CVMOD_INS + 1]->s_vec, static_cast<t_int>(sp[0]->s_n));
 }
 
 // ---- lifetime ---------------------------------------------------------------
@@ -653,6 +683,12 @@ void* juno_new(t_symbol*, int argc, t_atom* argv) {
     x->proxy.pd = juno_proxy_class;
     x->proxy.owner = x;
     inlet_new(&x->obj, &x->proxy.pd, nullptr, nullptr);
+    for (int c = 0; c < CVMOD_INS; ++c)             // inlets 4-11: CV 1-8 (cvmod, eps~'s MOD matrix)
+        inlet_new(&x->obj, &x->obj.ob_pd, &s_signal, &s_signal);
+    x->cvm = new cvmod_t;
+    cvmod_init(x->cvm, sys_getsr());
+    x->cvbuf = new std::vector<float>(static_cast<size_t>(kCvm * 64), 0.f);
+    for (auto& c : x->cvin) c = nullptr;
 
     outlet_new(&x->obj, &s_signal);
     outlet_new(&x->obj, &s_signal);
@@ -667,6 +703,8 @@ void* juno_new(t_symbol*, int argc, t_atom* argv) {
 }
 
 void juno_free(t_juno* x) {
+    delete x->cvm;
+    delete x->cvbuf;
     lkg_pd_free(x->gfx);
     delete x->gfx;
     delete x->synth;

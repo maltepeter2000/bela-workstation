@@ -338,8 +338,10 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     if cv_in:                                    # (first inlet, count): catch~ <name>1 .. (the Bela's
         first, count, name = cv_in               # analog inputs throw~ there; nothing: 0)
         for c in range(count):
-            cv = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 55 + 25 * (c // 4)} catch~ {name}{c + 1};")
+            cv = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 105 + 50 * (c // 4)} catch~ {name}{c + 1};")
             con(cv, 0, jn, first + c)
+            cs = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 80 + 50 * (c // 4)} s~ {name}s{c + 1};")   # for the plugins
+            con(cv, 0, cs, 0)
     if sgi is not None:
         con(sgi, 0, jn, sig_in)
     for m in adc_out:

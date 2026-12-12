@@ -51,7 +51,8 @@ OBJECT = [
     "juno.i~ do not get in each other's way, each has its own editor.",
     "juno~ is the bare engine inside, for patches of your own: inlet 2 "
     "takes the velocity of a note sent as a float, inlet 3 raw MIDI bytes "
-    "from midiin, and the floats of outlet 3 (SysEx, MIDI thru) go to "
+    "from midiin, inlets 4-11 eight CV signals (0..1, audio rate: see cvmod), "
+    "and the floats of outlet 3 (SysEx, MIDI thru) go to "
     "midiout. Open juno.i~ to see the wiring.",
 ]
 
@@ -97,6 +98,11 @@ MESSAGES = [
     "name v: set a control, in the values the panel shows.",
     "name: report it as info.",
     "n name v: set it from a pot or a MIDI CC, 0 to 127.",
+    "cvmod target cv amount bi: CV cv (1-8, inlets 4-11)",
+    "  moves target per sample: PITCH (4 octaves at 100),",
+    "  CUTOFF (8 octaves), RES, PWM, VCA (gain 0..2);",
+    "  amount -100..100, bi 1: the middle is 0. cvmod clear.",
+    "  eps~'s MOD matrix sends these.",
     "ninfo name: report it as info.",
     "preset n: a factory preset, read only.",
     "user n: a slot of the user bank, 0 to 55.",

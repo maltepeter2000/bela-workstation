@@ -96,6 +96,12 @@ typedef struct {
     float   fm;                  /* cross mod (xmod): linear FM index of DCO1 by DCO2, 0..16, through zero above 1 */
     float   fm2;                 /* external FM (extfm): index of both DCOs by fm_in, 0..16 */
     const float *fm_in;          /* external modulator for this block, or 0 */
+    /* CV modulation (epsp MOD matrix, cvmod.h): per sample, for this block, or 0. pitch and
+     * cutoff in octaves, res in 0..1 of its range, pwm in width, vca a gain offset (1 + x),
+     * extfm a modulator like fm_in (depth extfm), xmod in 0..1 of 16, ring 0..1, timbre in
+     * steps of the timbre position (taken per block) */
+    const float *cvm[9];
+    int          tim_was, xm_cv, ring_cv, res_cv;   /* a CV moved it last block: back to its own value */
     float   xm_e, xm_m;          /* DEG3 / MG -> cross mod index, +-16 / 0..16 */
     float   Wm[2][P8_FEET];      /* foot shape per DCO without level (the cross mod modulator) */
     float   pwm_d[2];            /* MG -> pulse width, 0..0.47 */
@@ -212,5 +218,9 @@ void  p8_path_gains(int path, float h, float hsnap, int pfade, float g[P8_FEET],
 float p8_code_hz16(int code, float clock_hz);
 
 void  p8_render(p8_engine_t *e, float *out_l, float *out_r, unsigned n);
+
+/* the CV modulation targets (p8_engine_t::cvm) */
+enum { P8_CVM_PITCH, P8_CVM_CUTOFF, P8_CVM_RES, P8_CVM_PWM, P8_CVM_VCA, P8_CVM_EXTFM, P8_CVM_XMOD,
+       P8_CVM_RING, P8_CVM_TIMBRE, P8_CVM_N };
 
 #endif

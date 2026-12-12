@@ -173,6 +173,10 @@ FX3 = {
 }
 
 
+# the plugins with CV inputs (cvmod.h): their first CV inlet (juno~ 4, pdoly8~ 3, counted from 1)
+CV_IN = {"juno": 3, "pdoly8": 2}
+
+
 def slot_lines():
     """epsp-slot.pd: wires run downwards; the host canvas is filled by messages"""
     L, C = [], []
@@ -219,6 +223,10 @@ def slot_lines():
         objs += [f"throw~ {BS}$1-L", f"throw~ {BS}$1-R", f"s {BS}$1-info"]
         tl = len(objs) - 3
         conns += [(2, 0, tl, 0), (2, 1, tl + 1, 0), (2, 2, tl + 2, 0)]
+        if nm in CV_IN:                                 # the CV inputs (s~ epsp-cvs1..8): audio-rate modulation
+            for c in range(8):
+                objs.append(f"r~ epsp-cvs{c + 1}")
+                conns.append((len(objs) - 1, 0, 2, CV_IN[nm] + c))
         if nm == "pdoly8":                              # its factory programs: plugpre k i
             objs += [f"r {BS}$1-pre", "p8factory"]
             conns += [(len(objs) - 2, 0, len(objs) - 1, 0), (len(objs) - 1, 0, 2, 0)]

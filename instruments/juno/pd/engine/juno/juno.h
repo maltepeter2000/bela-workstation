@@ -79,6 +79,11 @@ public:
      * voice), releases are cut; MONO: one voice, the last key; UNISON: all six on the last
      * key, spread by detune (0..1 = 0..+-25 cents). */
     enum Assign { kPoly1 = 0, kPoly2 = 1, kMono = 2, kUnison = 3 };
+    /* juno~ addition: CV modulation for the next processFloat (per sample, or null): pitch
+     * and cutoff in octaves, resonance and pulse width in their 0..1 range, the VCA as a gain
+     * offset (1 + x) */
+    enum { kCvPitch = 0, kCvCutoff, kCvRes, kCvPwm, kCvVca, kCvCount };
+    const float* cvm_[kCvCount] = {};
     void setAssign(int mode);
     void setUnisonDetune(float amount);
     Check check_;

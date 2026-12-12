@@ -19,6 +19,10 @@
 #include "m_pd.h"
 #include "pdoly8_core.h"
 #include "../../../common/gfx/lkgfx_pd.h"
+#include "../../../common/gfx/cvmod.h"
+/* the CV modulation targets (cvmod, eps~'s MOD matrix) and their units at 100 % */
+static const char *const CVM_NAME[P8_CVM_N] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA", "EXTFM", "XMOD", "RING", "TIMBRE"};
+static const float CVM_SCALE[P8_CVM_N] = {4.0f, 8.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 127.0f};
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -88,6 +92,9 @@ typedef struct _pdoly8 {
     float    tick_ms, bpm;         /* bpm 0 = no tempo yet */
     unsigned rnd;                  /* random voices */
     float   *buf; int bufn;
+    cvmod_t  cvm;                  /* CV modulation: inlets 3-10 (CV 1-8), the routes */
+    t_sample *cvin[CVMOD_INS];
+    float   *cvbuf; int cvbufn;    /* one block per target */
     t_clock *rep_clk;              /* reports changed settings as "info" on outlet 3 */
     unsigned char syx_ram[0xA80];  /* Poly-800 II memory: last dump received or read (template) */
     int      syx_has;              /* syx_ram holds a real dump */
@@ -121,6 +128,15 @@ static t_int *pdoly8_perform(t_int *w)
     float *ol = x->buf, *or_ = x->buf + n, *fi = x->buf + 2 * n;
     for (int i = 0; i < n; i++) fi[i] = in[i];          /* the input may share memory with an output */
     x->e.fm_in = fi;
+    {   /* CV modulation: the targets' buffers (the inlets read before any output is written) */
+        float *ob[P8_CVM_N]; int use[P8_CVM_N];
+        for (int t = 0; t < P8_CVM_N; t++) ob[t] = x->cvbuf + t * n;
+        const float *ci[CVMOD_INS];
+        for (int c = 0; c < CVMOD_INS; c++) ci[c] = x->cvin[c];
+        if (x->cvbufn >= P8_CVM_N * n) cvmod_block(&x->cvm, ci, n, ob, use, CVM_SCALE, P8_CVM_N);
+        else for (int t = 0; t < P8_CVM_N; t++) use[t] = 0;
+        for (int t = 0; t < P8_CVM_N; t++) x->e.cvm[t] = use[t] ? ob[t] : 0;
+    }
     p8_render(&x->e, ol, or_, (unsigned)n);
     x->e.fm_in = 0;
     float g = x->vol_gain;
@@ -137,7 +153,14 @@ static void pdoly8_dsp(t_pdoly8 *x, t_signal **sp)
         x->buf = (float *)resizebytes(x->buf, (size_t)x->bufn * sizeof(float), (size_t)(3 * n) * sizeof(float));
         x->bufn = 3 * n;
     }
-    dsp_add(pdoly8_perform, 5, x, sp[0]->s_vec, sp[1]->s_vec, sp[2]->s_vec, (t_int)n);
+    if (P8_CVM_N * n > x->cvbufn) {
+        x->cvbuf = (float *)resizebytes(x->cvbuf, (size_t)x->cvbufn * sizeof(float), (size_t)(P8_CVM_N * n) * sizeof(float));
+        x->cvbufn = P8_CVM_N * n;
+    }
+    cvmod_set_fs(&x->cvm, sr);
+    /* sp[0]: external FM, sp[1..8]: CV 1-8, sp[9], sp[10]: left, right */
+    for (int c = 0; c < CVMOD_INS; c++) x->cvin[c] = sp[1 + c]->s_vec;
+    dsp_add(pdoly8_perform, 5, x, sp[0]->s_vec, sp[1 + CVMOD_INS]->s_vec, sp[2 + CVMOD_INS]->s_vec, (t_int)n);
 }
 
 /* ------------------------------------------------------- applying values */
@@ -502,6 +525,14 @@ static void out_display(t_pdoly8 *x, t_symbol *name);
 static void apply_perf(t_pdoly8 *x, int i, t_float v);
 static void pdoly8_anything(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
 {
+    if (s == gensym("cvmod")) {    /* cvmod clear | cvmod <target> <cv 1-8> <amount -100..100> <bi 0|1> */
+        if (argc >= 1 && argv[0].a_type == A_SYMBOL && argv[0].a_w.w_symbol == gensym("clear")) { cvmod_clear(&x->cvm); return; }
+        if (argc < 3 || argv[0].a_type != A_SYMBOL) return;
+        if (cvmod_add(&x->cvm, argv[0].a_w.w_symbol->s_name, (int)atom_getfloat(argv + 1), atom_getfloat(argv + 2),
+                      argc > 3 && atom_getfloat(argv + 3) != 0, CVM_NAME, P8_CVM_N) < 0)
+            pd_error(x, "pdoly8~: cvmod: no target '%s'", argv[0].a_w.w_symbol->s_name);
+        return;
+    }
     if (argc < 1) { pd_error(x, "pdoly8~: %s needs a value", s->s_name); return; }
     t_float v = atom_getfloatarg(0, argc, argv);
     if (argv[0].a_type == A_SYMBOL) { pd_error(x, "pdoly8~: %s needs a number", s->s_name); return; }
@@ -1457,6 +1488,11 @@ static void *pdoly8_new(void)
     x->bufn = 3 * 64;
     x->buf = (float *)getbytes((size_t)x->bufn * sizeof(float));
     inlet_new(&x->x_obj, &x->x_obj.ob_pd, &s_signal, &s_signal);   /* inlet 2: external FM signal (extfm) */
+    for (int c = 0; c < CVMOD_INS; c++)                              /* inlets 3-10: CV 1-8 (cvmod) */
+        inlet_new(&x->x_obj, &x->x_obj.ob_pd, &s_signal, &s_signal);
+    cvmod_init(&x->cvm, sr > 0.0f ? sr : 44100.0f);
+    x->cvbufn = P8_CVM_N * 64;
+    x->cvbuf = (float *)getbytes((size_t)x->cvbufn * sizeof(float));
     outlet_new(&x->x_obj, &s_signal);
     outlet_new(&x->x_obj, &s_signal);
     x->x_dump = outlet_new(&x->x_obj, &s_anything);
@@ -1466,6 +1502,7 @@ static void *pdoly8_new(void)
 
 static void pdoly8_free(t_pdoly8 *x)
 {
+    freebytes(x->cvbuf, (size_t)x->cvbufn * sizeof(float));
     clock_free(x->rep_clk);
     lkg_pd_free(&x->gfx);
 #ifdef P8_OLED

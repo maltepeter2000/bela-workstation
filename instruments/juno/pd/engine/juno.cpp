@@ -705,11 +705,26 @@ void Juno::processFloat(float* out_l, float* out_r, int frames)
 
             const float lfo = lfo_.process();
 
+            /* juno~ addition: CV modulation of this sample */
+            JunoVoice::Mod md;
+            const int s = done + i;
+            if (cvm_[kCvPitch]) {
+                const float o = cvm_[kCvPitch][s];
+                md.pitchMul = junoExp2Fast(o < -8.0f ? -8.0f : (o > 8.0f ? 8.0f : o));
+            }
+            if (cvm_[kCvCutoff]) md.cutOct = cvm_[kCvCutoff][s];
+            if (cvm_[kCvRes])    md.res = cvm_[kCvRes][s];
+            if (cvm_[kCvPwm])    md.pwm = cvm_[kCvPwm][s];
+            if (cvm_[kCvVca]) {
+                const float g = 1.0f + cvm_[kCvVca][s];
+                md.vca = g < 0.0f ? 0.0f : (g > 2.0f ? 2.0f : g);
+            }
+
             /* juno~ change: the voices deliver every oversampled sample, the
              * decimation filter runs on all of them and the last is kept. */
             float acc[JUNO_OVERSAMPLE] = {};
             for (int v = 0; v < JUNO_VOICES; ++v)
-                voice_[v].process(vp_, lfo, lfo_.raw(), acc);
+                voice_[v].process(vp_, lfo, lfo_.raw(), acc, md);
 
             /* Six voices at once would otherwise run out of headroom before
              * the filter does. */

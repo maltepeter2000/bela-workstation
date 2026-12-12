@@ -392,6 +392,10 @@ void Synth::render(float* left, float* right, int frames) {
     impl_->engine.processFloat(left, right, frames);
 }
 
+void Synth::set_cvmod(const float* const* bufs) {
+    for (int t = 0; t < Juno::kCvCount; ++t) impl_->engine.cvm_[t] = bufs ? bufs[t] : nullptr;
+}
+
 void Synth::note_on(int note, float velocity) {
     int v = static_cast<int>(std::lround(velocity * 127.0f));
     impl_->engine.noteOn(note, v < 1 ? 1 : (v > 127 ? 127 : v));

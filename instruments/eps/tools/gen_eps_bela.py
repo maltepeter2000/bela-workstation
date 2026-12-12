@@ -164,6 +164,8 @@ def build():
     cva = top.add("adc~ " + " ".join(str(CV_ADC + c) for c in range(8)), 300, 190)
     for c in range(8):
         top.con(cva, c, j, 20 + c)
+        cs = top.add(f"s~ epsp-cvs{c + 1}", 300 + 90 * (c % 4), 215 + 25 * (c // 4))   # the plugins (epsp-slot)
+        top.con(cva, c, cs, 0)
     d = top.add("dac~ 1 2", 10, 270); top.con(j, 0, d, 0); top.con(j, 1, d, 1)
     for k in range(4):
         a_ = top.add(f"dac~ {2 * k + 3} {2 * k + 4}", 10 + 80 * k, 320)

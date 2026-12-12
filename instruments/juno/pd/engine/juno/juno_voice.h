@@ -55,6 +55,10 @@ struct JunoVoiceParams {
     float pitchSemis = 0.0f;
 };
 
+/* juno~ addition: CV modulation of one sample (the same for every voice): the pitch as a
+ * ratio, cutoff in octaves, resonance and pulse width in their 0..1 range, the VCA as a gain */
+struct JunoVoiceMod { float pitchMul = 1.0f, cutOct = 0.0f, res = 0.0f, pwm = 0.0f, vca = 1.0f; };
+
 class JunoVoice
 {
 public:
@@ -171,7 +175,8 @@ public:
      * last sample and ran the decimation filter afterwards on that one value,
      * held -- which is decimation without an anti-alias filter followed by a
      * low-pass on a held signal: aliasing as at 1x, and highs taken away. */
-    void process(const JunoVoiceParams& p, float lfo, float lfoRaw, float* acc)
+    using Mod = JunoVoiceMod;
+    void process(const JunoVoiceParams& p, float lfo, float lfoRaw, float* acc, const Mod& m = Mod())
     {
         float e = env_.process();
         /* The filter always gets the contour; only the amplifier is switched. */
@@ -208,13 +213,13 @@ public:
         float pw;
         switch (p.pwmMode) {
             case 1:  /* manual */
-                pw = JunoDco::widthOf(p.pwm);
+                pw = JunoDco::widthOf(clampMod(p.pwm + m.pwm));
                 break;
             case 2:  /* contour */
-                pw = JunoDco::widthOf(p.pwm * e);
+                pw = JunoDco::widthOf(clampMod(p.pwm * e + m.pwm));
                 break;
             default: /* LFO -- centred, so the width sweeps both ways */
-                pw = JunoDco::widthOf(p.pwm * (0.5f + 0.5f * lfo));
+                pw = JunoDco::widthOf(clampMod(p.pwm * (0.5f + 0.5f * lfo) + m.pwm));
                 break;
         }
         dco_.setPulseWidth(pw);
@@ -228,17 +233,19 @@ public:
                   + p.lfoOct * lfo
                   + p.keyFollow * ((float) note_ - (float) JUNO_CENTER_NOTE)
                                 * (1.0f / 12.0f)
-                  + velOct_ + calOct_;   /* juno~: calOct_ */
+                  + velOct_ + calOct_    /* juno~: calOct_ */
+                  + m.cutOct;            /* juno~: CV */
 
         vcf_.setCutoffOct(oct);
-        vcf_.setResonance(p.resonance * calRes_);   /* juno~: calRes_ */
+        vcf_.setResonance(m.res != 0.0f ? clampMod(p.resonance + m.res) * calRes_
+                                        : p.resonance * calRes_);   /* juno~: calRes_, CV */
 
         /* --- Audio ------------------------------------------------------ */
         /* juno~ addition: the wheel's share, from the LFO before its delay. */
-        const float pitchMul = (p.dcoLfo > 0.0f || p.modLfo > 0.0f)
+        const float pitchMul = ((p.dcoLfo > 0.0f || p.modLfo > 0.0f)
             ? junoExp2Fast((lfo * p.dcoLfo + lfoRaw * p.modLfo)
                            * (JUNO_LFO_DCO_SEMIS / 12.0f))
-            : 1.0f;
+            : 1.0f) * m.pitchMul;                /* juno~: CV */
 
         /* The voice card has a noise floor of its own, and it matters: an
          * IR3109 turned up to self-oscillation sings on its own transistor
@@ -248,13 +255,14 @@ public:
          * oscillation" for a sound source and which carry no waveform at all
          * -- are silent. It sits inside the loop, where the original's is.
          * Far too quiet to hear on a patch that has an oscillator. */
-        const float gain = a * velGain_ * calGain_;   /* juno~: calGain_ */
+        const float gain = a * velGain_ * calGain_ * m.vca;   /* juno~: calGain_, CV */
         for (int os = 0; os < JUNO_OVERSAMPLE; ++os)
             acc[os] += gain * vcf_.process(dco_.process(pitchMul) * 0.4f
                                            + hiss_.white() * JUNO_VCF_NOISE_FLOOR);
     }
 
 private:
+    static float clampMod(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
     JunoDco    dco_;
     JunoFilter vcf_;
     JunoEnv    env_;
