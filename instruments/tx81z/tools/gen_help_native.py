@@ -83,6 +83,7 @@ EDITORS = [
 INLETS = [
     "1 note, cc, pgm, bend messages, raw MIDI (float, list,",
     "  midi <bytes>) and the messages below.",
+    "2-9 signal: CV 1-8 (0..1), audio-rate modulation (cvmod).",
 ]
 
 OUTLETS = [
@@ -110,6 +111,10 @@ MESSAGES = [
     "<float> / list, midi <bytes>: raw MIDI bytes ([midiin]),",
     "  SysEx parameter changes and voice dumps included",
     "bank <I|A|B|C|D> <1-32>: select a voice",
+    "cvmod <target> <cv> <amount> <bi>: CV cv (1-8) moves",
+    "  target per sample: PITCH (4 oct at 100), VCA (gain",
+    "  0..2), BRIGHT (modulator operators +-48 dB); amount",
+    "  -100..100, bi 1: middle = 0; cvmod clear",
     "fm <control> <0-127>, fminfo <control>: FM view",
     "<name> <value>: a voice parameter, TX81Z data value,",
     "  e.g. alg 4, out1 99 (all names: Voice parameters)",

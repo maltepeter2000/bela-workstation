@@ -44,6 +44,9 @@ public:
 	void master_tune(int mt);              // 0..127, 64 = centre
 
 	void render(float *left, float *right, int n);
+	// [tx81zn~] CV modulation for the next render: pitch as a ratio, BRIGHT in the chip's
+	// attenuation units (negative: brighter); see OpzCore
+	void set_cv(float pitch_mul, int32_t mod_att) { m_opz.set_pitch_mul(pitch_mul); m_opz.set_mod_att(mod_att); }
 
 	// every register write (for comparison with the firmware)
 	std::function<void(uint8_t reg, uint8_t val)> on_write;

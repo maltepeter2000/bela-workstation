@@ -39,6 +39,13 @@
 #include "txbank.h"
 #include "../../../common/gfx/lkgfx_pd.h"
 #include "txgfx.h"
+#include "../../../common/gfx/cvmod.h"
+
+// the CV modulation targets (eps~'s MOD matrix, cvmod) and their units at 100 %: PITCH in
+// octaves, VCA a gain offset (1 + x), BRIGHT in dB (the modulator operators louder)
+static const char *const CVM_NAME[] = {"PITCH", "VCA", "BRIGHT"};
+static const float CVM_SCALE[] = {4.0f, 1.0f, 48.0f};
+enum { CVM_PITCH, CVM_VCA, CVM_BRIGHT, CVM_N };
 
 #ifndef _WIN32
 #include <dirent.h>
@@ -90,6 +97,10 @@ struct t_txn
 	// resampler
 	double phase, step;
 	float hl[4], hr[4];
+	cvmod_t *cvm;                     // CV modulation: inlets 2-9 (CV 1-8), the routes
+	t_sample *cvin[CVMOD_INS];
+	std::vector<float> *cvbuf;
+	bool cv_was;                      // PITCH / BRIGHT moved last block
 };
 
 // ---------------------------------------------------------------------------
@@ -544,6 +555,15 @@ static void txn_dumpreq(t_txn *x)
 
 static void txn_anything(t_txn *x, t_symbol *s, int argc, t_atom *argv)
 {
+	if (s == gensym("cvmod"))   // cvmod clear | cvmod <target> <cv 1-8> <amount -100..100> <bi 0|1>
+	{
+		if (argc >= 1 && argv[0].a_type == A_SYMBOL && atom_getsymbol(argv) == gensym("clear")) { cvmod_clear(x->cvm); return; }
+		if (argc < 3 || argv[0].a_type != A_SYMBOL) return;
+		if (cvmod_add(x->cvm, atom_getsymbol(argv)->s_name, (int)atom_getfloat(argv + 1), atom_getfloat(argv + 2),
+		              argc > 3 && atom_getfloat(argv + 3) != 0, CVM_NAME, CVM_N) < 0)
+			pd_error(x, "tx81zn~: cvmod: no target '%s'", atom_getsymbol(argv)->s_name);
+		return;
+	}
 	const t_txparam *p = find_param(s);
 	if (!p || argc < 1 || argv[0].a_type != A_FLOAT) { pd_error(x, "tx81zn~: no method for '%s'", s->s_name); return; }
 	int v = int(std::lround(atom_getfloat(&argv[0])));
@@ -786,6 +806,16 @@ static t_int *txn_perform(t_int *w)
 	t_sample *outl = (t_sample *)(w[2]);
 	t_sample *outr = (t_sample *)(w[3]);
 	int n = (int)(w[4]);
+	// CV modulation: the targets' buffers (the inlets read before an output is written)
+	float *ob[CVM_N];
+	int use[CVM_N] = {0, 0, 0};
+	if ((int)x->cvbuf->size() >= CVM_N * n)
+	{
+		const float *ci[CVMOD_INS];
+		for (int c = 0; c < CVMOD_INS; c++) ci[c] = x->cvin[c];
+		for (int t = 0; t < CVM_N; t++) ob[t] = x->cvbuf->data() + t * n;
+		cvmod_block(x->cvm, ci, n, ob, use, CVM_SCALE, CVM_N);
+	}
 	if (!x->ready)
 	{
 		std::memset(outl, 0, n * sizeof(t_sample));
@@ -793,8 +823,16 @@ static t_int *txn_perform(t_int *w)
 		return w + 5;
 	}
 	const float g = x->gain * (x->vol / 100.0f) * (x->vol / 100.0f);
+	const bool cvp = use[CVM_PITCH] || use[CVM_BRIGHT] || x->cv_was;
+	x->cv_was = use[CVM_PITCH] || use[CVM_BRIGHT];
 	for (int i = 0; i < n; i++)
 	{
+		if (cvp)   // PITCH and BRIGHT in the chip, per sample (neutral again when no route is left)
+		{
+			const float o = use[CVM_PITCH] ? std::clamp(ob[CVM_PITCH][i], -8.0f, 8.0f) : 0.0f;
+			const float db = use[CVM_BRIGHT] ? ob[CVM_BRIGHT][i] : 0.0f;
+			x->eng->set_cv(o != 0.0f ? exp2f(o) : 1.0f, int32_t(std::lround(-db / 0.09375f)));
+		}
 		x->phase += x->step;
 		while (x->phase >= 1.0)
 		{
@@ -812,8 +850,9 @@ static t_int *txn_perform(t_int *w)
 			float c3 = 0.5f * (y[3] - y[0]) + 1.5f * (y[1] - y[2]);
 			return ((c3 * t + c2) * t + c1) * t + c0;
 		};
-		outl[i] = herm(x->hl) * g;
-		outr[i] = herm(x->hr) * g;
+		const float gv = use[CVM_VCA] ? std::clamp(1.0f + ob[CVM_VCA][i], 0.0f, 2.0f) : 1.0f;   // CV: VCA
+		outl[i] = herm(x->hl) * g * gv;
+		outr[i] = herm(x->hr) * g * gv;
 	}
 	return w + 5;
 }
@@ -821,7 +860,11 @@ static t_int *txn_perform(t_int *w)
 static void txn_dsp(t_txn *x, t_signal **sp)
 {
 	if (x->eng) x->step = double(x->eng->sample_rate()) / sp[0]->s_sr;
-	dsp_add(txn_perform, 4, x, sp[0]->s_vec, sp[1]->s_vec, (t_int)sp[0]->s_n);
+	cvmod_set_fs(x->cvm, sp[0]->s_sr);
+	x->cvbuf->assign((size_t)(CVM_N * sp[0]->s_n), 0.f);
+	// sp[0 .. 7]: CV 1-8, sp[8], sp[9]: left, right
+	for (int c = 0; c < CVMOD_INS; c++) x->cvin[c] = sp[c]->s_vec;
+	dsp_add(txn_perform, 4, x, sp[CVMOD_INS]->s_vec, sp[CVMOD_INS + 1]->s_vec, (t_int)sp[0]->s_n);
 }
 
 // ---------------------------------------------------------------------------
@@ -855,6 +898,13 @@ static void *txn_new(t_symbol *, int argc, t_atom *argv)
 	x->step = 1;
 	std::memset(x->hl, 0, sizeof x->hl);
 	std::memset(x->hr, 0, sizeof x->hr);
+	for (int c = 0; c < CVMOD_INS; c++)       // inlets 2-9: CV 1-8 (cvmod, eps~'s MOD matrix)
+		inlet_new(&x->x_obj, &x->x_obj.ob_pd, &s_signal, &s_signal);
+	x->cvm = new cvmod_t;
+	cvmod_init(x->cvm, sys_getsr());
+	x->cvbuf = new std::vector<float>((size_t)(CVM_N * 64), 0.f);
+	for (auto &c : x->cvin) c = nullptr;
+	x->cv_was = false;
 	outlet_new(&x->x_obj, &s_signal);
 	outlet_new(&x->x_obj, &s_signal);
 	x->out_msg = outlet_new(&x->x_obj, 0);
@@ -872,6 +922,8 @@ static void *txn_new(t_symbol *, int argc, t_atom *argv)
 
 static void txn_free(t_txn *x)
 {
+	delete x->cvm;
+	delete x->cvbuf;
 	lkg_pd_free(x->gfx);
 	delete x->gfx;
 	clock_free(x->rep_clock);

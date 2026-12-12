@@ -764,7 +764,9 @@ struct RawMidiIn {
 constexpr int kCvIns = 8, kModSlots = 15, kModSel = 16;   // trk kModSel (= kParts): the selected track
 struct ModSlot { int in = -1, trk = kModSel, tgt = 0, amt = 0; bool bi = false; };
 const char* const kModEps[] = {"WHEEL", "PEDAL", "XCTRL", "PRESS"};
-const char* const kModTx[] = {"WHEEL", "BREATH", "FOOT"};
+// tx81z: the first three as its MIDI controllers (every 5 ms), the others in audio rate (cvmod)
+const char* const kModTx[] = {"WHEEL", "BREATH", "FOOT", "PITCH", "VCA", "BRIGHT"};
+constexpr int kModTxMidi = 3;
 // the plugins with audio-rate CV inputs (cvmod): the routes go to them, they modulate per sample
 const char* const kModJuno[] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA"};
 const char* const kModP8[] = {"PITCH", "CUTOFF", "RES", "PWM", "VCA", "EXTFM", "XMOD", "RING", "TIMBRE"};
@@ -5909,7 +5911,7 @@ int mod_track(const t_eps* x, const ModSlot& m) { return m.trk >= kModSel ? x->s
 int mod_targets(const t_eps* x, int k, const char* const** names) {
     const std::string& pl = x->parts[k].plugin;
     if (pl.empty()) { *names = kModEps; return 4; }
-    if (pl == "tx81z") { *names = kModTx; return 3; }
+    if (pl == "tx81z") { *names = kModTx; return 6; }
     if (pl == "juno") { *names = kModJuno; return 5; }
     if (pl == "pdoly8") { *names = kModP8; return 9; }
     *names = nullptr;
@@ -5930,6 +5932,8 @@ void mod_block(t_eps* x, int n) {
         const int k = mod_track(x, m);
         const char* const* nm;
         if (m.tgt < 0 || m.tgt >= mod_targets(x, k, &nm)) continue;
+        const std::string& pl = x->parts[k].plugin;
+        if (!(pl.empty() || (pl == "tx81z" && m.tgt < kModTxMidi))) continue;   // audio rate: the plugin
         const float c = x->cvS[m.in], v = m.bi ? 2.f * c - 1.f : c;
         sum[k][m.tgt] += float(m.amt) / 100.f * v;
         use[k] = used[k][m.tgt] = true;
@@ -5957,7 +5961,7 @@ void mod_block(t_eps* x, int n) {
 
 bool plug_midi(t_eps* x, int k, int status, int d1, int d2);
 
-bool mod_audio_plugin(const std::string& pl) { return pl == "juno" || pl == "pdoly8"; }
+bool mod_audio_plugin(const std::string& pl) { return pl == "juno" || pl == "pdoly8" || pl == "tx81z"; }
 
 // the routes to the audio-rate plugins (juno, pdoly8): cvmod clear, cvmod <target> <cv> <amount> <bi>
 void mod_send_routes(t_eps* x) {
@@ -5974,6 +5978,7 @@ void mod_send_routes(t_eps* x) {
             if (m.in < 0 || !m.amt || mod_track(x, m) != k) continue;
             const char* const* nm;
             if (m.tgt >= mod_targets(x, k, &nm)) continue;
+            if (x->parts[k].plugin == "tx81z" && m.tgt < kModTxMidi) continue;   // as MIDI (mod_tick)
             t_atom a[6];
             SETFLOAT(&a[0], k + 1); SETSYMBOL(&a[1], gensym("cvmod")); SETSYMBOL(&a[2], gensym(nm[m.tgt]));
             SETFLOAT(&a[3], m.in + 1); SETFLOAT(&a[4], m.amt); SETFLOAT(&a[5], m.bi ? 1 : 0);

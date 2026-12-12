@@ -298,13 +298,15 @@ Slot, Pad 16 führt zurück.
 |---|---|---|
 | E1 | CV IN | CV 1–8, OFF |
 | E2 | TRACK | 1–16, SEL (der gewählte Track) |
-| E3 | ZIEL | EPS-Track: WHEEL, PEDAL, XCTRL, PRESS · TX81Z: WHEEL, BREATH, FOOT · Juno: PITCH, CUTOFF, RES, PWM, VCA · pdoly8: PITCH, CUTOFF, RES, PWM, VCA, EXTFM, XMOD, RING, TIMBRE |
+| E3 | ZIEL | EPS-Track: WHEEL, PEDAL, XCTRL, PRESS · TX81Z: WHEEL, BREATH, FOOT, PITCH, VCA, BRIGHT · Juno: PITCH, CUTOFF, RES, PWM, VCA · pdoly8: PITCH, CUTOFF, RES, PWM, VCA, EXTFM, XMOD, RING, TIMBRE |
 | E4 | STÄRKE | −100 … +100 % |
 | E5 | BEREICH | UNI (0 … 1) / BI (Mitte = 0) |
 
 - EPS-Tracks: Das CV kommt zum MIDI-Wert der Modulationsquelle hinzu und wirkt über die
   Modulationsmatrix des Instruments (PITCH, FILTER FC1/FC2, AMP, PAN, LFO RATE/DEPTH, WAVE MOD).
-- TX81Z: als Mod-Wheel (CC 1), Breath (CC 2), Foot (CC 4), alle 5 ms bei Änderung.
+- TX81Z: WHEEL, BREATH, FOOT als Mod-Wheel (CC 1), Breath (CC 2), Foot (CC 4), alle 5 ms bei
+  Änderung (Routing der Firmware); PITCH, VCA, BRIGHT in Audiorate im Chip-Kern (tx81zn~ Inlets 2–9):
+  PITCH 4 Oktaven bei 100 %, VCA Verstärkung 0 … 2, BRIGHT die Modulator-Operatoren ±48 dB.
 - Juno und pdoly8: in Audiorate. Die CVs liegen als `s~ epsp-cvs1` … `epsp-cvs8` an den
   Plugins an (Inlets juno~ 4–11, pdoly8~ 3–10), eps~ schickt nur die Zuordnung (`cvmod`). Stärke
   100 % = PITCH 4 Oktaven, CUTOFF 8 Oktaven, RES/PWM/XMOD/RING der ganze Bereich, VCA Verstärkung

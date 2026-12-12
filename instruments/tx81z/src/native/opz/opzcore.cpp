@@ -168,12 +168,13 @@ void OpzCore::clock_envelope(Op &o, uint32_t env_counter)
 	}
 }
 
-inline int32_t OpzCore::compute_volume(const Op &o, uint32_t phase, uint32_t am_offset) const
+inline int32_t OpzCore::compute_volume(const Op &o, uint32_t phase, uint32_t am_offset, int32_t extra) const
 {
 	if (o.att > EG_QUIET)
 		return 0;
 	uint32_t sin_att = o.cache.waveform[phase & 0x3ff];
 	uint32_t env = (o.att >> o.cache.eg_shift) + (o.am_enable ? am_offset : 0) + o.cache.total_level;
+	if (extra) { const int32_t e = int32_t(env) + extra; env = uint32_t(e < 0 ? 0 : e); }   // [tx81zn~] CV
 	env = (env < 0x3ff ? env : 0x3ff) << 2;
 	int32_t result = int32_t(attenuation_to_volume((sin_att & 0x7fff) + env));
 	return (sin_att & 0x8000) ? -result : result;
@@ -200,20 +201,22 @@ void OpzCore::output_4op(int ch, int32_t *out)
 	int32_t opmod = 0;
 	if (c.feedback)
 		opmod = (c.fb[0] + c.fb[1]) >> (10 - c.feedback);
-	int32_t op1 = compute_volume(o1, (o1.phase >> 10) + opmod, am);
+	const uint32_t alg = ALGORITHM_OPS[c.algorithm];
+	// [tx81zn~] BRIGHT: the operators that modulate (not added to the output) move by m_mod_att
+	const int32_t ma = m_mod_att;
+	int32_t op1 = compute_volume(o1, (o1.phase >> 10) + opmod, am, (alg & 0x080) ? 0 : ma);
 	c.fb_in = int16_t(op1);
 	if (!c.out_any)
 		return;
 
-	const uint32_t alg = ALGORITHM_OPS[c.algorithm];
 	int16_t opout[8];
 	opout[0] = 0;
 	opout[1] = int16_t(op1);
 	opmod = opout[alg & 1] >> 1;
-	opout[2] = int16_t(compute_volume(o2, (o2.phase >> 10) + opmod, am));
+	opout[2] = int16_t(compute_volume(o2, (o2.phase >> 10) + opmod, am, (alg & 0x100) ? 0 : ma));
 	opout[5] = int16_t(opout[1] + opout[2]);
 	opmod = opout[(alg >> 1) & 7] >> 1;
-	opout[3] = int16_t(compute_volume(o3, (o3.phase >> 10) + opmod, am));
+	opout[3] = int16_t(compute_volume(o3, (o3.phase >> 10) + opmod, am, (alg & 0x200) ? 0 : ma));
 	opout[6] = int16_t(opout[1] + opout[3]);
 	opout[7] = int16_t(opout[2] + opout[3]);
 	int32_t result;
@@ -281,6 +284,8 @@ void OpzCore::generate(int32_t *left, int32_t *right)
 					step = o.memo_step;
 				}
 			}
+			if (m_pitch_mul != 65536)   // [tx81zn~] CV: PITCH
+				step = uint32_t((uint64_t(step) * m_pitch_mul) >> 16);
 			o.phase += step;
 		}
 		if (channel_idle(ch))

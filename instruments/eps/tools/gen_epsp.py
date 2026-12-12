@@ -173,8 +173,8 @@ FX3 = {
 }
 
 
-# the plugins with CV inputs (cvmod.h): their first CV inlet (juno~ 4, pdoly8~ 3, counted from 1)
-CV_IN = {"juno": 3, "pdoly8": 2}
+# the plugins with CV inputs (cvmod.h): their first CV inlet (juno~ 4, pdoly8~ 3, tx81zn~ 2, counted from 1)
+CV_IN = {"juno": 3, "pdoly8": 2, "tx81z": 1}
 
 
 def slot_lines():

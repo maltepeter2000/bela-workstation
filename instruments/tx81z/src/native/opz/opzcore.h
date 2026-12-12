@@ -23,6 +23,12 @@ public:
 	void reset();
 	void write(uint8_t reg, uint8_t data);   // address + data in one call
 	void generate(int32_t *left, int32_t *right);
+	// [tx81zn~] CV modulation (epsp MOD matrix), for the next samples: all phase steps times
+	// pitch_mul (1 = as the chip), the modulator operators' attenuation moved by mod_att (in the
+	// chip's units, 0.09375 dB; negative: brighter). Both at their neutral values the output stays
+	// bit-identical.
+	void set_pitch_mul(float m) { m_pitch_mul = m > 0.0f ? uint32_t(m * 65536.0f + 0.5f) : 0u; }
+	void set_mod_att(int32_t a) { m_mod_att = a; }
 
 private:
 	using Regs = ymfmx::opz_registers;
@@ -52,12 +58,14 @@ private:
 	void clock_keystate(Op &op, uint32_t keystate);
 	void start_attack(Op &op);
 	void clock_envelope(Op &op, uint32_t env_counter);
-	int32_t compute_volume(const Op &op, uint32_t phase, uint32_t am_offset) const;
+	int32_t compute_volume(const Op &op, uint32_t phase, uint32_t am_offset, int32_t extra = 0) const;
 	int32_t compute_noise_volume(const Op &op, uint32_t am_offset) const;
 	void output_4op(int ch, int32_t *out);
 	bool channel_idle(int ch) const;
 
 	Regs m_regs;
+	uint32_t m_pitch_mul = 65536;   // 16.16, CV
+	int32_t m_mod_att = 0;          // CV (BRIGHT)
 	Op m_op[32];        // by operator offset (register order)
 	Chan m_ch[8];
 	uint32_t m_env_counter = 0;
