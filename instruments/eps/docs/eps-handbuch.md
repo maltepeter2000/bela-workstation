@@ -390,7 +390,7 @@ Gespeichert wird immer im Ensoniq-Format, das Original-EPS lädt die Dateien.
 
   | Bedienung | Funktion |
   | --- | --- |
-  | Encoder 1 | das Zeichen an der Cursor-Stelle: Leerzeichen, A–Z, 0–9, - + |
+  | Encoder 1 | das Zeichen an der Cursor-Stelle, die 40 Zeichen des EPS in seiner Reihenfolge: Leerzeichen * - + 0–9 A–Z |
   | Encoder 2 | der Cursor |
   | Pad 1 > / Pad 9 < | Cursor rechts / links (weiß) |
   | Pad 3 INS | ein Leerzeichen einfügen (grün) |

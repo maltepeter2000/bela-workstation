@@ -988,7 +988,9 @@ void lk_plug_colours(t_eps* x, int col[16]) {
 // What is saved: in PERFS a performance; a plugin track its sound into a user slot (the slot chosen
 // in the browser, else the one playing, else the first without a name); SEL + SAVE the bank; else
 // the instrument into the folder shown.
-const char kNameChars[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+";
+// The EPS's own name characters, in its order: the table at $C023ED in the ROM (1.00F), which the
+// name entry steps through (index 0-39, code at $C09E56).
+const char kNameChars[] = " *-+0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 constexpr int kNameCharN = int(sizeof kNameChars) - 1;
 enum { kNameRight = 0, kNameIns = 2, kNameDel = 3, kNameClr = 4, kNameLeft = 8, kNameSave = 10, kNameExit = 14 };
 

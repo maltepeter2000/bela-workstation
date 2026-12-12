@@ -23,8 +23,8 @@
 
 namespace eps {
 
-// A name as the EPS can show and enter it: 12 characters of A-Z 0-9 space * - +
-// (the characters the OS offers in its name fields). Lower case becomes upper
+// A name as the EPS can show and enter it: 12 characters of space * - + 0-9 A-Z
+// (the 40 the name entry offers: the table at $C023ED in the ROM 1.00F). Lower case becomes upper
 // case, '_' a space, everything else '-'.
 std::string ensoniqName(const std::string &s);
 
