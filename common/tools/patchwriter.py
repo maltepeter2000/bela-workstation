@@ -23,9 +23,12 @@ def esc(t):
 class P:
     def __init__(s, name=None, w=700, h=500):
         s.o, s.c, s.name, s.w, s.h = [], [], name, w, h
+        s.width = {}                             # box width in characters (", f N"): object index -> N
 
-    def add(s, txt, x, y, kind="obj"):
+    def add(s, txt, x, y, kind="obj", width=None):
         s.o.append((kind, x, y, txt))
+        if width:
+            s.width[len(s.o) - 1] = width        # e.g. a wide box, so its inlets sit far apart
         return len(s.o) - 1
 
     def msg(s, txt, x, y):
@@ -53,9 +56,15 @@ class P:
             if t.split()[:1] and t.split()[0] in ("cnv",):
                 return None
             ln = len(esc(t).replace("\\", "")) + 4 * t.count("$0-")   # room for a prefix ($0-pad-, instobj)
-            n = min(max(ln, 3), 60)
+            n = s.width.get(i) or min(max(ln, 3), 60)
             rows = -(-ln // n)
         return (x, y, x + n * 6 + 6, y + rows * (FONT + 6) + 2)
+
+    def port(s, i, k, n):
+        """x of outlet (or inlet) k of n of box i: to put the next box right under it"""
+        b = s._box(i)
+        w = (b[2] - b[0]) if b else 20
+        return s.o[i][1] + (0 if n <= 1 else round(k * (w - 8) / (n - 1)))
 
     @staticmethod
     def _signal(t):
@@ -222,14 +231,14 @@ class P:
         for k, x, y, t in s.o:
             if k == "obj" and t.split()[0] == "declare":
                 L.append(f"#X declare {esc(' '.join(t.split()[1:]))};")
-        for k, x, y, t in s.o:
+        for i, (k, x, y, t) in enumerate(s.o):
             if k == "sub":
                 L += t.lines()
                 L.append(f"#X restore {x} {y} pd {t.name};")
             elif k == "text":
                 L.append(f"#X text {x} {y} {esc(t)}, f {min(max(len(t), 10), 100)};")
             else:
-                L.append(f"#X {k} {x} {y} {esc(t)};")
+                L.append(f"#X {k} {x} {y} {esc(t)}" + (f", f {s.width[i]}" if i in s.width else "") + ";")
         for a, o, b, i in s.c:
             L.append(f"#X connect {a} {o} {b} {i};")
         return L

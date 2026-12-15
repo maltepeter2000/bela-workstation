@@ -70,44 +70,60 @@ def midi_sub():
     te = p.add("expr 208 + ($f2 - 1) % 16; $f1", 330, 300); p.con(tp, 0, te, 0)
     tb = p.add("pack f f", 330, 330); p.con(te, 0, tb, 0); p.con(te, 1, tb, 1)
     s.append((tb, 0))
-    out = p.add("s eps-raw", 560, 370)
-    for o, k in s:
-        p.con(o, k, out, 0)
+    for o, k in s:                                  # each into the bus, right under it
+        p.con(o, k, p.add("s eps-raw", p.o[o][1], p.o[o][2] + 30), 0)
     return p
 
 
 def oled_sub():
-    p = G.P("oled", 700, 420)
+    """clean Pd code: the line, the 50 ms tick and the sending, over $0-oline / $0-oshow / $0-ogate"""
+    p = G.P("oled", 700, 520)
     p.note("OLED via O2O (127.0.0.1:7562), one line: eps~'s display title and value - a turned "
            "control, the instrument that plays, Loading, Saved. At most every 50 ms.", 10, 10)
-    ro = p.add("r eps-out", 10, 60)
-    rd = p.add("route display", 10, 90); p.con(ro, 0, rd, 0)
-    # title and value -> one line "title value"
-    li = p.add("list", 200, 90); p.con(rd, 0, li, 0)      # title arrives as the selector
-    tl = p.add("t l l", 10, 115); p.con(li, 0, tl, 0)
-    sv = p.add("list split 1", 120, 140); p.con(tl, 1, sv, 0)
-    fv = p.add("list fromsymbol", 120, 165); p.con(sv, 1, fv, 0)
-    pv = p.add("list prepend 32", 120, 190); p.con(fv, 0, pv, 0)
-    st = p.add("list split 1", 10, 140); p.con(tl, 0, st, 0)
-    ft = p.add("list fromsymbol", 10, 165); p.con(st, 0, ft, 0)
-    ap = p.add("list append", 10, 190); p.con(ft, 0, ap, 0); p.con(pv, 0, ap, 1)
-    sy = p.add("list tosymbol", 10, 215); p.con(ap, 0, sy, 0)
-    line = p.add("symbol", 10, 240); p.con(sy, 0, line, 1)
-    one = p.msg("1", 200, 120); p.con(rd, 0, one, 0)
-    lb = p.add("loadbang", 200, 60)
-    mt = p.add("metro 50", 300, 90); p.con(lb, 0, mt, 0)
-    gate = p.add("spigot", 300, 150); p.con(mt, 0, gate, 0); p.con(one, 0, gate, 1)
-    tb = p.add("t b b", 300, 180); p.con(gate, 0, tb, 0)
-    zero = p.msg("0", 400, 210); p.con(tb, 1, zero, 0); p.con(zero, 0, gate, 1)
-    p.con(tb, 0, line, 0)
-    ls = p.add("list", 10, 270); p.con(line, 0, ls, 0)
-    of = p.add("oscformat display-strings-and-numbers", 10, 300); p.con(ls, 0, of, 0)
-    ps = p.add("list prepend send", 10, 330); p.con(of, 0, ps, 0)
-    lt = p.add("list trim", 10, 360); p.con(ps, 0, lt, 0)
-    ns = p.add("netsend -u -b", 250, 360); p.con(lt, 0, ns, 0)
-    cm = p.msg("connect 127.0.0.1 7562", 450, 300); p.con(lb, 0, cm, 0); p.con(cm, 0, ns, 0)
-    init = p.msg("symbol EPS", 450, 120); p.con(lb, 0, init, 0)
-    p.con(init, 0, line, 1); p.con(init, 0, one, 0)
+    # the line: title and value -> one symbol "title value"
+    p.note("the line", 10, 50)
+    ro = p.add("r eps-out", 10, 80)
+    rd = p.add("route display", 10, 110); p.con(ro, 0, rd, 0)
+    tba = p.add("t b a", 10, 140); p.con(rd, 0, tba, 0)
+    li = p.add("list", 60, 170); p.con(tba, 1, li, 0)      # title arrives as the selector
+    one = p.msg("1", 10, 170); p.con(tba, 0, one, 0)
+    p.con(one, 0, p.add("s $0-ogate", 10, 200), 0)       # something to show
+    tl = p.add("t l l", 60, 200); p.con(li, 0, tl, 0)
+    sv = p.add("list split 1", 170, 230); p.con(tl, 1, sv, 0)
+    fv = p.add("list fromsymbol", 170, 260); p.con(sv, 1, fv, 0)
+    pv = p.add("list prepend 32", 170, 290); p.con(fv, 0, pv, 0)
+    st = p.add("list split 1", 60, 230); p.con(tl, 0, st, 0)
+    ft = p.add("list fromsymbol", 60, 260); p.con(st, 0, ft, 0)
+    ap = p.add("list append", 60, 320); p.con(ft, 0, ap, 0); p.con(pv, 0, ap, 1)
+    sy = p.add("list tosymbol", 60, 350); p.con(ap, 0, sy, 0)
+    p.con(sy, 0, p.add("s $0-oline", 60, 380), 0)
+    # the tick: every 50 ms, when there is something to show
+    p.note("every 50 ms", 350, 50)
+    lb = p.add("loadbang", 350, 80)
+    mt = p.add("metro 50", 350, 110); p.con(lb, 0, mt, 0)
+    rg = p.add("r $0-ogate", 420, 110)
+    gate = p.add("spigot", 350, 140); p.con(mt, 0, gate, 0); p.con(rg, 0, gate, 1)
+    tb = p.add("t b b", 350, 170); p.con(gate, 0, tb, 0)
+    zero = p.msg("0", 410, 200); p.con(tb, 1, zero, 0)
+    p.con(zero, 0, p.add("s $0-ogate", 410, 230), 0)
+    p.con(tb, 0, p.add("s $0-oshow", 350, 230), 0)
+    lb2 = p.add("loadbang", 520, 80)                        # at the start: EPS
+    init = p.msg("symbol EPS", 520, 110); p.con(lb2, 0, init, 0)
+    p.con(init, 0, p.add("s $0-oline", 520, 140), 0)
+    one2 = p.msg("1", 600, 140); p.con(init, 0, one2, 0)
+    p.con(one2, 0, p.add("s $0-ogate", 600, 170), 0)
+    # send it
+    p.note("to O2O", 350, 290)
+    rl = p.add("r $0-oline", 420, 320)
+    rs = p.add("r $0-oshow", 350, 320)
+    line = p.add("symbol", 350, 350); p.con(rs, 0, line, 0); p.con(rl, 0, line, 1)
+    ls = p.add("list", 350, 380); p.con(line, 0, ls, 0)
+    of = p.add("oscformat display-strings-and-numbers", 350, 410); p.con(ls, 0, of, 0)
+    ps = p.add("list prepend send", 350, 440); p.con(of, 0, ps, 0)
+    lt = p.add("list trim", 350, 470); p.con(ps, 0, lt, 0)
+    lb3 = p.add("loadbang", 560, 440)
+    cm = p.msg("connect 127.0.0.1 7562", 560, 470); p.con(lb3, 0, cm, 0)
+    ns = p.add("netsend -u -b", 350, 500); p.con(lt, 0, ns, 0); p.con(cm, 0, ns, 0)
     return p
 
 
@@ -125,22 +141,31 @@ def remote_sub():
 
 
 def build():
-    top = G.P(None, 820, 520)
+    """clean Pd code (skill pd-clean-code): eps~ is a wide box, so each source sits right above its
+    inlet and each sink right below its outlet; messages go over the buses eps (into eps~) and
+    eps-out (out of it). Signals stay cables (an [s~]/[r~] pair could add a block of delay)."""
+    top = G.P(None, 1000, 900)
     top.note("EPS on Bela: eps~ (Ensoniq EPS-16 PLUS sampler with effects) - MIDI in, the Launchkey "
              f"surface (eps~ drives it: pads on channel {PAD_CH}, encoders, display), OLED, OSC "
              f"remote (UDP {OSC_PORT}). eps~ and lkdisplay come from the folder bela-workstation "
              "(branch pd, git pull) in pd-externals; the library (instruments, images, banks, effects, "
-             f"the ROM and OS files) in {LIB}, set below.", 10, 10)
-    top.add("declare -path ../pd-externals/bela-workstation", 600, 60)
-    lb = top.add("loadbang", 300, 60)
-    tb = top.add("t b b", 300, 85); top.con(lb, 0, tb, 0)
+             f"the ROM and OS files) in {LIB}, set below. Generated by tools/gen_eps_bela.py, "
+             "do not edit by hand.", 10, 10)
+    top.add("declare -path ../pd-externals/bela-workstation", 700, 60)
+
+    # ---- setup (top): the library, eps~'s settings, Bela's MIDI ports
+    top.note("setup", 10, 70)
+    lb = top.add("loadbang", 10, 100)
+    tb = top.add("t b b", 10, 130); top.con(lb, 0, tb, 0)
     # THE LIBRARY: its folder on the Bela (a USB stick or SD card), edit this line
-    lh = top.msg(f"library {LIB}", 380, 110); top.con(tb, 0, lh, 0)
+    lh = top.msg(f"library {LIB}", 10, 160); top.con(tb, 0, lh, 0)
+    top.con(lh, 0, top.add("s eps", 10, 190), 0)
     top.note("<- the library's folder on the Bela: change the path here (in the IDE: _main.pd, "
-             "the line with library)", 520, 110)
-    # (midilog 2 checks the notes coming in: problems and a summary every 10 s in the console)
+             "the line with library)", 180, 160)
     # thru 0: the MIDI coming in is not sent out again (it went to the Launchkey: the Cirklon's notes)
-    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midiin hw:2", 300, 140); top.con(tb, 1, st, 0)
+    st = top.msg(f"channel 1, padchannel {PAD_CH}, lkgfxgap {GFX_GAP}, thru 0, lk 1, midiin hw:2", 60, 220)
+    top.con(tb, 1, st, 0)
+    top.con(st, 0, top.add("s eps", 60, 250), 0)
     # Bela opens only hw:1,0,0 (the first device on its USB host port) by itself: the computer over
     # USB (the Bela as a MIDI device, f_midi, hw:0) and a second device on the host port's hub (the
     # Cirklon, hw:2) are opened here. Their channels (17-32, 33-48) fold to 1-16 in [pd midi].
@@ -148,48 +173,70 @@ def build():
     # audio thread; the console was full and eps~'s own messages could not be read)
     # hw:2 (the Cirklon on the hub) is read by eps~ itself (midiin above): Bela's MIDI input came
     # late under load, in bursts up to half a second
-    um = top.msg("; bela_setMidi verbose 0; bela_setMidi hw 0 0 0", 600, 140)
-    top.con(lb, 0, um, 0)
+    lb2 = top.add("loadbang", 450, 190)
+    um = top.msg("; bela_setMidi verbose 0; bela_setMidi hw 0 0 0", 450, 220)
+    top.con(lb2, 0, um, 0)
     top.note("<- MIDI from the computer (USB, hw:0) and a second device on the hub (hw:2, e.g. the "
              "Cirklon): Bela itself opens only hw:1,0,0, the Launchkey must be that one (pads, display). "
-             "amidi -l on the Bela lists the devices", 600, 165)
-    r = top.add("r eps", 10, 70)
-    rr = top.add("r eps-raw", 150, 70)
-    adc = top.add("adc~ 1", 230, 100)
-    j = top.add("eps~", 10, 220)
-    top.con(r, 0, j, 0); top.con(st, 0, j, 0); top.con(lh, 0, j, 0); top.con(rr, 0, j, 2)
-    top.con(adc, 0, j, 3)
+             "amidi -l on the Bela lists the devices", 450, 250)
+
+    # ---- eps~ and what goes into it: each source above its inlet
+    W = 140                                         # eps~ as a wide box: 28 inlets, 15 outlets
+    jy = 640
+    top.note("eps~: messages (bus eps), raw MIDI, the sampling input, the plugin tracks 9-16 "
+             "(epsp-slot: made when loaded, audio back), the 8 CV inputs (MOD matrix)", 10, 330)
+    j = top.add("eps~", 10, jy, width=W)
+    ip = lambda k: top.port(j, k, 28)
+    op = lambda k: top.port(j, k, 15)
+    top.con(top.add("r eps", ip(0), jy - 60), 0, j, 0)
+    top.con(top.add("r eps-raw", ip(2) - 20, jy - 90), 0, j, 2)
+    top.con(top.add("adc~ 1", ip(3), jy - 30), 0, j, 3)
+    for i in range(8):                              # two rows: the boxes are wider than two inlets
+        x, y0 = ip(4 + 2 * i), jy - (300 if i % 2 == 0 else 210)
+        rs = top.add("r eps-out", x, y0)
+        sl = top.add(f"epsp-slot {9 + i}", x, y0 + 30); top.con(rs, 0, sl, 0)
+        top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i)
+        top.con(sl, 2, top.add("s eps", x + 40, y0 + 60), 0)   # what the plugin reports
     # the MOD matrix's CV inputs: the 8 analog inputs into eps~ inlets 21-28 (0..1). In Pd on Bela
     # the analog channels follow the audio channels: the Gem Multi has 10, so adc~ 11-18
-    cva = top.add("adc~ " + " ".join(str(CV_ADC + c) for c in range(8)), 300, 190)
+    adcs = "adc~ " + " ".join(str(CV_ADC + c) for c in range(8))
+    cva = top.add(adcs, ip(20), jy - 30, width=round((ip(27) - ip(20) + 2) / 6))
     for c in range(8):
         top.con(cva, c, j, 20 + c)
-        cs = top.add(f"s~ epsp-cvs{c + 1}", 300 + 90 * (c % 4), 215 + 25 * (c // 4))   # the plugins (epsp-slot)
-        top.con(cva, c, cs, 0)
-    d = top.add("dac~ 1 2", 10, 270); top.con(j, 0, d, 0); top.con(j, 1, d, 1)
+
+    # ---- out of eps~: each sink below its outlet
+    top.note("out: audio 1 2, the AUX outlets (track OUTPUT DAC 3-4 ...: on Bela the channels after "
+             "the two audio outputs), messages (bus eps-out), the FX track's effects SEND 1 / SEND 2 "
+             "(epsp-fx, on the tracks' sends; their output into dac~ 1 2 too)", 10, jy + 60)
+    d = top.add("dac~ 1 2", op(0), jy + 100); top.con(j, 0, d, 0); top.con(j, 1, d, 1)
+    top.con(j, 2, top.add("s eps-out", op(2), jy + 130), 0)
     for k in range(4):
-        a_ = top.add(f"dac~ {2 * k + 3} {2 * k + 4}", 10 + 80 * k, 320)
+        a_ = top.add(f"dac~ {2 * k + 3} {2 * k + 4}", op(3 + 2 * k), jy + 100)
         top.con(j, 3 + 2 * k, a_, 0); top.con(j, 4 + 2 * k, a_, 1)
-    # the plugin tracks 9-16 (epsp): made when loaded (plugin juno / tx81z / pdoly8), audio back
-    for i in range(8):
-        sl = top.add(f"epsp-slot {9 + i}", 10 + 100 * (i % 4), 160 + 25 * (i // 4))
-        top.con(j, 2, sl, 0); top.con(sl, 0, j, 4 + 2 * i); top.con(sl, 1, j, 5 + 2 * i); top.con(sl, 2, j, 0)
-    # the FX track's effects SEND 1 / SEND 2 (sverb~ vrsm-echo~ ...): the tracks' sends (outlets 12-15), to the outputs
-    for q, ox in ((2, 120), (3, 230)):
-        fq = top.add(f"epsp-fx {q}", ox, 245)
-        top.con(j, 2, fq, 0); top.con(j, 11 + 2 * (q - 2), fq, 1); top.con(j, 12 + 2 * (q - 2), fq, 2)
-        top.con(fq, 0, d, 0); top.con(fq, 1, d, 1); top.con(fq, 2, j, 0)
-    so = top.add("s eps-out", 400, 270); top.con(j, 2, so, 0)
-    rf = top.add("route float", 500, 270); top.con(j, 2, rf, 0)
-    mo = top.add("midiout", 500, 350); top.con(rf, 0, mo, 0)
-    lk = top.add("lkdisplay", 590, 310); top.con(rf, 1, lk, 0); top.con(lk, 0, mo, 0)
-    top.note("epsp-fx 2 / 3: SEND 1 / SEND 2 of the FX track (sverb~ vrsm-echo~ ... wet, the tracks' sends). epsp-slot 9-16: the plugin tracks (plugin juno|tx81z|pdoly8 [track]), their externals "
-             "from bela-workstation too. dac~ 3 4 .. 9 10: the tracks with OUTPUT DAC 3-4 ... (on Bela the channels after the "
-             "two audio outputs). midiout, the first MIDI port (the Launchkey): LEDs, encoder "
-             "values, display.", 10, 360)
-    top.sub(midi_sub(), 10, 440)
-    top.sub(oled_sub(), 110, 440)
-    top.sub(remote_sub(), 210, 440)
+    for q in (2, 3):
+        o = 11 + 2 * (q - 2)
+        x = op(o) - 26
+        fq = top.add(f"epsp-fx {q}", x, jy + 160)
+        top.con(top.add("r eps-out", x - 60, jy + 130), 0, fq, 0)
+        top.con(j, o, fq, 1); top.con(j, o + 1, fq, 2)
+        fd = top.add("dac~ 1 2", x, jy + 190); top.con(fq, 0, fd, 0); top.con(fq, 1, fd, 1)
+        top.con(fq, 2, top.add("s eps", x + 60, jy + 190), 0)
+
+    # ---- MIDI out, the CV inputs for the plugins, the subpatches
+    yb = jy + 260
+    top.note("midiout, the first MIDI port (the Launchkey): LEDs, encoder values, display", 10, yb)
+    ro = top.add("r eps-out", 10, yb + 30)
+    rf = top.add("route float", 10, yb + 60); top.con(ro, 0, rf, 0)
+    lk = top.add("lkdisplay", 90, yb + 90); top.con(rf, 1, lk, 0)
+    mo = top.add("midiout", 10, yb + 120); top.con(rf, 0, mo, 0); top.con(lk, 0, mo, 0)
+    top.note("the CV inputs for the plugins (epsp-slot: r~ epsp-cvs1..8)", 400, yb)
+    cvb = top.add(adcs, 400, yb + 30, width=90)
+    for c in range(8):                              # under its outlet, two rows
+        top.con(cvb, c, top.add(f"s~ epsp-cvs{c + 1}", top.port(cvb, c, 8), yb + 60 + 30 * (c % 2)), 0)
+    top.note("subpatches: MIDI from Bela as raw bytes (eps-raw), the OLED, OSC remote", 10, yb + 180)
+    top.sub(midi_sub(), 10, yb + 210)
+    top.sub(oled_sub(), 110, yb + 210)
+    top.sub(remote_sub(), 210, yb + 210)
     return "\n".join(top.lines(top=True)) + "\n"
 
 

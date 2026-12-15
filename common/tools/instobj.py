@@ -205,6 +205,23 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
 
     X, Y = 10, y0
     XR = X + 390                                 # the right column
+    # the external's inlets and outlets: with many (eps~ with plugins and CV) it is a wide box, so
+    # each source sits right above its inlet and each sink right below its outlet
+    ins = [0] + ([sig_in] if sig_in is not None else []) + \
+        ([plugins[3] + 2 * plugins[2] - 1] if plugins else []) + \
+        ([cv_in[0] + cv_in[1] - 1] if cv_in else []) + ([midi[1]] if midi[0] == "raw" else [])
+    outs = [2] + ([2 + 2 * aux_dac] if aux_dac else []) + [fo + 1 for _, fo in (fx or [])]
+    nin, nout = max(ins) + 1, max(outs) + 1
+    ext_w = -(-((nin - 1) * 30 + 2) // 6) if nin > 8 else None     # characters
+    ext_px = ext_w * 6 + 6 if ext_w else 6 * len(ext.split()[0]) + 6
+
+    def pin(k):
+        return X + (round(k * (ext_px - 8) / (nin - 1)) if nin > 1 else 0)
+
+    def pout(k):
+        return X + (round(k * (ext_px - 8) / (nout - 1)) if nout > 1 else 0)
+    if ext_w:                                    # the right column beside the wide external
+        XR = max(XR, X + ext_px + 40)
     parts = ((" \\, controller layer" if cc else "") + (" \\, pads" if pads else "") +
              (" \\, the Launchkey surface in the external" if surface else "") + (" \\, display" if lkdisplay else ""))
     args = "<channel> <pads channel>" if pads or surface else "<channel>"
@@ -230,7 +247,7 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     Y += 40
     inl = add(f"#X obj {X} {Y} inlet;")
     rb = add(f"#X obj {X + 60} {Y} r {bus};")
-    sgi = add(f"#X obj {X + 200} {Y} inlet~;") if sig_in is not None else None
+    sgi = None                                   # the audio inlet: made beside the external
     to_ext = []                                  # (object, outlet) -> external inlet 1
     to_ext_bus = False
     if banks:
@@ -284,23 +301,21 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     else:
         to_ext += [(inl, 0), (rb, 0)]
         my = Y + 40
-    adc_out = []
+    adc_out = False
     if sig_in is not None and adc_in:              # Pd's audio inputs, chosen by recset input n
         ar = add(f"#X obj {X + 100} {Y + 30} r {bus}-out;")
         a1 = add(f"#X obj {X + 100} {Y + 55} route recset;")
         a2 = add(f"#X obj {X + 100} {Y + 80} route input;")
         a3 = add(f"#X obj {X + 100} {Y + 105} sel 0 1 2 3;")   # 4 and more: the external records itself
-        gm = [add(f"#X msg {X + 100 + 40 * k} {Y + 130} {g};") for k, g in enumerate(["0 0", "1 0", "0 1", "0.5 0.5", "0 0"])]
+        gm = [add(f"#X msg {X + 100 + 55 * k} {Y + 130} {g};") for k, g in enumerate(["0 0", "1 0", "0 1", "0.5 0.5", "0 0"])]
         up = add(f"#X obj {X + 100} {Y + 155} unpack f f;")
-        ad = add(f"#X obj {X + 200} {Y + 155} adc~ 1 2;")
-        m1 = add(f"#X obj {X + 150} {Y + 185} *~ 1;")
-        m2 = add(f"#X obj {X + 210} {Y + 185} *~ 0;")
+        g1 = add(f"#X obj {X + 100} {Y + 185} s {bus}-g1;")      # the gains: to the [*~] by the external
+        g2 = add(f"#X obj {X + 180} {Y + 185} s {bus}-g2;")
         con(ar, 0, a1, 0); con(a1, 0, a2, 0); con(a2, 0, a3, 0)
         for k, g in enumerate(gm):
             con(a3, k, g, 0); con(g, 0, up, 0)
-        con(up, 0, m1, 1); con(up, 1, m2, 1)
-        con(ad, 0, m1, 0); con(ad, 1, m2, 0)
-        adc_out = [m1, m2]
+        con(up, 0, g1, 0); con(up, 1, g2, 0)
+        adc_out = True
         my = max(my, Y + 210)
 
     # ---- MIDI in (left, above the external)
@@ -339,16 +354,21 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         sab, ft, cnt, fin = plugins
         py = my + 10
         note(X, py, f"plugins: tracks {ft}-{ft + cnt - 1} ({sab} k \\, made when loaded)", 60)
-        rs = add(f"#X obj {X} {py + 30} r {bus}-out;")
-        for i in range(cnt):
-            sl = add(f"#X obj {X + (i % 4) * 120} {py + 65 + (i // 4) * 30} {sab} {ft + i};")
-            con(rs, 0, sl, 0)
+        for i in range(cnt):                     # above its two inlets; two rows (wider than two)
+            sx, sy0 = pin(fin + 2 * i), py + 30 + (i % 2) * 90
+            rs = add(f"#X obj {sx} {sy0} r {bus}-out;")
+            sl = add(f"#X obj {sx} {sy0 + 30} {sab} {ft + i};")
+            ss_ = add(f"#X obj {sx + 40} {sy0 + 60} s {bus};")      # what the plugin reports
+            con(rs, 0, sl, 0); con(sl, 2, ss_, 0)
             slots.append((sl, fin + 2 * i))
-        my = py + 65 + ((cnt + 3) // 4) * 30 + 10
+        my = py + 30 + 180 + 10
 
-    # ---- the external and the outlets (left)
-    jy = my + 30
-    jn = add(f"#X obj {X} {jy} {ext};")
+    # ---- the external and the outlets (left); above it in bands: the CV inputs, the audio to record
+    # (the CV inputs beside the plugin tracks: their inlets are further right)
+    cv_y = (py + 30) if plugins else my + 20
+    sig_y = my + 10 if plugins else cv_y + (130 if cv_in else 0)
+    jy = sig_y + (90 if (sig_in is not None and adc_out) else 40 if sig_in is not None else 0) + 30
+    jn = add(f"#X obj {X} {jy} {ext}" + (f", f {ext_w};" if ext_w else ";"))
     # everything for inlet 1 comes over {bus}-x: an [s] under each source, one [r] over the external
     for a, o in to_ext:
         ax, ay = at(a)
@@ -363,18 +383,27 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     for a, o, i in midi_src:
         con(a, o, jn, i)
     for sl, i in slots:
-        con(sl, 0, jn, i); con(sl, 1, jn, i + 1); con(sl, 2, jn, 0)   # 3: plugmsg
+        con(sl, 0, jn, i); con(sl, 1, jn, i + 1)
     if cv_in:                                    # (first inlet, count): catch~ <name>1 .. (the Bela's
         first, count, name = cv_in               # analog inputs throw~ there; nothing: 0)
-        for c in range(count):
-            cv = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 105 + 50 * (c // 4)} catch~ {name}{c + 1};")
+        for c in range(count):                   # above its inlet; the s~ for the plugins in 3 rows
+            cx = pin(first + c)
+            cv = add(f"#X obj {cx} {cv_y} catch~ {name}{c + 1};")
             con(cv, 0, jn, first + c)
-            cs = add(f"#X obj {X + 170 + 115 * (c % 4)} {jy - 80 + 50 * (c // 4)} s~ {name}s{c + 1};")   # for the plugins
+            cs = add(f"#X obj {cx + 30} {cv_y + 30 + 30 * (c % 3)} s~ {name}s{c + 1};")   # for the plugins
             con(cv, 0, cs, 0)
-    if sgi is not None:
+    if sig_in is not None:                       # the audio to record: inlet 2 (by x: right of inlet 1)
+        sx = max(pin(sig_in), X + 50)
+        sgi = add(f"#X obj {sx} {jy - 30} inlet~;")
         con(sgi, 0, jn, sig_in)
-    for m in adc_out:
-        con(m, 0, jn, sig_in)
+        if adc_out:                              # and Pd's audio inputs, by the gains above
+            ad = add(f"#X obj {sx + 60} {sig_y} adc~ 1 2;")
+            rg1 = add(f"#X obj {sx + 130} {sig_y} r {bus}-g1;")
+            rg2 = add(f"#X obj {sx + 230} {sig_y} r {bus}-g2;")
+            m1 = add(f"#X obj {sx + 60} {sig_y + 30} *~ 1;")
+            m2 = add(f"#X obj {sx + 160} {sig_y + 30} *~ 0;")
+            con(ad, 0, m1, 0); con(ad, 1, m2, 0); con(rg1, 0, m1, 1); con(rg2, 0, m2, 1)
+            con(m1, 0, jn, sig_in); con(m2, 0, jn, sig_in)
     o1 = add(f"#X obj {X} {jy + 60} outlet~;")
     o2 = add(f"#X obj {X + 60} {jy + 60} outlet~;")
     rf = add(f"#X obj {X + 130} {jy + 30} route float;")
@@ -383,16 +412,17 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     o3 = add(f"#X obj {X + 320} {jy + 60} outlet;")
     con(jn, 0, o1, 0); con(jn, 1, o2, 0); con(jn, 2, rf, 0)
     for q, (fab, fo) in enumerate(fx or []):     # the effects: between the external and the outlets
-        fq = add(f"#X obj {X + 430 + 100 * q} {jy + 30} {fab};")
-        fs = add(f"#X obj {X + 430 + 100 * q} {jy + 60} s {bus};")
-        con(jn, 2, fq, 0); con(jn, fo, fq, 1); con(jn, fo + 1, fq, 2)
+        fq = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q)} {jy + 30} {fab};")
+        fs = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q) + 60} {jy + 60} s {bus};")
+        rq = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q) - 70} {jy + 5} r {bus}-out;")
+        con(rq, 0, fq, 0); con(jn, fo, fq, 1); con(jn, fo + 1, fq, 2)
         con(fq, 0, o1, 0); con(fq, 1, o2, 0); con(fq, 2, fs, 0)
     con(rf, 0, mo, 0)                            # MIDI bytes: SysEx, thru
     con(rf, 1, so, 0); con(rf, 1, o3, 0)
     if aux_dac:                                  # the external's AUX outlets (after the message
         note(X, jy + 95, "AUX outputs: straight to the DACs 3-4 ...", 40)   # outlet) to Pd's DACs
         for j in range(aux_dac):
-            d = add(f"#X obj {X + 90 * j} {jy + 125} dac~ {2 * j + 3} {2 * j + 4};")
+            d = add(f"#X obj {pout(3 + 2 * j)} {jy + 125} dac~ {2 * j + 3} {2 * j + 4};")
             con(jn, 3 + 2 * j, d, 0); con(jn, 4 + 2 * j, d, 1)
 
     # ---- at load (right): channel; per bank its path, read it if it is there
@@ -469,7 +499,9 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         con(lb2, 0, tb2, 0); con(tb2, 1, f2, 0); con(f2, 0, s0, 0)
         con(s0, 0, m10, 0); con(s0, 1, pch, 0); con(m10, 0, pch, 0)
         con(tb2, 0, lk1, 0); con(pch, 0, ss, 0); con(lk1, 0, ss, 0)
-        if arg3: con(a3, 0, ss, 0)
+        if arg3:
+            sa3 = add(f"#X obj {XR + 300} {cy + 175} s {bus};")
+            con(a3, 0, sa3, 0)
         cy += 215
     note(XR, cy, ("controller layer" if cc else "Launchkey") + (" \\, pads" if pads else "") +
          (" \\, display" if lkdisplay else ""), 40)
@@ -530,8 +562,11 @@ def place(blocks, conns, first):
         m = re.match(r"#X (obj|msg|text|restore|floatatom|symbolatom) (-?\d+) (-?\d+) ?(.*);$", ln)
         k = m[1]
         kind = "text" if k == "text" else ("msg" if k == "msg" else "obj")
+        w = re.search(r", f (\d+)$", m[4])
         txt = re.sub(r", f \d+$", "", m[4]).replace("\\", "")
         p.o.append((kind, int(m[2]), int(m[3]), txt))
+        if w and kind != "text":
+            p.width[len(p.o) - 1] = int(w[1])
         where.append(m)
     for c in conns:
         a, o, b, i = (int(v) for v in c.rstrip(";").split()[2:6])

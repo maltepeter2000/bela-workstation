@@ -1208,9 +1208,9 @@
 #X obj 80 1130 s \$0-tx81z-x;
 #X obj 180 1089 s \$0-tx81z-x;
 #X obj 30 1190 r \$0-tx81z-x;
-#X obj 210 1173 r \$0-tx81z-m;
-#X obj 10 1250 outlet~;
-#X obj 70 1250 outlet~;
+#X obj 210 1179 r \$0-tx81z-m;
+#X obj 10 1264 outlet~;
+#X obj 70 1264 outlet~;
 #X obj 140 1250 route float;
 #X obj 140 1280 midiout;
 #X obj 220 1280 s \$0-tx81z-out;

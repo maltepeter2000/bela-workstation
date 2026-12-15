@@ -551,7 +551,7 @@
 #X obj 80 1038 s \$0-juno-x;
 #X obj 180 1001 s \$0-juno-x;
 #X obj 30 1062 r \$0-juno-x;
-#X obj 210 1025 r \$0-juno-m;
+#X obj 210 1031 r \$0-juno-m;
 #X obj 10 1122 outlet~;
 #X obj 70 1122 outlet~;
 #X obj 140 1122 route float;

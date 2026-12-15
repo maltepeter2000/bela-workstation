@@ -451,80 +451,98 @@ def logic():
     sls = c.add(f"#X obj 10 {ys + 200} s {D}1;"); c.conn(mls, 0, sls, 0)
     c.add(f"#X text 130 {ys + 140} choose: the library folder \\, kept beside the patch in eps-library.txt, f 40;")
 
-    # replies -> cells, names, numbers
+    # replies -> cells, names, numbers: every reply its own column, [r $1-out] -> [route <word>]
+    # (clean Pd code: no route fanning out far; the words go to one column each)
     y2 = ys + 240
-    ro = c.add(f"#X obj 10 {y2} r {D}1-out;")
-    ri = c.add(f"#X obj 10 {y2 + 30} route info name preset folder channel txchannel thru presets sel editmode bsel;"); c.conn(ro, 0, ri, 0)
-    lp = c.add(f"#X obj 10 {y2 + 60} list prepend {D}0;")   # route info gives the list: name 0-127 text
-    stm = c.add(f"#X msg 10 {y2 + 90} {SEMI} {D}1-v-{D}2 set {D}3 {SEMI} {D}1-t-{D}2 set {D}4;")
-    c.conn(ri, 0, lp, 0); c.conn(lp, 0, stm, 0)
-    c.add(f"#X text 10 {y2 + 130} info <name> <0-127> <value text> -> slider / number and text of the cell, f 50;")
-    def show(x, outlet, text, dest):
-        lst = c.add(f"#X obj {x} {y2 + 60} list;"); c.conn(ri, outlet, lst, 0)
-        m = c.add(f"#X msg {x} {y2 + 90} {text};"); c.conn(lst, 0, m, 0)
-        if dest:
-            s = c.add(f"#X obj {x} {y2 + 120} s {D}0-{dest};"); c.conn(m, 0, s, 0)
+    c.add(f"#X text 10 {y2} replies of eps~ (<bus>-out) -> the cells and fields: one column per reply, f 60;")
+    y2 += 30
+
+    def reply(x, y, *words):
+        """[r $1-out] -> [route w1] -> [route w2] ...; returns the last route (its outlet 0)"""
+        last = c.add(f"#X obj {x} {y} r {D}1-out;")
+        for k, w in enumerate(words):
+            r_ = c.add(f"#X obj {x} {y + 30 * (k + 1)} route {w};"); c.conn(last, 0, r_, 0)
+            last = r_
+        return last
+
+    def setter(x, y, src, text, dest, outlet=0):
+        """[text( -> [s $0-dest]"""
+        m = c.add(f"#X msg {x} {y} {text};"); c.conn(src, outlet, m, 0)
+        s_ = c.add(f"#X obj {x} {y + 30} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
         return m
 
-    # the instrument locations: instsel k, instcur name channel
-    rp = c.add(f"#X obj 1300 {y2 + 30} route instsel instcur;"); c.conn(ro, 0, rp, 0)
-    mi = c.add(f"#X msg 1300 {y2 + 60} set {D}1;"); c.conn(rp, 0, mi, 0)
-    si = c.add(f"#X obj 1300 {y2 + 90} s {D}0-instselv;"); c.conn(mi, 0, si, 0)
-    ui = c.add(f"#X obj 1400 {y2 + 60} unpack s f;"); c.conn(rp, 1, ui, 0)
+    # info <name> <0-127> <value text> -> slider / number and text of the cell
+    ri = reply(10, y2, "info")
+    lp = c.add(f"#X obj 10 {y2 + 60} list prepend {D}0;"); c.conn(ri, 0, lp, 0)   # list: name 0-127 text
+    stm = c.add(f"#X msg 10 {y2 + 90} {SEMI} {D}1-v-{D}2 set {D}3 {SEMI} {D}1-t-{D}2 set {D}4;")
+    c.conn(lp, 0, stm, 0)
+    # one word -> set <first>
+    for k, (word, dest) in enumerate([("name", "namev"), ("preset", "presetv"), ("channel", "chv"),
+                                      ("txchannel", "txv"), ("thru", "thruv"), ("presets", "countv")]):
+        x = 250 + 120 * k
+        rw = reply(x, y2, word)
+        ll = c.add(f"#X obj {x} {y2 + 60} list;"); c.conn(rw, 0, ll, 0)
+        setter(x, y2 + 90, ll, f"set {D}1", dest)
+    # folder <name> <count>
+    x = 970
+    rw = reply(x, y2, "folder")
+    ll = c.add(f"#X obj {x} {y2 + 60} list;"); c.conn(rw, 0, ll, 0)
+    setter(x, y2 + 90, ll, f"set {D}1", "folderv")
+    lfc = c.add(f"#X obj {x + 80} {y2 + 60} list;"); c.conn(rw, 0, lfc, 0)
+    setter(x + 80, y2 + 90, lfc, f"set {D}2", "fcountv")
+    # instsel k, instcur name channel: the instrument locations
+    x = 1150
+    rw = reply(x, y2, "instsel")
+    setter(x, y2 + 60, rw, f"set {D}1", "instselv")
+    x = 1250
+    rw = reply(x, y2, "instcur")
+    ui = c.add(f"#X obj {x} {y2 + 60} unpack s f;"); c.conn(rw, 0, ui, 0)
     for j, dest in enumerate(["instnamev", "instchv"]):
-        m = c.add(f"#X msg {1400 + 80 * j} {y2 + 90} set {D}1;"); c.conn(ui, j, m, 0)
-        s_ = c.add(f"#X obj {1400 + 80 * j} {y2 + 120} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-    show(520, 1, f"set {D}1", "namev")
-    show(640, 2, f"set {D}1", "presetv")
-    show(760, 3, f"set {D}1", "folderv")
-    lfc = c.add(f"#X obj 760 {y2 + 150} list;"); c.conn(ri, 3, lfc, 0)
-    mfc = c.add(f"#X msg 760 {y2 + 180} set {D}2;"); c.conn(lfc, 0, mfc, 0)
-    sfc = c.add(f"#X obj 760 {y2 + 210} s {D}0-fcountv;"); c.conn(mfc, 0, sfc, 0)
-    show(880, 4, f"set {D}1", "chv")
-    show(1000, 5, f"set {D}1", "txv")
-    show(1120, 6, f"set {D}1", "thruv")
-    show(1240, 7, f"set {D}1", "countv")
+        setter(x + 80 * j, y2 + 90 + 15 * j, ui, f"set {D}1", dest, j)
     # sel <layer> <ws> <env> <layers> <layer name> <ws name> <info> -> the SELECT bar
     ys2 = y2 + 180
-    lsl = c.add(f"#X obj 10 {ys2} list;"); c.conn(ri, 8, lsl, 0)
-    usl = c.add(f"#X obj 10 {ys2 + 30} unpack f f f f s s s f;"); c.conn(lsl, 0, usl, 0)
+    rw = reply(10, ys2, "sel")
+    lsl = c.add(f"#X obj 10 {ys2 + 60} list;"); c.conn(rw, 0, lsl, 0)
+    usl = c.add(f"#X obj 10 {ys2 + 90} unpack f f f f s s s f;"); c.conn(lsl, 0, usl, 0)
     for k, dest in [(0, "lselv"), (1, "wselv"), (3, "lcountv"), (4, "lnamev"), (5, "wnamev"), (6, "winfov"), (7, "wcountv")]:
-        x = 10 + 70 * k
-        m = c.add(f"#X msg {x} {ys2 + 60} set {D}1;"); c.conn(usl, k, m, 0)
-        s = c.add(f"#X obj {x} {ys2 + 90 + 15 * (k % 2)} s {D}0-{dest};"); c.conn(m, 0, s, 0)
-    ue = c.add(f"#X obj 500 {ys2 + 30} unpack f f f;"); c.conn(lsl, 0, ue, 0)
-    ee = c.add(f"#X obj 640 {ys2 + 60} - 1;"); c.conn(ue, 2, ee, 0)
-    me = c.add(f"#X msg 640 {ys2 + 90} set {D}1;"); c.conn(ee, 0, me, 0)
-    se = c.add(f"#X obj 640 {ys2 + 120} s {D}0-eselv;"); c.conn(me, 0, se, 0)
+        x = 10 + 34 * k
+        setter(x, ys2 + 120 + 60 * (k % 2), usl, f"set {D}1", dest, k)
+    ue = c.add(f"#X obj 160 {ys2 + 60} unpack f f f;"); c.conn(lsl, 0, ue, 0)
+    ee = c.add(f"#X obj 300 {ys2 + 90} - 1;"); c.conn(ue, 2, ee, 0)
+    setter(300, ys2 + 120, ee, f"set {D}1", "eselv")
+    # editmode <follow> <zerox>, bsel ... <file>
+    rw = reply(500, ys2, "editmode")
+    lem = c.add(f"#X obj 500 {ys2 + 60} list;"); c.conn(rw, 0, lem, 0)
+    uem = c.add(f"#X obj 500 {ys2 + 90} unpack f f;"); c.conn(lem, 0, uem, 0)
+    for k, dest in [(0, "followv"), (1, "zeroxv")]:
+        setter(500 + 80 * k, ys2 + 120 + 15 * k, uem, f"set {D}1", dest, k)
+    rw = reply(700, ys2, "bsel")
+    lbs = c.add(f"#X obj 700 {ys2 + 60} list;"); c.conn(rw, 0, lbs, 0)
+    setter(700, ys2 + 90, lbs, f"set {D}4", "bselv")
     # the recorder's replies -> the SAMPLE band
-    yq = ys2 + 150
-    rq = c.add(f"#X obj 10 {yq} route recset recstate recinfo recmeter;"); c.conn(ro, 0, rq, 0)
-    rs = c.add(f"#X obj 10 {yq + 30} route rate thresh pre dest input monitor;"); c.conn(rq, 0, rs, 0)
-    for k, (outlet, text, dest) in enumerate([(0, f"set {D}2", "ratev"), (1, f"set {D}1", "threshv"),
-                                              (2, f"set {D}1", "prev"), (3, f"set {D}1", "destv"),
-                                              (3, f"set {D}2", "destnv"), (4, f"set {D}1", "inputv"),
-                                              (4, f"set {D}2", "inputnv"), (5, f"set {D}1", "rmonv")]):
-        x = 10 + 110 * k
-        ll = c.add(f"#X obj {x} {yq + 60} list;"); c.conn(rs, outlet, ll, 0)
-        m = c.add(f"#X msg {x} {yq + 90} {text};"); c.conn(ll, 0, m, 0)
-        s_ = c.add(f"#X obj {x} {yq + 120} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-    lists = {}
-    for k, (outlet, dest) in enumerate([(1, "statev"), (2, "recinfov"), (3, "meterv")]):
-        x = 600 + 110 * k
-        ll = c.add(f"#X obj {x} {yq + 30} list;"); c.conn(rq, outlet, ll, 0)   # a word -> symbol
-        lists[outlet] = ll
-        m = c.add(f"#X msg {x} {yq + 60} set {D}1;"); c.conn(ll, 0, m, 0)
-        s_ = c.add(f"#X obj {x} {yq + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-    sl = c.add(f"#X obj 930 {yq + 30} sel level;"); c.conn(lists[1], 0, sl, 0)
-    m1 = c.add(f"#X msg 930 {yq + 60} set 1;"); c.conn(sl, 0, m1, 0)
-    m0 = c.add(f"#X msg 1000 {yq + 60} set 0;"); c.conn(sl, 1, m0, 0)
-    sv = c.add(f"#X obj 930 {yq + 90} s {D}0-rlevelv;"); c.conn(m1, 0, sv, 0); c.conn(m0, 0, sv, 0)
+    yq = ys2 + 260
+    for k, (key, outs) in enumerate([("rate", [(f"set {D}2", "ratev")]), ("thresh", [(f"set {D}1", "threshv")]),
+                                     ("pre", [(f"set {D}1", "prev")]),
+                                     ("dest", [(f"set {D}1", "destv"), (f"set {D}2", "destnv")]),
+                                     ("input", [(f"set {D}1", "inputv"), (f"set {D}2", "inputnv")]),
+                                     ("monitor", [(f"set {D}1", "rmonv")])]):
+        x = 10 + 150 * k
+        rw = reply(x, yq, "recset", key)
+        ll = c.add(f"#X obj {x} {yq + 90} list;"); c.conn(rw, 0, ll, 0)
+        for j, (text, dest) in enumerate(outs):
+            setter(x + 70 * j, yq + 120 + 15 * j, ll, text, dest)
+    for k, (word, dest) in enumerate([("recstate", "statev"), ("recinfo", "recinfov"), ("recmeter", "meterv")]):
+        x = 920 + 130 * k
+        rw = reply(x, yq, word)
+        ll = c.add(f"#X obj {x} {yq + 60} list;"); c.conn(rw, 0, ll, 0)   # a word -> symbol
+        setter(x, yq + 90, ll, f"set {D}1", dest)
+        if word == "recstate":                  # level: the LEVEL button lit
+            sl = c.add(f"#X obj {x} {yq + 150} sel level;"); c.conn(ll, 0, sl, 0)
+            m1 = c.add(f"#X msg {x} {yq + 180} set 1;"); c.conn(sl, 0, m1, 0)
+            m0 = c.add(f"#X msg {x + 50} {yq + 180} set 0;"); c.conn(sl, 1, m0, 0)
+            sv = c.add(f"#X obj {x} {yq + 210} s {D}0-rlevelv;"); c.conn(m1, 0, sv, 0); c.conn(m0, 0, sv, 0)
     # the command replies -> the COMMAND band
-    yk = yq + 180
-    rk = c.add(f"#X obj 10 {yk} route cmdset cmdstate cmdinfo;"); c.conn(ro, 0, rk, 0)
-    keys = ["cmd", "range", "depth", "zone", "sstart", "send", "rate", "smooth", "layer", "data", "ws",
-            "balance", "clip"]
-    rks = c.add(f"#X obj 10 {yk + 30} route {' '.join(keys)};"); c.conn(rk, 0, rks, 0)
+    yk = yq + 270
     dests = [("cmd", [(f"set {D}2", "cmdv")]), ("range", [(f"set {D}1", "crangev"), (f"set {D}2", "crangenv")]),
              ("depth", [(f"set {D}1", "cdepthv"), (f"set {D}2", "cdepthnv")]), ("zone", [(f"set {D}1", "czonev")]),
              ("sstart", [(f"set {D}1", "csstartv")]), ("send", [(f"set {D}1", "csendv")]),
@@ -533,55 +551,51 @@ def logic():
              ("layer", [(f"set {D}1", "clayerv")]), ("data", [(f"set {D}1", "cdatav")]),
              ("ws", [(f"set {D}1", "cwsv")]), ("balance", [(f"set {D}1", "cbalancev")]),
              ("clip", [(f"set {D}1", "cclipv")])]
-    col = 0
-    for k, (_, outs) in enumerate(dests):
-        ll = c.add(f"#X obj {10 + 110 * col} {yk + 60} list;"); c.conn(rks, k, ll, 0)
-        for text, dest in outs:
-            x = 10 + 110 * col
-            m = c.add(f"#X msg {x} {yk + 90} {text};"); c.conn(ll, 0, m, 0)
-            s_ = c.add(f"#X obj {x} {yk + 120} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-            col += 1
-    for k, (outlet, dest) in enumerate([(1, "cstatev"), (2, "cinfov")]):
-        x = 10 + 110 * (col + k)
-        ll = c.add(f"#X obj {x} {yk + 30} list;"); c.conn(rk, outlet, ll, 0)
-        m = c.add(f"#X msg {x} {yk + 60} set {D}1;"); c.conn(ll, 0, m, 0)
-        s_ = c.add(f"#X obj {x} {yk + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
+    for k, (key, outs) in enumerate(dests):
+        x, y = 10 + 150 * (k % 8), yk + 240 * (k // 8)
+        rw = reply(x, y, "cmdset", key)
+        ll = c.add(f"#X obj {x} {y + 90} list;"); c.conn(rw, 0, ll, 0)
+        for j, (text, dest) in enumerate(outs):
+            setter(x + 70 * j, y + 120 + 15 * j, ll, text, dest)
+    for k, (word, dest) in enumerate([("cmdstate", "cstatev"), ("cmdinfo", "cinfov")]):
+        x = 760 + 150 * k
+        y = yk + 240
+        rw = reply(x, y, word)
+        ll = c.add(f"#X obj {x} {y + 60} list;"); c.conn(rw, 0, ll, 0)
+        setter(x, y + 90, ll, f"set {D}1", dest)
     # the effect: editor -> eps~, and fxpage / fxcell replies -> the EFFECT band
-    yf = yk + 160
+    yf = yk + 480
     for k, (recv, text) in enumerate([("fxmprev", "fxmode step -1"), ("fxmnext", "fxmode step 1"),
                                       ("fxvprev", "fxvar -1"), ("fxvnext", "fxvar 1"),
                                       ("fxpprev", "fxpage -1"), ("fxpnext", "fxpage 1"),
                                       ("fxsprev", "fxsel -1"), ("fxsnext", "fxsel 1"), ("fxsload", "fxload"),
                                       ("fxcbank", "fxcopy bank"), ("fxcinst", "fxcopy inst"), ("fxsave", "fxsave"),
                                       ("fxfprev", "fxfolder -1"), ("fxfnext", "fxfolder 1")]):
-        send(10 + 110 * k, yf, recv, text)
+        send(10 + 110 * (k % 7), yf + 100 * (k // 7), recv, text)
     for k in range(8):
-        send(10 + 120 * k, yf + 100, f"fxe{k}", f"fxcell {k} {D}1")
-    yf2 = yf + 200
-    rf = c.add(f"#X obj 10 {yf2} route fxpage fxcell fxpick fxmode;"); c.conn(ro, 0, rf, 0)
-    upk = c.add(f"#X obj 1300 {yf2 + 30} unpack s s s;"); c.conn(rf, 2, upk, 0)
+        send(10 + 120 * k, yf + 200, f"fxe{k}", f"fxcell {k} {D}1")
+    yf2 = yf + 320
+    rw = reply(10, yf2, "fxpage")                  # fxpage <name> <page> <variation> <on>
+    upf = c.add(f"#X obj 10 {yf2 + 60} unpack s s s f;"); c.conn(rw, 0, upf, 0)
+    for k, dest in [(1, "fxpagev"), (2, "fxvarv")]:   # the name comes with fxmode, OFF is a mode
+        setter(10 + 70 * (k - 1), yf2 + 90 + 15 * (k - 1), upf, f"set {D}1", dest, k)
+    rw = reply(200, yf2, "fxpick")
+    upk = c.add(f"#X obj 200 {yf2 + 60} unpack s s s;"); c.conn(rw, 0, upk, 0)
     for j, dest in enumerate(["fxpickv", "fxpicknv", "fxfolderv"]):
-        mpk = c.add(f"#X msg {1300 + 70 * j} {yf2 + 60} set {D}1;"); c.conn(upk, j, mpk, 0)
-        spk = c.add(f"#X obj {1300 + 70 * j} {yf2 + 90} s {D}0-{dest};"); c.conn(mpk, 0, spk, 0)
-    upm = c.add(f"#X obj 1520 {yf2 + 30} unpack s s;"); c.conn(rf, 3, upm, 0)
+        setter(200 + 70 * j, yf2 + 90 + 15 * j, upk, f"set {D}1", dest, j)
+    rw = reply(450, yf2, "fxmode")
+    upm = c.add(f"#X obj 450 {yf2 + 60} unpack s s;"); c.conn(rw, 0, upm, 0)
     for j, dest in enumerate(["fxmodev", "fxnamev"]):
-        m = c.add(f"#X msg {1520 + 80 * j} {yf2 + 60} set {D}1;"); c.conn(upm, j, m, 0)
-        s_ = c.add(f"#X obj {1520 + 80 * j} {yf2 + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-    upf = c.add(f"#X obj 10 {yf2 + 30} unpack s s s f;"); c.conn(rf, 0, upf, 0)
-    for k, dest in enumerate(["fxnamev", "fxpagev", "fxvarv", "fxonv"]):
-        if dest in ("fxnamev", "fxonv"):        # the name comes with fxmode, OFF is a mode
-            continue
-        m = c.add(f"#X msg {10 + 110 * k} {yf2 + 60} set {D}1;"); c.conn(upf, k, m, 0)
-        s_ = c.add(f"#X obj {10 + 110 * k} {yf2 + 90} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
-    rc = c.add(f"#X obj 500 {yf2 + 30} route 0 1 2 3 4 5 6 7;"); c.conn(rf, 1, rc, 0)
-    for k in range(8):
-        x = 500 + 100 * k
-        u = c.add(f"#X obj {x} {yf2 + 60} unpack s f s;"); c.conn(rc, k, u, 0)
+        setter(450 + 80 * j, yf2 + 90 + 15 * j, upm, f"set {D}1", dest, j)
+    for k in range(8):                             # fxcell <k> <name> <0-127> <text>
+        x = 10 + 150 * k
+        y = yf2 + 180
+        rw = reply(x, y, "fxcell", str(k))
+        u = c.add(f"#X obj {x} {y + 90} unpack s f s;"); c.conn(rw, 0, u, 0)
         for j, dest in enumerate([f"fxn{k}", f"fxv{k}", f"fxt{k}"]):
-            m = c.add(f"#X msg {x} {yf2 + 90 + 30 * j} set {D}1;"); c.conn(u, j, m, 0)
-            s_ = c.add(f"#X obj {x + 40} {yf2 + 105 + 30 * j} s {D}0-{dest};"); c.conn(m, 0, s_, 0)
+            setter(x + 45 * j, y + 120 + 60 * (j % 2), u, f"set {D}1", dest, j)
     # AUTO SAMPLE: the band -> autosample <key> <v>, the replies (autosample <key> <v>) -> the band
-    ya = yf2 + 200
+    ya = yf2 + 420
     for k, (recv, text) in enumerate([("assrc", f"autosample src {D}1"), ("aslo", f"autosample lo {D}1"),
                                       ("ashi", f"autosample hi {D}1"), ("ascount", f"autosample count {D}1"),
                                       ("asvel", f"autosample vel {D}1"), ("ashold", f"autosample hold {D}1"),
@@ -590,25 +604,15 @@ def logic():
                                       ("asin", f"autosample in {D}1"), ("assize", f"autosample size {D}1"),
                                       ("asstart", "autosample start"), ("ascancel", "autosample cancel")]):
         send(10 + 110 * (k % 7), ya + 100 * (k // 7), recv, text)
-    ya2 = ya + 200
-    lba = c.add(f"#X obj 10 {ya2} loadbang;")                      # the settings at the start
-    mba = c.add(f"#X msg 10 {ya2 + 30} autosample status;"); c.conn(lba, 0, mba, 0)
-    sba = c.add(f"#X obj 10 {ya2 + 60} s {D}1;"); c.conn(mba, 0, sba, 0)
-    ra = c.add(f"#X obj 150 {ya2} route autosample;"); c.conn(ro, 0, ra, 0)
+    ya2 = ya + 220
+    lba = c.add(f"#X obj 1150 {ya2} loadbang;")                    # the settings at the start
+    mba = c.add(f"#X msg 1150 {ya2 + 30} autosample status;"); c.conn(lba, 0, mba, 0)
+    sba = c.add(f"#X obj 1150 {ya2 + 60} s {D}1;"); c.conn(mba, 0, sba, 0)
     akeys = ["src", "lo", "hi", "count", "vel", "hold", "rel", "root", "loop", "ch", "in", "size", "need"]
-    ras = c.add(f"#X obj 150 {ya2 + 30} route {' '.join(akeys)};"); c.conn(ra, 0, ras, 0)
     for k, key in enumerate(akeys):
-        x = 150 + 90 * k
-        m = c.add(f"#X msg {x} {ya2 + 60} set {D}1;"); c.conn(ras, k, m, 0)
-        s_ = c.add(f"#X obj {x} {ya2 + 90} s {D}0-as{key}v;"); c.conn(m, 0, s_, 0)
-    lem = c.add(f"#X obj 800 {ys2} list;"); c.conn(ri, 9, lem, 0)
-    lbs = c.add(f"#X obj 1000 {ys2} list;"); c.conn(ri, 10, lbs, 0)
-    mbs = c.add(f"#X msg 1000 {ys2 + 30} set {D}4;"); c.conn(lbs, 0, mbs, 0)
-    sbs = c.add(f"#X obj 1000 {ys2 + 60} s {D}0-bselv;"); c.conn(mbs, 0, sbs, 0)
-    uem = c.add(f"#X obj 800 {ys2 + 30} unpack f f;"); c.conn(lem, 0, uem, 0)
-    for k, dest in [(0, "followv"), (1, "zeroxv")]:
-        m = c.add(f"#X msg {800 + 80 * k} {ys2 + 60} set {D}1;"); c.conn(uem, k, m, 0)
-        s = c.add(f"#X obj {800 + 80 * k} {ys2 + 90} s {D}0-{dest};"); c.conn(m, 0, s, 0)
+        x, y = 10 + 140 * (k % 8), ya2 + 180 * (k // 8)
+        rw = reply(x, y, "autosample", key)
+        setter(x, y + 90, rw, f"set {D}1", f"as{key}v")
     return c
 
 
@@ -616,10 +620,18 @@ def build():
     c = Canvas()
     gui(c)
     lg = logic()
+    # clean Pd code: the boxes move down below their sources and off each other (instobj.place)
+    import instobj
+    blocks = [[ln] for ln in lg.lines]
+    instobj.place(blocks, lg.conns, 0)
+    lg.lines = [b[0] for b in blocks]
     rows = max(len(LEFT), len(RIGHT))
     yl = TOP + rows * ROWH + SAMPLE_H + FX_H
-    sub = ["#N canvas 40 40 1320 900 logic 0;"] + lg.lines + lg.conns + [f"#X restore {X0} {yl} pd logic;"]
+    right = max(int(ln.split()[2]) for ln in lg.lines if ln.split()[1] in ("obj", "msg", "text")) + 200
+    sub = [f"#N canvas 40 40 {right} 900 logic 0;"] + lg.lines + lg.conns + [f"#X restore {X0} {yl} pd logic;"]
     h = yl + 30
+    sub.append(f"#X text {X0 + 80} {yl} the logic (cells -> bus \\, replies -> cells). Generated by "
+               "tools/gen_eps_editor.py \\, do not edit by hand., f 80;")
     return "\n".join([f"#N canvas 20 20 {X1 + 8 * CW + 10} {h} 10;"] + c.lines + sub + c.conns) + "\n"
 
 
