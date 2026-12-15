@@ -74,8 +74,14 @@ in TRACK and in EDIT. The group follows the track selected.
 | Track ◄ ► | the track before / after, staying in EDIT |
 | Faders | volume, as in TRACK |
 
-MODE (bottom right, the same place as the Launchkey's pad 51) switches TRACK ↔ EDIT in
-both layers.
+**TRACK ↔ EDIT with the device's own modes:** Mode + Mute/Select (*DAW Mixer*) = TRACK,
+Mode + Solo/Arm (*DAW Control*) = EDIT. The device reports the mode it is in as CC 30 on
+channel 7 (1 DAW Mixer, 2 DAW Control); eps~ follows it. The other way round, eps~ sets the
+device's mode with the same CC (`B6 1E 01` / `B6 1E 02`) when it changes the layer itself
+(the selected track's button pressed again, MODE). A Custom Mode chosen by mistake (CC 30 = 6
+and higher) leaves DAW mode: eps~ shows `DAW MODE?` until Mixer or Control is chosen again.
+MODE (bottom right, the same place as the Launchkey's pad 51) stays as a one-press shortcut.
+To check on the device: the encoders and faders send the same CCs in both DAW modes.
 
 ### Colours
 
@@ -92,7 +98,8 @@ bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-b
 ## To do
 
 1. Record the buttons' numbers (and whether Solo/Arm, Mute/Select, Page, Track, Play, Record
-   send in DAW mode) with a MIDI monitor.
+   send in DAW mode) with a MIDI monitor; CC 30 on channel 7 when switching DAW Mixer / DAW
+   Control, and whether the encoders' CCs change between them.
 2. eps~: split `eps::Surface` into the logic (areas, pages, commands) and two drivers
    (Launchkey, LCXL3); `surface launchkey|lcxl3`.
 3. LCXL3 driver: DAW mode, relative encoders, LEDs, display text and bitmaps.
