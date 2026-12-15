@@ -106,6 +106,25 @@ Stationary: the context (track, L / WS, area) and the patch or page name. Turnin
 the parameter's name and value large (overlay); in ENV1–3, FILTER and LFO the curve as a
 bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-bit bytes).
 
+## First test: lcxl3probe.pd
+
+`lcxl3probe.pd` (from `tools/gen_probe.py`) checks whether the device can be driven as
+planned. Pd > Preferences > MIDI: the LCXL3's **DAW** port as the first input and output
+device. Then click, top left to right:
+
+1. `daw 1` (DAW mode), `rel 1` (relative encoders). Press every button once, also Shift,
+   Page, Track, Play, Record, Solo/Arm, Mute/Select, Mode + Solo/Arm, Mode + Mute/Select; move
+   every fader and turn the encoders of each row. Pd's window shows `LCXL3: cc <value>
+   <number> <channel>`, `note ...`, `sysex ...`.
+2. `mode 1` / `mode 2`: does the device follow (DAW Mixer / DAW Control)?
+3. `rgball ...`: which LEDs light, in colour? The index box lights one index white, the palette
+   box sets it from the palette.
+4. `layout 53 1|2|3`, the field boxes, `layout 53 31`: text on the display.
+5. `bitmap`: a frame, bars in the middle and a line at the left edge if the first pixel of a
+   byte is its bit 6 (at x 6 if it is bit 0). The device should answer `sysex 240 0 32 41 2 21
+   9 127 ...`.
+6. `write`: saves everything received as `lcxl3-log.txt` next to the patch.
+
 ## To do
 
 1. Record the buttons' numbers (and whether Solo/Arm, Mute/Select, Page, Track, Play, Record

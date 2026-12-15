@@ -12,6 +12,7 @@ $(TARGETS):
 	@for i in $(INSTRUMENTS); do $(MAKE) -C instruments/$$i $@ || exit 1; done
 	@for e in $(EFFECTS); do $(MAKE) -C effects/$$e $@ || exit 1; done
 	@if [ "$@" = gen ]; then python3 rack/gen_rack.py; fi
+	@if [ "$@" = gen ]; then python3 launchcontrol/tools/gen_probe.py launchcontrol/lcxl3probe.pd; fi
 .PHONY: $(TARGETS)
 
 dist: mac-zig bela-gem
