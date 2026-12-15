@@ -1260,8 +1260,8 @@
 #X obj 70 1232 outlet~;
 #X obj 140 1232 route float;
 #X obj 140 1262 midiout;
-#X obj 220 1262 s \$0-pdoly8-out;
-#X obj 330 1286 outlet;
+#X obj 220 1286 s \$0-pdoly8-out;
+#X obj 330 1262 outlet;
 #X text 400 1002 at load: MIDI channel \, user bank, f 40;
 #X obj 400 1040 loadbang;
 #X obj 400 1088 t b b;

@@ -93,6 +93,34 @@ class P:
         s._place()
         s.o = [tuple(o) for o in s.o]
 
+    def _ports(s):
+        nout, nin = {}, {}
+        for a, o, b, i in s.c:
+            nout[a] = max(nout.get(a, 1), o + 1)
+            nin[b] = max(nin.get(b, 1), i + 1)
+        return nout, nin
+
+    def _segments(s):
+        nout, nin = s._ports()
+        segs = []
+        for a, o, b, i in s.c:
+            ba, bb = s._box(a), s._box(b)
+            if ba and bb:
+                segs.append((a, b, s.port(a, o, nout[a]) + 3, ba[3], s.port(b, i, nin[b]) + 3, bb[1]))
+        return segs
+
+    @staticmethod
+    def _through(seg, bx):
+        _, _, x1, y1, x2, y2 = seg
+        l, t, r_, bt = bx[0] + 2, bx[1] + 2, bx[2] - 2, bx[3] - 2
+        if max(x1, x2) < l or min(x1, x2) > r_ or max(y1, y2) < t or min(y1, y2) > bt:
+            return False
+        for n in range(1, 24):
+            x, y = x1 + (x2 - x1) * n / 24, y1 + (y2 - y1) * n / 24
+            if l < x < r_ and t < y < bt:
+                return True
+        return False
+
     def _wire(s, i):                                     # an [s]/[r] made by _convert
         t = s.o[i][3] if s.o[i][0] == "obj" else ""
         return t.startswith("s $0-w") or t.startswith("r $0-w")

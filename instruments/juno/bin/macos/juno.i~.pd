@@ -556,8 +556,8 @@
 #X obj 70 1122 outlet~;
 #X obj 140 1122 route float;
 #X obj 140 1152 midiout;
-#X obj 220 1152 s \$0-juno-out;
-#X obj 330 1176 outlet;
+#X obj 220 1176 s \$0-juno-out;
+#X obj 330 1152 outlet;
 #X text 400 832 at load: MIDI channel \, user bank, f 40;
 #X obj 400 856 loadbang;
 #X obj 400 886 t b b;

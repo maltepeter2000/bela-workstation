@@ -212,7 +212,8 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         ([cv_in[0] + cv_in[1] - 1] if cv_in else []) + ([midi[1]] if midi[0] == "raw" else [])
     outs = [2] + ([2 + 2 * aux_dac] if aux_dac else []) + [fo + 1 for _, fo in (fx or [])]
     nin, nout = max(ins) + 1, max(outs) + 1
-    ext_w = -(-((nin - 1) * 30 + 2) // 6) if nin > 8 else None     # characters
+    # inlets 30 px apart, outlets 60 (room for a box under each)
+    ext_w = -(-(max((nin - 1) * 30, (nout - 1) * 60) + 2) // 6) if max(nin, nout) > 8 else None   # characters
     ext_px = ext_w * 6 + 6 if ext_w else 6 * len(ext.split()[0]) + 6
 
     def pin(k):
@@ -404,26 +405,48 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
             m2 = add(f"#X obj {sx + 160} {sig_y + 30} *~ 0;")
             con(ad, 0, m1, 0); con(ad, 1, m2, 0); con(rg1, 0, m1, 1); con(rg2, 0, m2, 1)
             con(m1, 0, jn, sig_in); con(m2, 0, jn, sig_in)
-    o1 = add(f"#X obj {X} {jy + 60} outlet~;")
-    o2 = add(f"#X obj {X + 60} {jy + 60} outlet~;")
-    rf = add(f"#X obj {X + 130} {jy + 30} route float;")
-    mo = add(f"#X obj {X + 130} {jy + 60} midiout;")
-    so = add(f"#X obj {X + 210} {jy + 60} s {bus}-out;")
-    o3 = add(f"#X obj {X + 320} {jy + 60} outlet;")
-    con(jn, 0, o1, 0); con(jn, 1, o2, 0); con(jn, 2, rf, 0)
+    # below the external: the AUX DACs right under their outlets (first row), the effects of the
+    # FX track under theirs; the outlets further down, so the long ways from the effects back to
+    # outlet~ 1-2 (signals: no [s~]/[r~], which can add a block of delay) run below everything
+    # else and through no box
+    oy = jy + (90 + 90 * len(fx) + 50 if fx else 60)
+    o1 = add(f"#X obj {X} {oy} outlet~;")
+    o2 = add(f"#X obj {X + 60} {oy} outlet~;")
+    if ext_w:                                    # the messages: over {bus}-o, below the outlets
+        so2 = add(f"#X obj {pout(2) - 45} {jy + 30} s {bus}-o;")
+        ro2 = add(f"#X obj {X + 130} {oy + 30} r {bus}-o;")
+        rf = add(f"#X obj {X + 130} {oy + 60} route float;")
+        mo = add(f"#X obj {X + 130} {oy + 95} midiout;")
+        ta = add(f"#X obj {X + 190} {oy + 95} t a a;")
+        so = add(f"#X obj {X + 250} {oy + 125} s {bus}-out;")
+        o3 = add(f"#X obj {X + 190} {oy + 155} outlet;")
+        con(jn, 2, so2, 0); con(ro2, 0, rf, 0)
+    else:
+        rf = add(f"#X obj {X + 130} {jy + 30} route float;")
+        mo = add(f"#X obj {X + 130} {jy + 65} midiout;")
+        so = add(f"#X obj {X + 210} {jy + 65} s {bus}-out;")
+        o3 = add(f"#X obj {X + 320} {oy} outlet;")
+    con(jn, 0, o1, 0); con(jn, 1, o2, 0)
+    if not ext_w:
+        con(jn, 2, rf, 0)
     for q, (fab, fo) in enumerate(fx or []):     # the effects: between the external and the outlets
-        fq = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q)} {jy + 30} {fab};")
-        fs = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q) + 60} {jy + 60} s {bus};")
-        rq = add(f"#X obj {max(pout(fo) - 26, X + 430 + 100 * q) - 70} {jy + 5} r {bus}-out;")
+        fx_x = max(pout(fo) - 26, X + 430 + 100 * q)
+        fy = jy + 90 + 90 * q                    # each a step lower: its receive below the
+        rq = add(f"#X obj {fx_x - 100} {fy - 30} r {bus}-out;")   # lines into the one before
+        fq = add(f"#X obj {fx_x} {fy} {fab};")
+        fs = add(f"#X obj {fx_x + 30} {fy + 30} s {bus};")
         con(rq, 0, fq, 0); con(jn, fo, fq, 1); con(jn, fo + 1, fq, 2)
         con(fq, 0, o1, 0); con(fq, 1, o2, 0); con(fq, 2, fs, 0)
     con(rf, 0, mo, 0)                            # MIDI bytes: SysEx, thru
-    con(rf, 1, so, 0); con(rf, 1, o3, 0)
+    if ext_w:                                    # first the bus, then the outlet (as before)
+        con(rf, 1, ta, 0); con(ta, 1, so, 0); con(ta, 0, o3, 0)
+    else:
+        con(rf, 1, so, 0); con(rf, 1, o3, 0)
     if aux_dac:                                  # the external's AUX outlets (after the message
-        note(X, jy + 95, "AUX outputs: straight to the DACs 3-4 ...", 40)   # outlet) to Pd's DACs
-        for j in range(aux_dac):
-            d = add(f"#X obj {pout(3 + 2 * j)} {jy + 125} dac~ {2 * j + 3} {2 * j + 4};")
+        for j in range(aux_dac):                 # outlet) straight to Pd's DACs 3-4 ...
+            d = add(f"#X obj {pout(3 + 2 * j)} {jy + 30} dac~ {2 * j + 3} {2 * j + 4};")
             con(jn, 3 + 2 * j, d, 0); con(jn, 4 + 2 * j, d, 1)
+        note(X, oy + 140, "AUX outputs (outlets 4-11 of the external): straight to the DACs 3-4 ...", 60)
 
     # ---- at load (right): channel; per bank its path, read it if it is there
     ly = Y - 40
