@@ -31,7 +31,11 @@ MIDI in: ("raw", inlet) raw bytes from [midiin] into that inlet (("raw", inlet, 
 the System Exclusive bytes from [sysexin]), or ("notein",) notes as lists
 (note velocity channel) and bend as "bend -1..1" into inlet 1.
 """
+import os
 import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 OBJ_KINDS = ("obj", "msg", "text", "floatatom", "symbolatom", "listbox")
 
@@ -67,10 +71,11 @@ def top_objects(lines):
 
 
 def as_subpatch(lines, name, x, y):
-    """an abstraction's lines as [pd name] (closed); its $0 names get the prefix name"""
+    """an abstraction's lines as [pd name] (closed); its $0 names get a prefix of the name's first
+    three letters ($0-cc-, $0-pad-, $0-lkd-): short, so the boxes keep the width patchwriter planned"""
     m = re.match(r"#N canvas (\d+) (\d+) (\d+) (\d+) \d+;$", lines[0])
     assert m, lines[0]
-    body = [ln.replace("\\$0-", f"\\$0-{name}-") for ln in lines[1:]]
+    body = [ln.replace("\\$0-", f"\\$0-{name[:3]}-") for ln in lines[1:]]
     return [f"#N canvas {m[1]} {m[2]} {m[3]} {m[4]} {name} 0;"] + body + [f"#X restore {x} {y} pd {name};"]
 
 
@@ -191,6 +196,10 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     def con(a, o, b, i):
         conns.append(f"#X connect {a} {o} {b} {i};")
 
+    def at(a):                                   # x, y of a wiring object
+        m = re.match(r"#X \w+ (-?\d+) (-?\d+)", blocks[a - n][-1])
+        return int(m[1]), int(m[2])
+
     def note(x, y, text, f):
         return add(f"#X text {x} {y} {text}, f {f};")
 
@@ -223,13 +232,18 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     rb = add(f"#X obj {X + 60} {Y} r {bus};")
     sgi = add(f"#X obj {X + 200} {Y} inlet~;") if sig_in is not None else None
     to_ext = []                                  # (object, outlet) -> external inlet 1
+    to_ext_bus = False
     if banks:
         sel = (["save"] if save else []) + (["store"] if store_writes else []) + \
             [m for w, r, _ in banks for m in (w, r)]
-        ru = add(f"#X obj {X} {Y + 30} route {' '.join(sel)};")
+        rtext = f"route {' '.join(sel)}"
+        ru = add(f"#X obj {X} {Y + 30} {rtext};")
         for a in (inl, rb):
             con(a, 0, ru, 0)
-        to_ext.append((ru, len(sel)))
+        # everything else to the external: over {bus}-x (the route is wide, the external far below)
+        sx = add(f"#X obj {max(X + 6 * len(rtext) + 20, X + 350)} {Y + 55} s {bus}-x;")
+        con(ru, len(sel), sx, 0)
+        to_ext_bus = True
         first_write = []                         # what bangs the path of the first bank
         if save:
             sv = add(f"#X obj {X} {Y + 60} t b b;")
@@ -290,13 +304,18 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         my = max(my, Y + 210)
 
     # ---- MIDI in (left, above the external)
-    if midi[0] == "raw":
+    if midi[0] == "raw":                         # over {bus}-m to the external's MIDI inlet
         mi = add(f"#X obj {X + 290} {my - 35} midiin;")
-        midi_src = [(mi, 0, midi[1])]
+        smi = add(f"#X obj {X + 290} {my - 10} s {bus}-m;")
+        con(mi, 0, smi, 0)
+        midi_src = []
+        midi_bus = midi[1]
         if len(midi) > 2 and midi[2] == "sysex":
             sxi = add(f"#X obj {X + 350} {my - 35} sysexin;")
-            midi_src.append((sxi, 0, midi[1]))
+            ssx = add(f"#X obj {X + 350} {my - 10} s {bus}-m;")
+            con(sxi, 0, ssx, 0)
     else:
+        midi_bus = None
         ni = add(f"#X obj {X + 130} {my - 35} notein;")
         pk = add(f"#X obj {X + 130} {my - 10} pack f f f;")
         bi = add(f"#X obj {X + 215} {my - 35} bendin;")
@@ -305,13 +324,14 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         for k in range(3):
             con(ni, k, pk, k)
         con(bi, 0, bx, 0); con(bx, 0, bm, 0)
-        midi_src = [(pk, 0, 0), (bm, 0, 0)]
+        to_ext += [(pk, 0), (bm, 0)]
+        midi_src = []
         if clock:                                # MIDI clock ticks (0xF8) -> midiclock (delay sync)
             rt = add(f"#X obj {X + 320} {my - 35} midirealtimein;")
             st = add(f"#X obj {X + 320} {my - 10} sel 248;")
             mc = add(f"#X msg {X + 320} {my + 15} midiclock;")
             con(rt, 0, st, 0); con(st, 0, mc, 0)
-            midi_src.append((mc, 0, 0))
+            to_ext.append((mc, 0))
         my += 15
 
     slots = []
@@ -329,8 +349,17 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     # ---- the external and the outlets (left)
     jy = my + 30
     jn = add(f"#X obj {X} {jy} {ext};")
+    # everything for inlet 1 comes over {bus}-x: an [s] under each source, one [r] over the external
     for a, o in to_ext:
-        con(a, o, jn, 0)
+        ax, ay = at(a)
+        sa = add(f"#X obj {ax} {ay + 25} s {bus}-x;")
+        con(a, o, sa, 0)
+    if to_ext_bus or to_ext:
+        rx = add(f"#X obj {X + 20} {jy - 25} r {bus}-x;")
+        con(rx, 0, jn, 0)
+    if midi_bus is not None:
+        rm = add(f"#X obj {X + 200} {jy - 25} r {bus}-m;")
+        con(rm, 0, jn, midi_bus)
     for a, o, i in midi_src:
         con(a, o, jn, i)
     for sl, i in slots:
@@ -481,11 +510,38 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
                                     (r"^(#X obj \d+ \d+ r )\\\$1-out;$", bus + "-out;")], path)
             add(as_subpatch(el, name, XR + k * 100, ey + 30))
 
+    place(blocks, conns, n)
     for b in blocks:
         lines += b
     out = lines + conns
     check(out, n, width)
     return out
+
+
+def place(blocks, conns, first):
+    """clean Pd code: the boxes of the wiring part move down until each is below every box it gets
+    a connection from and off every box placed before it (patchwriter's placement; the generator's
+    x and order stay). blocks: one object each (a line, or a subpatch ending in #X restore)."""
+    import patchwriter as G
+    p = G.P(None)
+    where = []
+    for b in blocks:
+        ln = b[-1]
+        m = re.match(r"#X (obj|msg|text|restore|floatatom|symbolatom) (-?\d+) (-?\d+) ?(.*);$", ln)
+        k = m[1]
+        kind = "text" if k == "text" else ("msg" if k == "msg" else "obj")
+        txt = re.sub(r", f \d+$", "", m[4]).replace("\\", "")
+        p.o.append((kind, int(m[2]), int(m[3]), txt))
+        where.append(m)
+    for c in conns:
+        a, o, b, i = (int(v) for v in c.rstrip(";").split()[2:6])
+        if a >= first and b >= first:
+            p.c.append((a - first, o, b - first, i))
+    p.place()
+    for k, (b, m) in enumerate(zip(blocks, where)):
+        y = p.o[k][2]
+        if y != int(m[3]):
+            b[-1] = f"#X {m[1]} {m[2]} {y}" + b[-1][m.end(3):]
 
 
 def check(lines, first, width):
