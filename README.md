@@ -35,6 +35,7 @@ build/bela-gem/       make bela-gem: all instruments cross-built side by side (n
 rack/                 the rack: rack/gen_rack.py -> rack/bela/rack4 (juno, d50, cz4, pdoly8 in one
                       Bela patch, channels 1-4)
 launchkey/            the controller: CC pages, pads, display; lkdisplay.pd
+launchcontrol/        the second surface of eps~ / epsp: Launch Control XL 3 in DAW mode (plan)
 docs/                 instrument-contract.md: what every instrument provides, state, next steps
 ```
 
