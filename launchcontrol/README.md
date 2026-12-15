@@ -46,42 +46,53 @@ in turn (from the same timer that drives the Launchkey's waiting pads).
 
 ## Layout in eps~ / epsp (plan)
 
-The faders are **always** the volume of the eight tracks of the group shown (1–8 or 9–16),
-in TRACK and in EDIT. The group follows the track selected.
+The faders are **always** the volume of eight tracks: of 1–8 or of 9–16, the group of the
+track selected, in TRACK and in EDIT.
+
+**TRACK ↔ EDIT:** *DAW Control* (Solo/Arm) = EDIT of the selected track, *DAW Mixer*
+(Mute/Select) = back to TRACK. If the button alone sends nothing in DAW mode, it is Mode + the
+button: the device reports its mode as CC 30 on channel 7 (1 DAW Mixer, 2 DAW Control) and
+eps~ follows it. eps~ sets the device's mode with the same CC (`B6 1E 01` / `B6 1E 02`) when
+it changes the layer itself. A Custom Mode chosen by mistake (CC 30 = 6 and higher) leaves DAW
+mode: eps~ shows `DAW MODE?` until Mixer or Control is chosen again. To check on the device:
+the encoders and faders send the same CCs in both DAW modes.
 
 ### TRACK MODE
 
+The encoders are always the mixer of the tracks, one column per track, never sound
+parameters.
+
 | Control | |
 |---|---|
-| Track ◄ ► | the track before / after (after 16: the FX track) |
-| Buttons, top row | select track 1–8 of the group; the selected track's button again: **EDIT** of that track |
-| Buttons, bottom row | `<` `>` OPEN EXIT SAVE SEL CMD **MODE** (browser as on the EPS) |
-| Encoders, page 1 | row 1 SEND 1, row 2 SEND 2, row 3 SEND 3 of the 8 tracks |
+| Buttons, top row | select track 1–8: faders and encoders become the columns of tracks 1–8 |
+| Buttons, bottom row | select track 9–16: faders and encoders become the columns of tracks 9–16 |
+| Display | `TRACK 12` with the instrument's name, small `9–16` (the group under the fingers) |
+| Encoders, page 1 | row 1 SEND 1, row 2 SEND 2, row 3 SEND 3 |
 | Encoders, page 2 | row 1 PAN, row 2 MIDI IN, row 3 MIDI OUT |
 | Encoders, page 3 | row 1 OUTPUT |
-| Page ▲ ▼ | encoder page |
+| Page ▲ ▼ | encoder page before / after (no wrap) |
+| Track ◄ ► | browser `<` `>`: through the folder shown, nothing loads |
+| Play | browser OPEN: into a folder, or load the patch into the selected track |
+| Shift + Play | browser EXIT: one level up (the top: the library, images as folders) |
 | Record | SMPL |
-| Play | free (proposal: MOD matrix) |
+
+Example: button 3 (`TRACK 3`), ◄ ► to `HD0 / PADS`, Play opens it, ◄ ► to the instrument,
+Play loads it into track 3; Shift + Play goes back up.
+
+**Shift layer** (Shift held: the 16 buttons, only those used lit): SAVE, SEL, INIT, PAT < >,
+CMD, FX track, LOCAL (exact places: after the recording). SAVE asks twice as before: Shift +
+SAVE shows `SAVE TO?`, navigate with ◄ ► / Play / Shift + Play, Shift + SAVE again stores.
 
 ### EDIT
 
 | Control | |
 |---|---|
 | Buttons, top row | INST LAYER WAVE PITCH FILTER AMP LFO ENV1 (as the Launchkey pads 36–43) |
-| Buttons, bottom row | ENV2 ENV3 L> FX FX-EDIT CMD SMPL **MODE** (as pads 44–51) |
+| Buttons, bottom row | ENV2 ENV3 L> FX FX-EDIT CMD SMPL, the last free (as pads 44–50) |
 | Encoders | three pages of the area at once: row 1 the page chosen, rows 2 and 3 the next two |
 | Page ▲ ▼ | moves the rows by one page |
 | Track ◄ ► | the track before / after, staying in EDIT |
-| Faders | volume, as in TRACK |
-
-**TRACK ↔ EDIT with the device's own modes:** Mode + Mute/Select (*DAW Mixer*) = TRACK,
-Mode + Solo/Arm (*DAW Control*) = EDIT. The device reports the mode it is in as CC 30 on
-channel 7 (1 DAW Mixer, 2 DAW Control); eps~ follows it. The other way round, eps~ sets the
-device's mode with the same CC (`B6 1E 01` / `B6 1E 02`) when it changes the layer itself
-(the selected track's button pressed again, MODE). A Custom Mode chosen by mistake (CC 30 = 6
-and higher) leaves DAW mode: eps~ shows `DAW MODE?` until Mixer or Control is chosen again.
-MODE (bottom right, the same place as the Launchkey's pad 51) stays as a one-press shortcut.
-To check on the device: the encoders and faders send the same CCs in both DAW modes.
+| Faders | volume of the group of the track edited |
 
 ### Colours
 
@@ -98,7 +109,7 @@ bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-b
 ## To do
 
 1. Record the buttons' numbers (and whether Solo/Arm, Mute/Select, Page, Track, Play, Record
-   send in DAW mode) with a MIDI monitor; CC 30 on channel 7 when switching DAW Mixer / DAW
+   send in DAW mode alone, and whether these light in colour or only on / off) with a MIDI monitor; CC 30 on channel 7 when switching DAW Mixer / DAW
    Control, and whether the encoders' CCs change between them.
 2. eps~: split `eps::Surface` into the logic (areas, pages, commands) and two drivers
    (Launchkey, LCXL3); `surface launchkey|lcxl3`.
