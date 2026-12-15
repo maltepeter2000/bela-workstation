@@ -212,6 +212,10 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         ([cv_in[0] + cv_in[1] - 1] if cv_in else []) + ([midi[1]] if midi[0] == "raw" else [])
     outs = [2] + ([2 + 2 * aux_dac] if aux_dac else []) + [fo + 1 for _, fo in (fx or [])]
     nin, nout = max(ins) + 1, max(outs) + 1
+    from pdiolets import iolets                  # all of them, where known: Pd spreads every port
+    known = iolets(ext.split(",")[0])
+    if known:
+        nin, nout = max(nin, known[0]), max(nout, known[1])
     # inlets 30 px apart, outlets 60 (room for a box under each)
     ext_w = -(-(max((nin - 1) * 30, (nout - 1) * 60) + 2) // 6) if max(nin, nout) > 8 else None   # characters
     ext_px = ext_w * 6 + 6 if ext_w else 6 * len(ext.split()[0]) + 6
@@ -247,77 +251,82 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         note(X, Y, "messages in", 60)
     Y += 40
     inl = add(f"#X obj {X} {Y} inlet;")
-    rb = add(f"#X obj {X + 60} {Y} r {bus};")
+    rb = add(f"#X obj {X + (60 if banks else 120)} {Y} r {bus};")
     sgi = None                                   # the audio inlet: made beside the external
     to_ext = []                                  # (object, outlet) -> external inlet 1
     to_ext_bus = False
     if banks:
+        # every message to all columns over {bus}-in; the words not handled here to the external
         sel = (["save"] if save else []) + (["store"] if store_writes else []) + \
             [m for w, r, _ in banks for m in (w, r)]
         rtext = f"route {' '.join(sel)}"
-        ru = add(f"#X obj {X} {Y + 30} {rtext};")
+        ta = add(f"#X obj {X} {Y + 30} t a a, f 20;")                  # outlets X X+118
         for a in (inl, rb):
-            con(a, 0, ru, 0)
-        # everything else to the external: over {bus}-x (the route is wide, the external far below)
-        sx = add(f"#X obj {max(X + 6 * len(rtext) + 20, X + 350)} {Y + 55} s {bus}-x;")
-        con(ru, len(sel), sx, 0)
+            con(a, 0, ta, 0)
+        ru = add(f"#X obj {X + 118} {Y + 60} {rtext};")
+        sx = add(f"#X obj {X + 250} {Y + 90} s {bus}-x;")              # the rest: to the external
+        con(ta, 1, ru, 0); con(ru, len(sel), sx, 0)
+        sin = add(f"#X obj {X} {Y + 60} s {bus}-in;")
+        con(ta, 0, sin, 0)
         to_ext_bus = True
-        first_write = []                         # what bangs the path of the first bank
-        if save:
-            sv = add(f"#X obj {X} {Y + 60} t b b;")
-            st = add(f"#X msg {X + 30} {Y + 120} store;")
-            con(ru, sel.index("save"), sv, 0); con(sv, 1, st, 0)
-            to_ext.append((st, 0))
-            first_write.append((sv, 0))
-        if store_writes:                         # store [n] on, then the file beside the patch
-            tb_ = add(f"#X obj {X} {Y + 88} t b a;")
-            lp = add(f"#X obj {X} {Y + 150} list prepend store;")
-            lt = add(f"#X obj {X} {Y + 175} list trim;")
-            con(ru, sel.index("store"), tb_, 0); con(tb_, 1, lp, 0); con(lp, 0, lt, 0)
-            to_ext.append((lt, 0))
-            first_write.append((tb_, 0))
-        off = len(sel) - 2 * len(banks)
-        for k, (w, r, _) in enumerate(banks):
-            by = Y + 60 + k * 100
-            bw = add(f"#X obj {X + 70} {by} route bang;")
-            br = add(f"#X obj {X + 150} {by} route bang;")
-            rp = add(f"#X obj {X + 240} {by} r \\$0-path{k};")
-            sw = add(f"#X obj {X + 70} {by + 35} symbol;")    # bare: the path
-            aw = add(f"#X obj {X + 120} {by + 35} symbol;")   # with a file name: that one
-            sr = add(f"#X obj {X + 170} {by + 35} symbol;")
-            ar = add(f"#X obj {X + 220} {by + 35} symbol;")
-            mw = add(f"#X msg {X + 70} {by + 65} {w} \\$1;")
-            mr = add(f"#X msg {X + 170} {by + 65} {r} \\$1;")
-            con(ru, off + 2 * k, bw, 0); con(ru, off + 1 + 2 * k, br, 0)
-            if k == 0:
-                for a, o in first_write:         # save / store: then the first bank written
-                    con(a, o, sw, 0)
-            con(bw, 0, sw, 0); con(bw, 1, aw, 0)
-            con(br, 0, sr, 0); con(br, 1, ar, 0)
-            con(rp, 0, sw, 1); con(rp, 0, sr, 1)
-            con(sw, 0, mw, 0); con(aw, 0, mw, 0)
-            con(sr, 0, mr, 0); con(ar, 0, mr, 0)
-            to_ext += [(mw, 0), (mr, 0)]
-        my = Y + 60 + len(banks) * 100 + (60 if store_writes else 0)
+
+        def column(x, y, word):
+            ri_ = add(f"#X obj {x} {y} r {bus}-in;")
+            rw_ = add(f"#X obj {x} {y + 30} route {word};"); con(ri_, 0, rw_, 0)
+            return rw_
+        y = Y + 130
+        if save or store_writes:                 # save / store: then the first bank written
+            if save:                             # (a bang into its route bang, over {bus}-wb)
+                rw_ = column(X, y, "save")
+                sv = add(f"#X obj {X} {y + 60} t b b, f 12;"); con(rw_, 0, sv, 0)
+                st = add(f"#X msg {X + 70} {y + 90} store;"); con(sv, 1, st, 0)
+                to_ext.append((st, 0))
+                con(sv, 0, add(f"#X obj {X} {y + 150} s {bus}-wb;"), 0)
+            if store_writes:                     # store [n] on, then the file beside the patch
+                x = X + (150 if save else 0)
+                rw_ = column(x, y, "store")
+                tb_ = add(f"#X obj {x} {y + 60} t b a, f 12;"); con(rw_, 0, tb_, 0)
+                lp = add(f"#X obj {x + 70} {y + 90} list prepend store;"); con(tb_, 1, lp, 0)
+                lt = add(f"#X obj {x + 70} {y + 120} list trim;"); con(lp, 0, lt, 0)
+                to_ext.append((lt, 0))
+                con(tb_, 0, add(f"#X obj {x} {y + 180} s {bus}-wb;"), 0)
+            y += 210
+        for k, (w, r, _) in enumerate(banks):    # per bank: write and read, bare (the path
+            for j, m in enumerate((w, r)):       # beside the patch) or with a file name
+                x = X + 195 * j
+                rw_ = column(x, y, m)
+                bb = add(f"#X obj {x} {y + 60} route bang, f 22;"); con(rw_, 0, bb, 0)   # outlets x x+130
+                if k == 0 and j == 0 and (save or store_writes):
+                    rwb = add(f"#X obj {x + 100} {y + 30} r {bus}-wb;"); con(rwb, 0, bb, 0)
+                rp = add(f"#X obj {x + 34} {y + 90} r \\$0-path{k};")
+                sf = add(f"#X obj {x + 130} {y + 90} symbol;")     # with a file name: that one
+                sp0 = add(f"#X obj {x} {y + 120} symbol;")         # bare: the path
+                mm = add(f"#X msg {x} {y + 180} {m} \\$1;")
+                con(bb, 0, sp0, 0); con(bb, 1, sf, 0); con(rp, 0, sp0, 1)
+                con(sp0, 0, mm, 0); con(sf, 0, mm, 0)
+                to_ext.append((mm, 0))
+            y += 240
+        my = y + 10
     else:
         to_ext += [(inl, 0), (rb, 0)]
-        my = Y + 40
+        my = Y + 100
     adc_out = False
     if sig_in is not None and adc_in:              # Pd's audio inputs, chosen by recset input n
-        ar = add(f"#X obj {X + 100} {Y + 30} r {bus}-out;")
-        a1 = add(f"#X obj {X + 100} {Y + 55} route recset;")
-        a2 = add(f"#X obj {X + 100} {Y + 80} route input;")
-        a3 = add(f"#X obj {X + 100} {Y + 105} sel 0 1 2 3;")   # 4 and more: the external records itself
-        gm = [add(f"#X msg {X + 100 + 55 * k} {Y + 130} {g};") for k, g in enumerate(["0 0", "1 0", "0 1", "0.5 0.5", "0 0"])]
-        up = add(f"#X obj {X + 100} {Y + 155} unpack f f;")
-        g1 = add(f"#X obj {X + 100} {Y + 185} s {bus}-g1;")      # the gains: to the [*~] by the external
-        g2 = add(f"#X obj {X + 180} {Y + 185} s {bus}-g2;")
+        ay = Y + 60
+        ar = add(f"#X obj {X + 100} {ay} r {bus}-out;")
+        a1 = add(f"#X obj {X + 100} {ay + 25} route recset;")
+        a2 = add(f"#X obj {X + 100} {ay + 50} route input;")
+        a3 = add(f"#X obj {X + 100} {ay + 75} sel 0 1 2 3, f 40;")   # 4 and more: the external records itself
+        gm = [add(f"#X msg {X + 100 + 60 * k} {ay + 100} {g};") for k, g in enumerate(["0 0", "1 0", "0 1", "0.5 0.5", "0 0"])]
+        up = add(f"#X obj {X + 100} {ay + 125} unpack f f, f 20;")   # outlets X+100 X+218
+        g1 = add(f"#X obj {X + 100} {ay + 155} s {bus}-g1;")      # the gains: to the [*~] by the external
+        g2 = add(f"#X obj {X + 218} {ay + 155} s {bus}-g2;")
         con(ar, 0, a1, 0); con(a1, 0, a2, 0); con(a2, 0, a3, 0)
         for k, g in enumerate(gm):
             con(a3, k, g, 0); con(g, 0, up, 0)
         con(up, 0, g1, 0); con(up, 1, g2, 0)
         adc_out = True
-        my = max(my, Y + 210)
+        my = max(my, ay + 220)
 
     # ---- MIDI in (left, above the external)
     if midi[0] == "raw":                         # over {bus}-m to the external's MIDI inlet
@@ -327,84 +336,125 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         midi_src = []
         midi_bus = midi[1]
         if len(midi) > 2 and midi[2] == "sysex":
-            sxi = add(f"#X obj {X + 350} {my - 35} sysexin;")
-            ssx = add(f"#X obj {X + 350} {my - 10} s {bus}-m;")
+            sxi = add(f"#X obj {X + 190} {my - 35} sysexin;")
+            ssx = add(f"#X obj {X + 190} {my - 10} s {bus}-m;")
             con(sxi, 0, ssx, 0)
     else:
         midi_bus = None
-        ni = add(f"#X obj {X + 130} {my - 35} notein;")
-        pk = add(f"#X obj {X + 130} {my - 10} pack f f f;")
-        bi = add(f"#X obj {X + 215} {my - 35} bendin;")
-        bx = add(f"#X obj {X + 215} {my - 10} expr (\\$f1 - 8192) / 8192;")
-        bm = add(f"#X msg {X + 215} {my + 15} bend \\$1;")
+        ni = add(f"#X obj {X + 130} {my - 35} notein, f 11;")
+        pk = add(f"#X obj {X + 130} {my - 10} pack f f f, f 11;")
+        bi = add(f"#X obj {X + 230} {my - 35} bendin;")
+        bx = add(f"#X obj {X + 230} {my - 10} expr (\\$f1 - 8192) / 8192;")
+        bm = add(f"#X msg {X + 230} {my + 15} bend \\$1;")
         for k in range(3):
             con(ni, k, pk, k)
         con(bi, 0, bx, 0); con(bx, 0, bm, 0)
         to_ext += [(pk, 0), (bm, 0)]
         midi_src = []
         if clock:                                # MIDI clock ticks (0xF8) -> midiclock (delay sync)
-            rt = add(f"#X obj {X + 320} {my - 35} midirealtimein;")
-            st = add(f"#X obj {X + 320} {my - 10} sel 248;")
-            mc = add(f"#X msg {X + 320} {my + 15} midiclock;")
+            rt = add(f"#X obj {X} {my - 35} midirealtimein;")
+            st = add(f"#X obj {X} {my - 10} sel 248;")
+            mc = add(f"#X msg {X} {my + 15} midiclock;")
             con(rt, 0, st, 0); con(st, 0, mc, 0)
             to_ext.append((mc, 0))
         my += 15
 
     slots = []
-    if plugins:                                  # the plugin tracks: above the external
+    if plugins:
+        # every signal source in one row right above its inlet, as narrow boxes (", f 3": wrapped,
+        # no wider than the 31 px between two inlets), so every line runs straight down through no
+        # box: [r]s of the buses, the audio to record, the plugin tracks, the CV inputs. The audio
+        # to record has three sources: summed over [throw~]/[catch~] {bus}-rec (at most a block
+        # later; the plugin tracks stay cables)
         sab, ft, cnt, fin = plugins
-        py = my + 10
-        note(X, py, f"plugins: tracks {ft}-{ft + cnt - 1} ({sab} k \\, made when loaded)", 60)
-        for i in range(cnt):                     # above its two inlets; two rows (wider than two)
-            sx, sy0 = pin(fin + 2 * i), py + 30 + (i % 2) * 90
-            rs = add(f"#X obj {sx} {sy0} r {bus}-out;")
-            sl = add(f"#X obj {sx} {sy0 + 30} {sab} {ft + i};")
-            ss_ = add(f"#X obj {sx + 40} {sy0 + 60} s {bus};")      # what the plugin reports
-            con(rs, 0, sl, 0); con(sl, 2, ss_, 0)
+        ry = my + 10
+        jn_y = None
+        if sig_in is not None:
+            note(X, ry, "the audio to record: the inlet and Pd's audio inputs (the gains: recset input)", 60)
+            sgi = add(f"#X obj {X + 40} {ry + 30} inlet~;")
+            con(sgi, 0, add(f"#X obj {X + 40} {ry + 60} throw~ {bus}-rec;"), 0)
+            if adc_out:
+                ad = add(f"#X obj {X + 180} {ry + 30} adc~ 1 2, f 20;")        # outlets X+180 X+298
+                rg1 = add(f"#X obj {X + 202} {ry + 60} r {bus}-g1;")
+                m1 = add(f"#X obj {X + 180} {ry + 90} *~ 1;")
+                rg2 = add(f"#X obj {X + 320} {ry + 60} r {bus}-g2;")
+                m2 = add(f"#X obj {X + 298} {ry + 90} *~ 0;")
+                con(ad, 0, m1, 0); con(ad, 1, m2, 0); con(rg1, 0, m1, 1); con(rg2, 0, m2, 1)
+                con(m1, 0, add(f"#X obj {X + 180} {ry + 120} throw~ {bus}-rec;"), 0)
+                con(m2, 0, add(f"#X obj {X + 298} {ry + 150} throw~ {bus}-rec;"), 0)
+            ry += 190
+        note(X, ry, f"into eps~: the buses \\, the audio to record \\, the plugin tracks {ft}-{ft + cnt - 1} "
+             f"({sab} <track> <bus>: made when loaded \\, on the bus itself)" +
+             (" \\, the CV inputs" if cv_in else ""), 100)
+        cr = ry + 30
+        rx_ = add(f"#X obj {X} {cr} r {bus}-x, f 8;")
+        rm_ = add(f"#X obj {pin(midi_bus)} {cr} r {bus}-m, f 3;") if midi_bus is not None else None
+        crec = add(f"#X obj {pin(sig_in)} {cr} catch~ {bus}-rec, f 3;") if sig_in is not None else None
+        for i in range(cnt):
+            sl = add(f"#X obj {pin(fin + 2 * i)} {cr} {sab} {ft + i} {bus}, f 5;")
             slots.append((sl, fin + 2 * i))
-        my = py + 30 + 180 + 10
-
-    # ---- the external and the outlets (left); above it in bands: the CV inputs, the audio to record
-    # (the CV inputs beside the plugin tracks: their inlets are further right)
-    cv_y = (py + 30) if plugins else my + 20
-    sig_y = my + 10 if plugins else cv_y + (130 if cv_in else 0)
-    jy = sig_y + (90 if (sig_in is not None and adc_out) else 40 if sig_in is not None else 0) + 30
+        cvs = []
+        if cv_in:
+            first, count, name = cv_in
+            sx_ = pin(first + count - 1) + 30            # the s~ for the plugins: a column right of all
+            for c in range(count):
+                cv = add(f"#X obj {pin(first + c)} {cr} catch~ {name}{c + 1}, f 3;")
+                cs = add(f"#X obj {sx_} {cr + 110 + 24 * c} s~ {name}s{c + 1};")
+                con(cv, 0, cs, 0)
+                cvs.append((cv, first + c))
+        jn_y = cr + (110 + 24 * cv_in[1] + 30 if cv_in else 120)
+        jy = max(jn_y, my + 110)
+    else:
+        # ---- the external and the outlets (left); above it in bands: the CV inputs, the audio to record
+        cv_y = my + 20
+        sig_y = cv_y + (130 if cv_in else 0)
+        jy = sig_y + (90 if (sig_in is not None and adc_out) else 40 if sig_in is not None else 0) + 30
+        jy = max(jy, my + 110)                   # below the MIDI group and the [s]s under it
     jn = add(f"#X obj {X} {jy} {ext}" + (f", f {ext_w};" if ext_w else ";"))
     # everything for inlet 1 comes over {bus}-x: an [s] under each source, one [r] over the external
     for a, o in to_ext:
         ax, ay = at(a)
         sa = add(f"#X obj {ax} {ay + 25} s {bus}-x;")
         con(a, o, sa, 0)
-    if to_ext_bus or to_ext:
-        rx = add(f"#X obj {X + 20} {jy - 25} r {bus}-x;")
-        con(rx, 0, jn, 0)
-    if midi_bus is not None:
-        rm = add(f"#X obj {X + 200} {jy - 25} r {bus}-m;")
-        con(rm, 0, jn, midi_bus)
+    if plugins:
+        con(rx_, 0, jn, 0)
+        if rm_ is not None:
+            con(rm_, 0, jn, midi_bus)
+        if crec is not None:
+            con(crec, 0, jn, sig_in)
+        for sl, i in slots:
+            con(sl, 0, jn, i); con(sl, 1, jn, i + 1)
+        for cv, i in cvs:
+            con(cv, 0, jn, i)
+    else:
+        if to_ext_bus or to_ext:
+            rx = add(f"#X obj {X} {jy - 50} r {bus}-x;")
+            con(rx, 0, jn, 0)
+        if midi_bus is not None:
+            rm = add(f"#X obj {X + 300} {jy - 25} r {bus}-m;")
+            con(rm, 0, jn, midi_bus)
+        if cv_in:                                # (first inlet, count): catch~ <name>1 .. (the Bela's
+            first, count, name = cv_in           # analog inputs throw~ there; nothing: 0)
+            for c in range(count):               # above its inlet; the s~ for the plugins in 3 rows
+                cx = pin(first + c)
+                cv = add(f"#X obj {cx} {cv_y} catch~ {name}{c + 1};")
+                con(cv, 0, jn, first + c)
+                cs = add(f"#X obj {cx + 30} {cv_y + 30 + 30 * (c % 3)} s~ {name}s{c + 1};")   # for the plugins
+                con(cv, 0, cs, 0)
+        if sig_in is not None:                   # the audio to record: inlet 2 (by x: right of inlet 1)
+            sx = max(pin(sig_in), X + 50)
+            sgi = add(f"#X obj {sx} {sig_y + 30 if adc_out else jy - 30} inlet~;")   # beside the gains
+            con(sgi, 0, jn, sig_in)
+            if adc_out:                          # and Pd's audio inputs, by the gains above
+                ad = add(f"#X obj {sx + 60} {sig_y} adc~ 1 2;")
+                rg1 = add(f"#X obj {sx + 130} {sig_y} r {bus}-g1;")
+                rg2 = add(f"#X obj {sx + 230} {sig_y} r {bus}-g2;")
+                m1 = add(f"#X obj {sx + 60} {sig_y + 30} *~ 1;")
+                m2 = add(f"#X obj {sx + 160} {sig_y + 30} *~ 0;")
+                con(ad, 0, m1, 0); con(ad, 1, m2, 0); con(rg1, 0, m1, 1); con(rg2, 0, m2, 1)
+                con(m1, 0, jn, sig_in); con(m2, 0, jn, sig_in)
     for a, o, i in midi_src:
         con(a, o, jn, i)
-    for sl, i in slots:
-        con(sl, 0, jn, i); con(sl, 1, jn, i + 1)
-    if cv_in:                                    # (first inlet, count): catch~ <name>1 .. (the Bela's
-        first, count, name = cv_in               # analog inputs throw~ there; nothing: 0)
-        for c in range(count):                   # above its inlet; the s~ for the plugins in 3 rows
-            cx = pin(first + c)
-            cv = add(f"#X obj {cx} {cv_y} catch~ {name}{c + 1};")
-            con(cv, 0, jn, first + c)
-            cs = add(f"#X obj {cx + 30} {cv_y + 30 + 30 * (c % 3)} s~ {name}s{c + 1};")   # for the plugins
-            con(cv, 0, cs, 0)
-    if sig_in is not None:                       # the audio to record: inlet 2 (by x: right of inlet 1)
-        sx = max(pin(sig_in), X + 50)
-        sgi = add(f"#X obj {sx} {jy - 30} inlet~;")
-        con(sgi, 0, jn, sig_in)
-        if adc_out:                              # and Pd's audio inputs, by the gains above
-            ad = add(f"#X obj {sx + 60} {sig_y} adc~ 1 2;")
-            rg1 = add(f"#X obj {sx + 130} {sig_y} r {bus}-g1;")
-            rg2 = add(f"#X obj {sx + 230} {sig_y} r {bus}-g2;")
-            m1 = add(f"#X obj {sx + 60} {sig_y + 30} *~ 1;")
-            m2 = add(f"#X obj {sx + 160} {sig_y + 30} *~ 0;")
-            con(ad, 0, m1, 0); con(ad, 1, m2, 0); con(rg1, 0, m1, 1); con(rg2, 0, m2, 1)
-            con(m1, 0, jn, sig_in); con(m2, 0, jn, sig_in)
     # below the external: the AUX DACs right under their outlets (first row), the effects of the
     # FX track under theirs; the outlets further down, so the long ways from the effects back to
     # outlet~ 1-2 (signals: no [s~]/[r~], which can add a block of delay) run below everything
@@ -474,30 +524,34 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         pc = add(f"#X obj {XR} {ly + 75} pdcontrol;")
         con(tl, 0, dm, 0); con(dm, 0, pc, 0)
         for k, (msg, name) in enumerate(dir_msgs):      # folders beside the patch, always sent
-            dx = XR + 110 + k * 120                     # below the channel chain
+            dx = XR + 130 * k                           # below [pdcontrol]
             dmf = add(f"#X obj {dx} {ly + 155} makefilename %s/{name};")
             dmm = add(f"#X msg {dx} {ly + 180} {msg} \\$1;")
             dms = add(f"#X obj {dx} {ly + 205} s {bus};")
             con(pc, 0, dmf, 0); con(dmf, 0, dmm, 0); con(dmm, 0, dms, 0)
         cy = ly + 245
-    if banks:
-        fan = add(f"#X obj {XR} {ly + 155} t " + " ".join(["s"] * len(banks)) + ";")
-        con(pc, 0, fan, 0)
-        dy = 60 if dir_msgs else 0               # room for the folder messages
+    if banks:                                    # the banks in order, first the first: a
+        dy = 80 if dir_msgs else 0               # spine of [t s s], each bank's chain to the
+        by = ly + 155 + dy                       # right below it (room for the folder messages)
+        src = pc
         for k, (_, r, f) in enumerate(banks):
-            bx = XR                              # one chain below the other
-            by = ly + 185 + dy + k * 130
-            mf = add(f"#X obj {bx} {by} makefilename %s/{f};")
-            con(fan, len(banks) - 1 - k, mf, 0)
-            ts = add(f"#X obj {bx} {by + 25} t s s;")
-            fi = add(f"#X obj {bx} {by + 50} file isfile;")
-            sp_ = add(f"#X obj {bx + 120} {by + 50} s \\$0-path{k};")
-            ur = add(f"#X msg {bx} {by + 75} {r};")
-            sc2 = add(f"#X obj {bx} {by + 100} s {bus};")
+            if k < len(banks) - 1:
+                fan = add(f"#X obj {XR} {by} t s s;"); con(src, 0, fan, 0)
+                bx, by0, src = XR + 36, by + 30, fan
+            else:
+                bx, by0 = XR, by
+            mf = add(f"#X obj {bx} {by0} makefilename %s/{f};")
+            con(src, 1 if k < len(banks) - 1 else 0, mf, 0)
+            ts = add(f"#X obj {bx} {by0 + 25} t s s;")
+            fi = add(f"#X obj {bx} {by0 + 50} file isfile;")
+            sp_ = add(f"#X obj {bx + 120} {by0 + 50} s \\$0-path{k};")
+            ur = add(f"#X msg {bx} {by0 + 75} {r};")
+            sc2 = add(f"#X obj {bx} {by0 + 100} s {bus};")
             con(mf, 0, ts, 0)
             con(ts, 1, sp_, 0)                   # first the path
             con(ts, 0, fi, 0); con(fi, 0, ur, 0); con(ur, 0, sc2, 0)   # then: read it, if there
-        cy = ly + 185 + dy + len(banks) * 130
+            by = by0 + 130
+        cy = by
 
     # ---- controller layer, pads, pad translator, Launchkey display (right, below): by the bus
     cy = max(cy, jy + 40)
@@ -505,37 +559,39 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
         note(XR, cy, "at load: the Launchkey surface (pads channel)", 40)
         cy += 30
         lb2 = add(f"#X obj {XR} {cy} loadbang;")
-        tb2 = add(f"#X obj {XR} {cy + 25} t b b;")
-        f2 = add(f"#X obj {XR} {cy + 50} f \\$2;")
-        s0 = add(f"#X obj {XR} {cy + 75} sel 0;")
-        m10 = add(f"#X msg {XR} {cy + 100} 10;")
-        pch = add(f"#X msg {XR} {cy + 125} padchannel \\$1;")
-        lk1 = add(f"#X msg {XR + 120} {cy + 125} lk 1;")
+        t1 = add(f"#X obj {XR} {cy + 25} t b b;"); con(lb2, 0, t1, 0)
+        y = cy + 55                              # the pads' channel: $2, 0 = 10
+        f2 = add(f"#X obj {XR + 40} {y} f \\$2;"); con(t1, 1, f2, 0)
+        s0 = add(f"#X obj {XR + 40} {y + 30} sel 0, f 12;"); con(f2, 0, s0, 0)   # outlets XR+40 XR+110
+        m10 = add(f"#X msg {XR + 40} {y + 60} 10;"); con(s0, 0, m10, 0)
+        pch = add(f"#X msg {XR + 110} {y + 90} padchannel \\$1;"); con(s0, 1, pch, 0); con(m10, 0, pch, 0)
+        con(pch, 0, add(f"#X obj {XR + 110} {y + 120} s {bus};"), 0)
+        src = t1
+        y = cy + 25 + 150
         if arg3:   # argument 3 from [pdcontrol] (a $3 in a message box is the message's own)
-            pa = add(f"#X msg {XR + 160} {cy + 50} args;")
-            pc = add(f"#X obj {XR + 160} {cy + 75} pdcontrol;")
-            ls = add(f"#X obj {XR + 160} {cy + 100} list split 2;")
-            rb = add(f"#X obj {XR + 260} {cy + 125} route bang;")
-            a3 = add(f"#X msg {XR + 300} {cy + 150} {arg3[0]} \\$1;")
-            con(tb2, 0, pa, 0); con(pa, 0, pc, 0); con(pc, 0, ls, 0); con(ls, 1, rb, 0); con(rb, 1, a3, 0)
-        ss = add(f"#X obj {XR} {cy + 175} s {bus};")
-        con(lb2, 0, tb2, 0); con(tb2, 1, f2, 0); con(f2, 0, s0, 0)
-        con(s0, 0, m10, 0); con(s0, 1, pch, 0); con(m10, 0, pch, 0)
-        con(tb2, 0, lk1, 0); con(pch, 0, ss, 0); con(lk1, 0, ss, 0)
-        if arg3:
-            sa3 = add(f"#X obj {XR + 300} {cy + 175} s {bus};")
-            con(a3, 0, sa3, 0)
-        cy += 215
+            t2 = add(f"#X obj {XR} {y} t b b;"); con(t1, 0, t2, 0)
+            pa = add(f"#X msg {XR + 40} {y + 30} args;"); con(t2, 1, pa, 0)
+            pc = add(f"#X obj {XR + 40} {y + 60} pdcontrol;"); con(pa, 0, pc, 0)
+            ls = add(f"#X obj {XR + 40} {y + 90} list split 2, f 14;"); con(pc, 0, ls, 0)   # outlets XR+40 XR+82
+            rb = add(f"#X obj {XR + 82} {y + 120} route bang, f 14;"); con(ls, 1, rb, 0)    # outlets XR+82 XR+164
+            a3 = add(f"#X msg {XR + 164} {y + 150} {arg3[0]} \\$1;"); con(rb, 1, a3, 0)
+            con(a3, 0, add(f"#X obj {XR + 164} {y + 180} s {bus};"), 0)
+            src, y = t2, y + 210
+        lk1 = add(f"#X msg {XR} {y} lk 1;"); con(src, 0, lk1, 0)
+        con(lk1, 0, add(f"#X obj {XR} {y + 30} s {bus};"), 0)
+        cy = y + 70
     note(XR, cy, ("controller layer" if cc else "Launchkey") + (" \\, pads" if pads else "") +
          (" \\, display" if lkdisplay else ""), 40)
     cy += 30
-    ro = add(f"#X obj {XR} {cy} r {bus}-out;")
+    # three columns: controller layer, pads (and translator), display; each consumer of {bus}-out
+    # its own [r] (they act on different messages: info, the instrument's replies, display)
+    xp, xd = XR + 100, XR + 210
     if ccl:
+        ro = add(f"#X obj {XR} {cy} r {bus}-out;")
         pcc = add(as_subpatch(ccl, "cc", XR, cy + 30))
         sc = add(f"#X obj {XR} {cy + 60} s {bus};")
         con(ro, 0, pcc, 0); con(pcc, 0, sc, 0)   # info in, n <name> <value> out
-    disp = (ro, 0)                               # what the display shows
-    xp = XR + max(70, 6 * len(f"r $0-{short}-out") + 20)   # beside the receive, not over it
+    disp = None                                  # what the display shows: the bus by default
     if pdl:
         ppd = add(as_subpatch(pdl, "pads", xp, cy))
         if nvl:                                  # pads -> translator -> instrument, display
@@ -543,15 +599,19 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
             if editor_bank:
                 nsub = nsub[:1] + bank_rewrite(nsub[1:-1], editor_bank) + nsub[-1:]
             pnv = add(nsub)
+            rn = add(f"#X obj {xp + 60} {cy} r {bus}-out;")
             sp = add(f"#X obj {xp} {cy + 60} s {bus};")
-            con(ppd, 0, pnv, 0); con(ro, 0, pnv, 1); con(pnv, 0, sp, 0)
+            con(ppd, 0, pnv, 0); con(rn, 0, pnv, 1); con(pnv, 0, sp, 0)
             disp = (pnv, 1)
         else:
-            sp = add(f"#X obj {xp} {cy + 30} s {bus};")
+            sp = add(f"#X obj {xp} {cy + 60} s {bus};")
             con(ppd, 0, sp, 0)                   # pads (their save goes to the bank beside the patch)
     if lkl:
-        plk = add(as_subpatch(lkl, "lkdisplay", xp + 80, cy + 90))
-        ml = add(f"#X obj {xp + 80} {cy + 120} midiout;")
+        plk = add(as_subpatch(lkl, "lkdisplay", xd, cy + 60))
+        ml = add(f"#X obj {xd} {cy + 90} midiout;")
+        if disp is None:
+            rl = add(f"#X obj {xd} {cy + 30} r {bus}-out;")
+            disp = (rl, 0)
         con(disp[0], disp[1], plk, 0); con(plk, 0, ml, 0)
         if pdl:
             con(ppd, 1, plk, 0)                  # the pads' own display lines (own pads, init armed)

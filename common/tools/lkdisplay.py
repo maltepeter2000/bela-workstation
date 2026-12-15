@@ -29,7 +29,8 @@ THROTTLE = 40
 
 def build():
     """As clean Pd code (skill pd-clean-code): groups with a comment each, buses between them
-    ($0-line the newest line, $0-gate, $0-again, $0-send, $0-bytes, $0-i, $0-last)."""
+    ($0-line the newest line, $0-pend, $0-gate, $0-again, $0-send, $0-bytes, $0-list, $0-i,
+    $0-last)."""
     p = G.P(None, 760, 560)
     A = lambda t, x, y: p.add(t, x, y)
     M = lambda t, x, y: p.msg(t, x, y)
@@ -44,30 +45,31 @@ def build():
     sb = A("s $0-bytes", 140, 150); p.con(rd, 1, sb, 0)   # a picture: not throttled (the instrument spreads it)
 
     # ---- throttle: keep the newest line; send it now when the gate is open, else when it opens
-    x = 400
+    x = 430
     p.note(f"throttle: at most one line per {THROTTLE} ms, the newest", x, 60)
     rl = A("r $0-line", x, 90)
-    tba = A("t b a", x, 120); p.con(rl, 0, tba, 0)
-    keep = A("list", x + 100, 240); p.con(tba, 1, keep, 1)       # newest line (cold)
-    tb = A("t b b", x, 150); p.con(tba, 0, tb, 0)
-    pend = M("1", x + 60, 180); p.con(tb, 1, pend, 0)
-    ra = A("r $0-again", x + 60, 150)
-    gate = A("spigot 1", x, 180); p.con(tb, 0, gate, 0); p.con(ra, 0, gate, 0)   # open = quiet for THROTTLE ms
-    fire = A("t b b b", x, 210); p.con(gate, 0, fire, 0)
+    tba = p.add("t b b a", x, 120, width=50); p.con(rl, 0, tba, 0)   # keep, waiting, try: x x+149 x+298
+    pend = M("1", x + 149, 150); p.con(tba, 1, pend, 0)
+    swp = A("s $0-pend", x + 149, 180); p.con(pend, 0, swp, 0)
+    ra = A("r $0-again", x - 100, 150)
+    rg = A("r $0-gate", x + 50, 150)
+    gate = A("spigot 1", x, 180); p.con(tba, 0, gate, 0); p.con(ra, 0, gate, 0); p.con(rg, 0, gate, 1)
+    fire = p.add("t b b b", x, 210, width=36); p.con(gate, 0, fire, 0)   # open = quiet for THROTTLE ms
+    keep = A("list", x + 276, 240); p.con(tba, 2, keep, 1)       # newest line (cold)
     p.con(fire, 2, keep, 0)
-    ssd = A("s $0-send", x + 100, 270); p.con(keep, 0, ssd, 0)
-    close = M("0", x + 50, 240); p.con(fire, 1, close, 0)
-    sgc = A("s $0-gate", x + 50, 270); p.con(close, 0, sgc, 0)
-    clr = M("0", x, 240); p.con(fire, 0, clr, 0)
-    dl = A(f"del {THROTTLE}", x, 300); p.con(fire, 0, dl, 0)
-    td = A("t b b", x, 330); p.con(dl, 0, td, 0)                # open first, then look
-    opn = M("1", x + 50, 360); p.con(td, 1, opn, 0)
-    sgo = A("s $0-gate", x + 50, 390); p.con(opn, 0, sgo, 0)
-    rg = A("r $0-gate", x + 120, 150); p.con(rg, 0, gate, 1)
-    chk = A("f", x, 390); p.con(td, 0, chk, 0)                  # 1 = a line is waiting
-    p.con(pend, 0, chk, 1); p.con(clr, 0, chk, 1)
-    sel = A("sel 1", x, 420); p.con(chk, 0, sel, 0)
-    sag = A("s $0-again", x, 450); p.con(sel, 0, sag, 0)
+    ssd = A("s $0-send", x + 276, 270); p.con(keep, 0, ssd, 0)
+    close = M("0", x + 140, 240); p.con(fire, 1, close, 0)
+    sgc = A("s $0-gate", x + 140, 270); p.con(close, 0, sgc, 0)
+    clr = M("0", x + 48, 240); p.con(fire, 0, clr, 0)
+    swc = A("s $0-pend", x + 48, 270); p.con(clr, 0, swc, 0)
+    dl = A(f"del {THROTTLE}", x, 240); p.con(fire, 0, dl, 0)
+    td = A("t b b", x, 270); p.con(dl, 0, td, 0)                # open first, then look
+    opn = M("1", x + 48, 300); p.con(td, 1, opn, 0)
+    sgo = A("s $0-gate", x + 48, 330); p.con(opn, 0, sgo, 0)
+    rw = A("r $0-pend", x + 150, 330)
+    chk = p.add("f", x, 360, width=24); p.con(td, 0, chk, 0); p.con(rw, 0, chk, 1)   # 1 = a line is waiting
+    sel = A("sel 1", x, 390); p.con(chk, 0, sel, 0)
+    sag = A("s $0-again", x, 420); p.con(sel, 0, sag, 0)
 
     # ---- the line as SysEx: header title 00 value F7
     p.note("the line as SysEx: header, title, 00, value, F7", 10, 200)
@@ -76,11 +78,11 @@ def build():
     tl = A("t l l", 10, 290); p.con(ls, 0, tl, 0)
     # value (first): 00 value F7
     sv = A("list split 1", 200, 320); p.con(tl, 1, sv, 0)
-    rv = A("route float", 200, 350); p.con(sv, 1, rv, 0)        # a number as text
+    rv = p.add("route float", 200, 350, width=20); p.con(sv, 1, rv, 0)   # a number as text
     mv = A("makefilename %g", 200, 380); p.con(rv, 0, mv, 0)
-    fv = A("list fromsymbol", 280, 410); p.con(rv, 1, fv, 0); p.con(mv, 0, fv, 0)
-    pv = A("list prepend 0", 280, 440); p.con(fv, 0, pv, 0)
-    av = A("list append 247", 280, 470); p.con(pv, 0, av, 0)
+    fv = A("list fromsymbol", 318, 410); p.con(rv, 1, fv, 0); p.con(mv, 0, fv, 0)
+    pv = A("list prepend 0", 318, 440); p.con(fv, 0, pv, 0)
+    av = A("list append 247", 318, 470); p.con(pv, 0, av, 0)
     # title: header title, then the value part
     st = A("list split 1", 10, 320); p.con(tl, 0, st, 0)
     ft = A("list fromsymbol", 10, 350); p.con(st, 0, ft, 0)
@@ -92,22 +94,24 @@ def build():
     # (a [list split 1] feeding itself would send them backwards: the rest comes out first)
     p.note("bytes, one after the other (> 127 inside the text: ?)", 10, 590)
     rb = A("r $0-bytes", 10, 620)
-    t2 = A("t l l", 10, 650); p.con(rb, 0, t2, 0)
+    t2 = p.add("t l l", 10, 650, width=20); p.con(rb, 0, t2, 0)
+    sls = A("s $0-list", 128, 680); p.con(t2, 1, sls, 0)
     ln = A("list length", 10, 680); p.con(t2, 0, ln, 0)
     tfb = A("t f f b", 10, 710); p.con(ln, 0, tfb, 0)
-    zero = M("0", 120, 740); p.con(tfb, 2, zero, 0)
-    last = A("- 1", 200, 740); p.con(tfb, 1, last, 0)
-    slast = A("s $0-last", 200, 770); p.con(last, 0, slast, 0)   # the last index
-    ri = A("r $0-i", 60, 740)
+    zero = M("0", 80, 740); p.con(tfb, 2, zero, 0)
+    last = A("- 1", 300, 740); p.con(tfb, 1, last, 0)
+    slast = A("s $0-last", 300, 770); p.con(last, 0, slast, 0)   # the last index
+    ri = A("r $0-i", 130, 740)
     un = A("until", 10, 770); p.con(tfb, 0, un, 0)
-    cnt = A("f", 10, 800); p.con(un, 0, cnt, 0); p.con(zero, 0, cnt, 1); p.con(ri, 0, cnt, 1)
-    inc = A("+ 1", 60, 830); p.con(cnt, 0, inc, 0)
-    si = A("s $0-i", 60, 860); p.con(inc, 0, si, 0)
+    cnt = p.add("f", 10, 800, width=10); p.con(un, 0, cnt, 0); p.con(zero, 0, cnt, 1); p.con(ri, 0, cnt, 1)
+    inc = A("+ 1", 90, 830); p.con(cnt, 0, inc, 0)
+    si = A("s $0-i", 90, 860); p.con(inc, 0, si, 0)
     tff = A("t f f", 10, 860); p.con(cnt, 0, tff, 0)
     get = M("get $1 1", 10, 890); p.con(tff, 0, get, 0)
-    stor = A("list store", 10, 920); p.con(get, 0, stor, 0); p.con(t2, 1, stor, 1)
-    rlast = A("r $0-last", 260, 920)
-    ex = A("expr if($f1 > 127 && $f2 > 0 && $f2 < $f3, 63, $f1)", 10, 950)
+    rls = A("r $0-list", 110, 890)
+    stor = A("list store", 10, 920); p.con(get, 0, stor, 0); p.con(rls, 0, stor, 1)
+    rlast = A("r $0-last", 300, 920)
+    ex = p.add("expr if($f1 > 127 && $f2 > 0 && $f2 < $f3, 63, $f1)", 10, 950, width=60)
     p.con(stor, 0, ex, 0); p.con(tff, 1, ex, 1); p.con(rlast, 0, ex, 2)
     out = A("outlet", 10, 980); p.con(ex, 0, out, 0)
     return "\n".join(p.lines(top=True)) + "\n"

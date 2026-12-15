@@ -16,6 +16,8 @@ usage:  python3 common/tools/pdclean.py [-q|-s] file.pd ...  (exit 1 when someth
 import re
 import sys
 
+from pdiolets import iolets
+
 LONG = 300
 CHAR = {10: 6, 12: 7}                 # px per character of the patch font (estimate)
 
@@ -83,6 +85,26 @@ def _crosses(x1, y1, x2, y2, bx):
     return False
 
 
+def ports(c):
+    """port(k, n, out=False): x of inlet / outlet n of object k in canvas c."""
+    objs = c["objs"]
+    nout, nin = {}, {}                           # ports seen: where an outlet / inlet sits
+    for a, o, b, i in c["conns"]:
+        nout[a] = max(nout.get(a, 1), o + 1)
+        nin[b] = max(nin.get(b, 1), i + 1)
+    for k, ob in enumerate(objs):                # the real counts where they are known
+        io = iolets(ob[3]) if ob[0] == "obj" else ((1, 1) if ob[0] in ("msg", "floatatom") else None)
+        if io:
+            nin[k], nout[k] = max(io[0], nin.get(k, 1)), max(io[1], nout.get(k, 1))
+
+    def port(k, n, out=False):
+        cnt = (nout if out else nin).get(k, 1)
+        bx = _box(*objs[k], c["font"])
+        w = (bx[2] - bx[0]) if bx else 20
+        return objs[k][1] + (0 if cnt <= 1 else n * (w - 8) / (cnt - 1))
+    return port
+
+
 def check(path, long=LONG, header=True):
     txt = open(path).read()
     cvs = parse(txt)
@@ -92,15 +114,7 @@ def check(path, long=LONG, header=True):
     for ci, c in enumerate(cvs):
         where = "top" if ci == 0 else f"[pd {c['name']}]"
         objs = c["objs"]
-        nout, nin = {}, {}                           # ports seen: where an outlet / inlet sits
-        for a, o, b, i in c["conns"]:
-            nout[a] = max(nout.get(a, 1), o + 1)
-            nin[b] = max(nin.get(b, 1), i + 1)
-
-        def port(k, n, cnt):
-            bx = _box(*objs[k], c["font"])
-            w = (bx[2] - bx[0]) if bx else 20
-            return objs[k][1] + (0 if cnt <= 1 else n * (w - 8) / (cnt - 1))
+        port = ports(c)
         for a, o, b, i in c["conns"]:
             if a >= len(objs) or b >= len(objs):
                 continue
@@ -110,16 +124,16 @@ def check(path, long=LONG, header=True):
                 out.append(f"up      {where}: [{ta}] ({A[1]},{A[2]}) -> [{tb}] ({B[1]},{B[2]})")
             ba = _box(*A, c["font"])
             bottom = ba[3] if ba else A[2]          # the outlet: at the bottom of the box
-            d = int(abs(port(b, i, nin[b]) - port(a, o, nout[a])) + abs(B[2] - bottom))
-            straight = abs(port(b, i, nin[b]) - port(a, o, nout[a])) <= 10
+            d = int(abs(port(b, i) - port(a, o, True)) + abs(B[2] - bottom))
+            straight = abs(port(b, i) - port(a, o, True)) <= 10
             if d > (2 * long if straight else long):    # a straight vertical line may be longer
                 out.append(f"long    {where}: [{ta}] -> [{tb}] {d} px")
         boxes_all = {k: _box(*objs[k], c["font"]) for k in range(len(objs))}
         for a, o, b, i in c["conns"]:                # a line through another box
             if a >= len(objs) or b >= len(objs) or not boxes_all.get(a) or not boxes_all.get(b):
                 continue
-            x1, y1 = port(a, o, nout[a]), boxes_all[a][3]
-            x2, y2 = port(b, i, nin[b]), boxes_all[b][1]
+            x1, y1 = port(a, o, True) + 3, boxes_all[a][3]     # the middle of the port
+            x2, y2 = port(b, i) + 3, boxes_all[b][1]
             for k, bx in boxes_all.items():
                 if k in (a, b) or not bx:
                     continue
