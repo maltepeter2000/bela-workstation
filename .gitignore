@@ -4,3 +4,6 @@ __pycache__/
 
 # make bela-gem: all instruments side by side
 build/
+launchcontrol/lcxl3-log.txt
+launchcontrol/lcxl3-report.txt
+launchcontrol/lcxl3-report.json

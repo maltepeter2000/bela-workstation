@@ -106,6 +106,15 @@ Stationary: the context (track, L / WS, area) and the patch or page name. Turnin
 the parameter's name and value large (overlay); in ENV1–3, FILTER and LFO the curve as a
 bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-bit bytes).
 
+## Automated test: tools/lcxl3_test.py
+
+On the Mac, with Pd closed (it would hold the port): `pip3 install mido python-rtmidi`, then
+`python3 launchcontrol/tools/lcxl3_test.py`. It finds the DAW port, switches DAW mode on,
+names each control to press or move, lights the LEDs and asks y / n, writes texts and a test
+picture to the display, measures the picture's answer, and writes `lcxl3-report.txt`,
+`lcxl3-report.json` and `lcxl3-log.txt` here (not in git). `--list` shows the ports,
+`--steps 5,6` runs only some steps, `--dry` runs without a device.
+
 ## First test: lcxl3probe.pd
 
 `lcxl3probe.pd` (from `tools/gen_probe.py`) checks whether the device can be driven as
