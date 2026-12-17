@@ -139,6 +139,22 @@ bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-b
   as text. Firmware update in Novation Components still to check.
 - Still to check (in the driver test): the faders in DAW Control (the run captured encoders).
 
+## Firmware (1.2, build 1563.1282)
+
+Captured from Components' reinstall (MIDI Monitor, spy on `LCXL3 BL MIDI In`); same container as
+the Launchkey Mini MK4 (`maltepeter2000/launchkey_firmware`, `tools/lkfw.py`): CRC ok, round trip
+byte-identical; ARM image at 0x08008000, 131 687 bytes. The image is Novation's and is not in
+this repo.
+
+DAW SysEx handler at 0x080238DC (`F0 00 20 29 02 15 <cmd> …`): cmd `04` display layout, `06`
+text, `09` bitmap, `6F` bitmap on the stationary display.
+
+**Bitmap** (function 0x0801253C): the target is **53 (`35h`, stationary) or 54 (`36h`,
+overlay)**, not 20h / 21h as the reference prints; at least 1216 data bytes, 64 rows of 19
+bytes, 7 bits each, bit 6 = the leftmost pixel. `F0 00 20 29 02 15 6F <1216 bytes> F7` is the
+same for target 53. The answer `F0 00 20 29 02 15 09 F7` comes once the display has taken the
+picture. Test: `python3 launchcontrol/tools/lcxl3_test.py` (step 10).
+
 ## Automated test: tools/lcxl3_test.py
 
 On the Mac, with Pd closed (it would hold the port): `pip3 install mido python-rtmidi`, then

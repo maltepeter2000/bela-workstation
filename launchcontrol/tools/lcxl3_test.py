@@ -23,8 +23,8 @@ Needs Python 3 and mido with python-rtmidi:  pip3 install mido python-rtmidi
 usage:  python3 launchcontrol/tools/lcxl3_test.py [--in NAME] [--out NAME] [--list] [--dry]
         --list  show the MIDI ports;  --in / --out: part of a port name (default: "DAW")
         --dry   no device: prints what it would send, answers "n" (to check the script)
-        --steps 2,5  only these steps (1 and 8 run always, without questions); default: 9, the
-                     follow-up checks; the whole first test: --steps 2,3,4,5,6,7
+        --steps 2,5  only these steps (1 and 8 run always, without questions); default: 10, the
+                     bitmap with the firmware's targets; 9 = follow-up checks; the whole first test: --steps 2,3,4,5,6,7
 """
 import argparse
 import json
@@ -196,7 +196,7 @@ def main():
     ap.add_argument("--out", default="DAW")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--steps", default="9")   # the whole test: --steps 2,3,4,5,6,7
+    ap.add_argument("--steps", default="10")   # the whole test: --steps 2,3,4,5,6,7
     a = ap.parse_args()
     steps = {int(x) for x in a.steps.split(",") if x}
 
@@ -467,6 +467,30 @@ def main():
                     chk[key] = {"answer": ack, "visible": ask(p, "Bild sichtbar?")}
                     if chk[key]["visible"]:
                         chk[key]["line_left_edge"] = ask(p, "Senkrechte Linie ganz am linken Rand?")
+            p.layout(53, 0)
+
+        # ---- 10: bitmap as the firmware (1.2 build 1563.1282) reads it
+        if 10 in steps:
+            import mido
+            say("10. Testbild mit den Zielen aus der Firmware (53 / 54, Befehl 09 und 6F).")
+            img = bitmap()
+            chk = rep.setdefault("bitmap_fw", {})
+            for name, data in [("09 Ziel 53 (stationär)", [0x09, 0x35] + img),
+                               ("09 Ziel 54 (Overlay)", [0x09, 0x36] + img),
+                               ("6F (stationär)", [0x6F] + img)]:
+                p.layout(53, 0)
+                time.sleep(0.3)
+                p.clear()
+                t = time.time()
+                p.send(mido.Message("sysex", data=SX + data))
+                got = p.wait(first=2.0, quiet=0.3)
+                ack = [msg_text(m) for m in got if m.type == "sysex"]
+                res = {"answer": ack, "seconds": round(time.time() - t, 3)}
+                print(f"   {name}: Antwort", ack or "keine")
+                res["visible"] = ask(p, "Rahmen mit Balken in der Mitte sichtbar?")
+                if res["visible"]:
+                    res["line_left_edge"] = ask(p, "Senkrechte Linie ganz am linken Rand?")
+                chk[name] = res
             p.layout(53, 0)
     except KeyboardInterrupt:
         print("\nabgebrochen")
