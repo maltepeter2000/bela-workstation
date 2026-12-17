@@ -23,7 +23,7 @@ Needs Python 3 and mido with python-rtmidi:  pip3 install mido python-rtmidi
 usage:  python3 launchcontrol/tools/lcxl3_test.py [--in NAME] [--out NAME] [--list] [--dry]
         --list  show the MIDI ports;  --in / --out: part of a port name (default: "DAW")
         --dry   no device: prints what it would send, answers "n" (to check the script)
-        --steps 2,5  only these steps (1 and 8 always run)
+        --steps 2,5  only these steps (1 and 8 always run); 9 = follow-up checks (not in the default)
 """
 import argparse
 import json
@@ -233,6 +233,7 @@ def main():
         p.daw(True)
         time.sleep(0.3)
         p.mode(1)
+        time.sleep(0.15)                  # right after a mode change the device drops row 1's setting
         for row, cc in ROWS.items():
             p.cc(7, cc, 127)
         got = p.wait(first=1.0)
@@ -408,6 +409,63 @@ def main():
                             n += 1
                     rep["bitmap"][name]["10 frames"] = [n, round(time.time() - t, 2)]
                     print(f"   10 Bilder: {n} Antworten, {time.time() - t:.2f} s")
+            p.layout(53, 0)
+
+        # ---- 9: follow-up checks after the second run
+        if 9 in steps:
+            import mido
+            say("9. Nachtests: Firmware, Encoder relativ nach Moduswechsel, Fader in DAW Control, Testbild.")
+            p.clear()
+            p.send(mido.Message("sysex", data=[0x7E, 0x7F, 0x06, 0x01]))     # device inquiry
+            got = p.wait(first=1.5, quiet=0.2)
+            rep["device_inquiry"] = [msg_text(m) for m in got if m.type == "sysex"]
+            print("   Geräte-Antwort:", rep["device_inquiry"] or "keine")
+            ccs = lambda got: sorted({(m.channel + 1, m.control) for m in got if m.type == "control_change"})
+            chk = rep.setdefault("checks", {})
+
+            def relative():
+                time.sleep(0.15)
+                for cc in ROWS.values():
+                    p.cc(7, cc, 127)
+                time.sleep(0.05)
+
+            p.mode(1)
+            relative()
+            chk["mixer, relative sent 150 ms after: row1 enc1"] = ccs(p.capture("Reihe 1, Encoder 1 drehen"))
+            print("     ", chk["mixer, relative sent 150 ms after: row1 enc1"])
+            p.mode(2)
+            time.sleep(0.2)
+            chk["control, nothing re-sent: row1 enc1"] = ccs(p.capture("Reihe 1, Encoder 1 drehen"))
+            print("     ", chk["control, nothing re-sent: row1 enc1"])
+            relative()
+            chk["control, relative re-sent: row1 enc1"] = ccs(p.capture("Reihe 1, Encoder 1 drehen"))
+            print("     ", chk["control, relative re-sent: row1 enc1"])
+            chk["control: fader 1"] = ccs(p.capture("Fader 1 bewegen"))
+            print("     ", chk["control: fader 1"])
+            chk["control: fader 8"] = ccs(p.capture("Fader 8 bewegen"))
+            print("     ", chk["control: fader 8"])
+            p.mode(1)
+            relative()
+
+            img = bitmap()
+            tries = [("ohne Vorbereitung", [], 32),
+                     ("nach layout 53 31", [(53, 31)], 32),
+                     ("nach layout 53 2, 53 31", [(53, 2), (53, 31)], 32),
+                     ("Overlay nach layout 54 31", [(54, 31)], 33)]
+            for name, pre, tgt in tries:
+                for tail in ([], [0x7F]):
+                    for t, c in pre:
+                        p.layout(t, c)
+                    time.sleep(0.2)
+                    p.clear()
+                    p.send(mido.Message("sysex", data=SX + [0x09, tgt] + img + tail))
+                    got = p.wait(first=1.5, quiet=0.2)
+                    key = f"bitmap {name}{' +7F' if tail else ''}"
+                    ack = [msg_text(m) for m in got if m.type == "sysex"]
+                    print(f"   {key}: Antwort", ack or "keine")
+                    chk[key] = {"answer": ack, "visible": ask(p, "Bild sichtbar?")}
+                    if chk[key]["visible"]:
+                        chk[key]["line_left_edge"] = ask(p, "Senkrechte Linie ganz am linken Rand?")
             p.layout(53, 0)
     except KeyboardInterrupt:
         print("\nabgebrochen")
