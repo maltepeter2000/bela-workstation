@@ -134,9 +134,8 @@ bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-b
   again about 150 ms after each mode report (CC 30), measured: then row 1 is relative again.
 - Device inquiry (`F0 7E 7F 06 01 F7`) answers `F0 7E 00 06 02 00 20 29 48 01 00 01 01 02 0C 1B
   F7` (family 48 01; version bytes 01 02 0C 1B).
-- Bitmap (`… 09 20|21 <1216 bytes> [7F] F7`): no picture and no answer in eight variants, with
-  and without a display configured first. Not needed for the layout; the display shows values
-  as text. Firmware update in Novation Components still to check.
+- Bitmap with the reference's targets 20h / 21h: nothing (the firmware takes only 53 / 54, see
+  below).
 - Still to check (in the driver test): the faders in DAW Control (the run captured encoders).
 
 ## Firmware (1.2, build 1563.1282)
@@ -154,6 +153,9 @@ overlay)**, not 20h / 21h as the reference prints; at least 1216 data bytes, 64 
 bytes, 7 bits each, bit 6 = the leftmost pixel. `F0 00 20 29 02 15 6F <1216 bytes> F7` is the
 same for target 53. The answer `F0 00 20 29 02 15 09 F7` comes once the display has taken the
 picture. Test: `python3 launchcontrol/tools/lcxl3_test.py` (step 10).
+
+**Tested on the device (2026-12-17): the picture shows** with `09` to 53, `09` to 54 and `6F`,
+the line at the left edge (bit 6 = leftmost pixel). The test picture has no right edge.
 
 ## Automated test: tools/lcxl3_test.py
 
