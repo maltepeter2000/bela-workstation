@@ -106,6 +106,32 @@ Stationary: the context (track, L / WS, area) and the patch or page name. Turnin
 the parameter's name and value large (overlay); in ENV1–3, FILTER and LFO the curve as a
 bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-bit bytes).
 
+## Measured (Peter's device, 2026-12-16)
+
+| Control | Sends (DAW mode) | LED index (RGB SysEx works) |
+|---|---|---|
+| Buttons, top row 1–8 | CC 37–44, channel 1, 127 / 0 | 37–44 |
+| Buttons, bottom row 1–8 | CC 45–52, channel 1, 127 / 0 | 45–52 |
+| Solo/Arm, Mute/Select | CC 65, 66, channel 1 (alone, without Mode) | 65, 66 |
+| Page ▲ ▼ | CC 106, 107, channel 1 | 106, 107 |
+| Track ◄ ► | CC 103, 102, channel 1 | 103, 102 |
+| Play, Record | CC 116, 118, channel 1 | 116, 118 |
+| Shift | CC 63, channel 7 | – |
+| Mode | nothing | – |
+| Encoder rings | – | 13–36, rows red / green / blue ok |
+| Encoders, rows 2 and 3, relative | CC 85–92, 93–100, channel 16 (64 = rest) | |
+
+- All button LEDs take RGB in DAW Mixer and DAW Control.
+- Device mode: Mode + Solo/Arm reports CC 30 = 2 and CC 31 = 2 (channel 7), Mode + Mute/Select
+  1 and 1; `B6 1E 01|02` from the host switches it visibly and is echoed. DAW mode on is echoed
+  (`9F 0C 7F`, CC 30). DAW mode off: the device reports CC 30 = 6 (Custom Mode 1).
+- Display: arrangements 1, 2, 3 (stationary 53), overlay 54 and an encoder's own text while
+  turning (target 13, config 62) all show.
+- Open, second run (`--steps 3,7`): the faders' CCs (the first run's capture timing mixed
+  them with the top row), the top row in relative mode (row ID 45h gave no CC 77–84), the
+  bitmap (no picture, no answer to `… 09 20 <1216> F7`; the reference prints `7Fh` before the
+  end).
+
 ## Automated test: tools/lcxl3_test.py
 
 On the Mac, with Pd closed (it would hold the port): `pip3 install mido python-rtmidi`, then

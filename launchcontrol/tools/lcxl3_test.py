@@ -122,6 +122,19 @@ class Probe:
             got, s.rx = s.rx, []
         return [m for t, m in got]
 
+    def capture(s, what):
+        """Enter, then move the control, then Enter: everything in between (no timing guess)."""
+        if s.dry:
+            print(f"   -> {what}: (dry)")
+            return []
+        input(f"   -> {what}: Enter, dann bewegen ... ")
+        s.clear()
+        input("      ... fertig? Enter ")
+        time.sleep(0.1)
+        with s.lock:
+            got, s.rx = s.rx, []
+        return [m for t, m in got]
+
     # ---- the device
     def daw(s, on):
         s.note(16, 0x0C, 127 if on else 0)
@@ -182,7 +195,7 @@ def main():
     ap.add_argument("--out", default="DAW")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry", action="store_true")
-    ap.add_argument("--steps", default="2,3,4,5,6,7")
+    ap.add_argument("--steps", default="2,3,4,5,6,7")  # second run: --steps 3,7
     a = ap.parse_args()
     steps = {int(x) for x in a.steps.split(",") if x}
 
@@ -243,29 +256,34 @@ def main():
 
         # ---- 3
         if 3 in steps:
-            say("3. Fader und Encoder.")
+            say("3. Fader und Encoder: jeweils Enter, dann NUR dieses Bedienelement bewegen, dann Enter.\n"
+                "   Encoder-Reihen von oben gezählt: Reihe 1 = oberste.")
+            ccs = lambda got: sorted({(m.channel + 1, m.control) for m in got if m.type == "control_change"})
             for k in range(1, 9):
-                p.clear()
-                print(f"   -> Fader {k} ein Stück bewegen ...", end="", flush=True)
-                got = p.wait()
-                cc = sorted({(m.channel + 1, m.control) for m in got if m.type == "control_change"})
-                rep["faders"][k] = {"cc": cc, "values": [m.value for m in got if m.type == "control_change"][:6]}
-                print(" ", cc or "nichts")
+                got = p.capture(f"Fader {k} hoch und runter")
+                rep["faders"][k] = {"cc": ccs(got), "values": [m.value for m in got][:8]}
+                print("     ", rep["faders"][k]["cc"] or "nichts")
             for row in (1, 2, 3):
-                for d in ("rechts", "links"):
-                    p.clear()
-                    print(f"   -> Encoder 1 der Reihe {row} langsam nach {d} drehen ...", end="", flush=True)
-                    got = p.wait()
-                    rep["encoders"][f"row{row}_{d}"] = [msg_text(m) for m in got][:8]
-                    print(" " + (", ".join(rep["encoders"][f"row{row}_{d}"][:4]) or "nichts"))
-            # absolute for comparison
-            p.cc(7, ROWS[1], 0)
-            p.clear()
-            print("   -> Reihe 1 jetzt absolut: Encoder 1 der Reihe 1 drehen ...", end="", flush=True)
-            got = p.wait()
-            rep["encoders"]["row1_absolute"] = [msg_text(m) for m in got][:8]
-            print(" " + (", ".join(rep["encoders"]["row1_absolute"][:4]) or "nichts"))
-            p.cc(7, ROWS[1], 127)
+                for enc in (1, 8):
+                    for d in ("rechts", "links"):
+                        got = p.capture(f"Reihe {row}, Encoder {enc} nach {d}")
+                        key = f"row{row}_enc{enc}_{d}"
+                        rep["encoders"][key] = {"cc": ccs(got), "values": [m.value for m in got][:8]}
+                        print("     ", rep["encoders"][key]["cc"] or "nichts", rep["encoders"][key]["values"][:4])
+            # the top row: which row ID makes it relative (CC 77-84 expected)
+            for rid in (0x45, 0x46, 0x47, 0x4A, 0x4B):
+                for r2 in (0x45, 0x46, 0x47, 0x4A, 0x4B):
+                    p.cc(7, r2, 0)
+                p.cc(7, ROWS[2], 127)
+                p.cc(7, ROWS[3], 127)
+                p.cc(7, rid, 127)
+                got = p.capture(f"Reihe 1, Encoder 1 nach rechts (Versuch Row-ID {rid})")
+                c = ccs(got)
+                rep["encoders"][f"row1 relative with id {rid}"] = c
+                print("     ", c or "nichts")
+                if any(77 <= n <= 84 for ch, n in c):
+                    rep["encoders"]["row1 relative id"] = rid
+                    break
 
         # ---- 4
         if 4 in steps:
@@ -362,27 +380,34 @@ def main():
 
         # ---- 7
         if 7 in steps:
-            say("7. Testbild.")
-            p.clear()
-            t = time.time()
-            p.sysex(0x09, 32, *bitmap())
-            got = p.wait(first=2.0, quiet=0.2)
-            dt = time.time() - t
-            ack = [msg_text(m) for m in got if m.type == "sysex"]
-            rep["bitmap"]["answer"] = ack
-            rep["bitmap"]["seconds"] = round(dt, 3)
-            print("   Antwort:", ack or "keine", f"({dt:.2f} s)")
-            rep["bitmap"]["visible"] = ask(p, "Rahmen mit Balken in der Mitte sichtbar?")
-            rep["bitmap"]["line_left_edge"] = ask(p, "Senkrechte Linie ganz am linken Rand (nicht eingerückt)?")
-            n, t = 0, time.time()
-            for k in range(10):
+            say("7. Testbild: mehrere Varianten.")
+            import mido
+            img = bitmap()
+            variants = [("F7, Ziel 32", 32, []), ("7F F7, Ziel 32", 32, [0x7F]),
+                        ("F7, Ziel 33", 33, []), ("7F F7, Ziel 33", 33, [0x7F])]
+            for name, tgt, tail in variants:
+                p.layout(53, 0)
+                time.sleep(0.2)
                 p.clear()
-                p.sysex(0x09, 32, *bitmap())
-                if p.wait(first=1.0, quiet=0.05):
-                    n += 1
-            rep["bitmap"]["10 frames answered"] = n
-            rep["bitmap"]["10 frames seconds"] = round(time.time() - t, 2)
-            print(f"   10 Bilder: {n} Antworten, {time.time() - t:.2f} s")
+                t = time.time()
+                p.send(mido.Message("sysex", data=SX + [0x09, tgt] + img + tail))
+                got = p.wait(first=2.0, quiet=0.2)
+                ack = [msg_text(m) for m in got if m.type == "sysex"]
+                res = {"answer": ack, "seconds": round(time.time() - t, 3)}
+                print(f"   {name}: Antwort", ack or "keine")
+                res["visible"] = ask(p, f"{name}: Rahmen mit Balken sichtbar?")
+                if res["visible"]:
+                    res["line_left_edge"] = ask(p, "Senkrechte Linie ganz am linken Rand?")
+                rep["bitmap"][name] = res
+                if res["visible"] and tgt == 32:
+                    n, t = 0, time.time()
+                    for k in range(10):
+                        p.clear()
+                        p.send(mido.Message("sysex", data=SX + [0x09, tgt] + img + tail))
+                        if p.wait(first=1.0, quiet=0.05):
+                            n += 1
+                    rep["bitmap"][name]["10 frames"] = [n, round(time.time() - t, 2)]
+                    print(f"   10 Bilder: {n} Antworten, {time.time() - t:.2f} s")
             p.layout(53, 0)
     except KeyboardInterrupt:
         print("\nabgebrochen")
