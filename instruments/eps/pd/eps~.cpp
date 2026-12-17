@@ -62,6 +62,11 @@
 //   <blocks it was late> <cores>. fxidle 0/1: the chip sleeps when its input has been silent
 //   longer than its delay memory holds and its output stands still or stays within -72 dB (on
 //   by default); fxidle: reports fxidle <on> <asleep> <s of silent input> <s of still output>.
+// fxcompile 0/1: the effect's ESP program as native code (on by default): compiled in the
+//   background by the machine's C++ compiler (clang++ / g++, on the Mac Xcode's) into
+//   <library>/esp-cache, the first time a few seconds, then from there; the same samples as the
+//   interpreter, about a third of its time; until it is ready the interpreter runs.
+//   fxcompile: reports fxcompile <on> <native now> <state 0 - 1 compiling 2 ready 3 failed>.
 // AUTO SAMPLE (epsp): a plugin track or an external instrument sampled key by key into a new
 //   instrument on the selected EPS track. autosample src 9-16 (a plugin track) or 8 / ext (an
 //   instrument on MIDI: autosample ch 1-16 its channel, the notes go out of outlet 3 as bytes,
@@ -139,6 +144,7 @@ extern "C" {
 #include "eps_wave.h"
 #include "eps_envtpl.h"
 #include "eps_ptable.h"
+#include "es5510_compile.h"
 #include "eps_surface.h"
 #include "eps_fxcat.h"
 #include "eps_fxpages.h"
@@ -1261,6 +1267,8 @@ struct t_eps {
         bool idleOn = true, asleep = false;
         double quietIn = 0, quietOut = 0;    // Pd samples
         int16_t lastL = 0, lastR = 0;        // the last ESP output
+        bool compileOn = true;               // fxcompile: the ESP program as native code
+        bool compileTold = false;            // a failed compile said once
     }* fx;
     t_clock* fxclock;                    // the effect's real-time routine, 77 Hz
     Part* parts;                         // the instrument locations 1-8
@@ -2068,9 +2076,37 @@ bool fx_copy(t_eps* x, bool toBank, std::string& err) {
     return true;
 }
 
+// The compiled ESP programs: one compiler for the library's cache (es5510_compile), kept to the
+// end (the chips may point at code it loaded).
+eps::EspCompiler* g_espc = nullptr;
+std::string g_espcDir;
+eps::EspCompiler* fx_compiler() {
+    if (g_fxDir.empty()) return nullptr;
+    const std::string dir = join(g_fxDir, "esp-cache");
+    if (!g_espc || g_espcDir != dir) {
+        g_espc = new eps::EspCompiler(dir);   // the one before stays: its code may still run
+        g_espcDir = dir;
+    }
+    return g_espc;
+}
+
+// From the 77 Hz routine (the effect's core idle): the compiled program to the chip once it is
+// ready, asked for if not yet. Nothing to do while the chip runs it already.
+void fx_compile_poll(t_eps* x) {
+    t_eps::Fx& F = *x->fx;
+    if (!F.compileOn || !F.m.loaded() || F.m.esp().usingCompiled()) return;
+    eps::EspCompiler* c = fx_compiler();
+    if (!c || c->install(F.m.esp())) return;
+    if (!F.compileTold && c->status(F.m.esp().program().key) == 3) {
+        F.compileTold = true;
+        pd_error(x, "eps~: effect not compiled (the interpreter runs): %s", c->lastError().c_str());
+    }
+}
+
 void fx_tick(t_eps* x) {
     fx_sync(x);
     t_eps::Fx& F = *x->fx;
+    fx_compile_poll(x);
     if (F.m.loaded()) {
         F.m.setMod(4, int(std::lround(64 + x->bend * 63)));
         F.m.setMod(5, int(std::lround(x->wheel * 127)));
@@ -5165,6 +5201,22 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         SETFLOAT(&a[2], float(x->fx->quietIn / x->sr));     // seconds of silent input, of still output
         SETFLOAT(&a[3], float(x->fx->quietOut / x->sr));
         outlet_anything(x->info, gensym("fxidle"), 4, a);
+    } else if (is("fxcompile")) {   // fxcompile 0/1: the ESP program as native code; fxcompile: status
+        t_eps::Fx& F = *x->fx;
+        if (argc > 0 && argv[0].a_type == A_FLOAT) {
+            fx_sync(x);
+            F.compileOn = atom_getfloat(argv) != 0;
+            F.compileTold = false;
+            if (!F.compileOn) F.m.esp().setCompiled(nullptr);
+            else fx_compile_poll(x);
+        }
+        int state = 0;
+        if (F.m.loaded() && g_espc) state = g_espc->status(F.m.esp().program().key);
+        t_atom a[3];
+        SETFLOAT(&a[0], F.compileOn ? 1 : 0);
+        SETFLOAT(&a[1], F.compileOn && F.m.esp().usingCompiled() ? 1 : 0);
+        SETFLOAT(&a[2], float(state));
+        outlet_anything(x->info, gensym("fxcompile"), 3, a);
     } else if (is("fxthread")) {    // fxthread 0/1: the effect on a core of its own; fxthread: status
         if (argc > 0 && argv[0].a_type == A_FLOAT) fx_thread(x, atom_getfloat(argv) != 0);
         t_atom a[3];

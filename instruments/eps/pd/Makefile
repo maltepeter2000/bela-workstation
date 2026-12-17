@@ -7,7 +7,7 @@
 # Needs no data files to build. To play, put Ensoniq instruments (EFE) or disk images
 # (IMG, EDE, EDA, GKH) into a folder eps/ beside your patch (or beside the external).
 
-ENGINE = engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
+ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
 # the 68000 of the effect machine (Musashi, MIT; C): compiled as C, linked in
 MUSASHI = ../third_party/musashi/m68kcpu.c ../third_party/musashi/m68kops.c
 MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
@@ -20,9 +20,12 @@ datafiles = eps~-help.pd epscc.pd epspads.pd epsedit.pd lkdisplay.pd eps.i~.pd e
 cflags = -Iengine $(MUSASHI_FLAGS) -fvisibility=hidden -pthread
 cxx.flags = -std=c++17
 ldlibs = -pthread
+ifeq ($(shell uname -s),Linux)
+ldlibs += -ldl
+endif
 
-# ES5510 programs as native code (compiled on the machine, loaded with dlopen): so far only
-# in the tools (eps_bench, esp_fuzz), not yet in eps~
+# ES5510 programs as native code (compiled on the machine, loaded with dlopen): eps~ (fxcompile),
+# eps_bench, esp_fuzz
 ESPC = engine/es5510_compile.cpp
 suppress-wunused = yes
 
@@ -34,7 +37,7 @@ endif
 PDLIBBUILDER_DIR = ../pd-lib-builder
 include $(PDLIBBUILDER_DIR)/Makefile.pdlibbuilder
 
-SOURCES = eps~.cpp eps_params.h eps_lk.inc $(ENGINE) $(wildcard engine/*.h)
+SOURCES = eps~.cpp eps_params.h eps_lk.inc $(ENGINE) $(wildcard engine/*.h) engine/es5510_frame_src.inc
 
 # ---- macOS package, cross-built from Linux -----------------------------------
 #   make mac-zig    universal binary (arm64 + x86_64) and the patches into ../bin/macos
@@ -68,7 +71,7 @@ bela-gem: $(SOURCES)
 	done
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 \
 	  -Iengine -I../third_party/pd -pthread $(MUSASHI_FLAGS) \
-	  -fPIC -fvisibility=hidden -shared -s -o '$(GEMDIR)/eps~.pd_linux' 'eps~.cpp' $(ENGINE) ../build/gem-*.o
+	  -fPIC -fvisibility=hidden -shared -s -o '$(GEMDIR)/eps~.pd_linux' 'eps~.cpp' $(ENGINE) ../build/gem-*.o -ldl
 	cp epscc.pd epspads.pd lkdisplay.pd epsp-slot.pd epsp-fx.pd $(GEMDIR)/
 
 # ---- generated files ---------------------------------------------------------
@@ -141,7 +144,7 @@ tools: $(ENGINE) $(MUSASHI_O)
 	$(CXX) -std=c++17 -O2 -o ../build/fxprobe $(TESTDIR)/fxprobe.cpp engine/eps_fx.cpp engine/es5510.cpp $(MUSASHI_O) $(MUSASHI_FLAGS)
 	$(CXX) -std=c++17 -O2 -o ../build/read_all_files $(TESTDIR)/read_all_files.cpp engine/eps_loader.cpp
 	$(CXX) -std=c++17 -O2 -o ../build/eps_fs_tool $(TESTDIR)/eps_fs_tool.cpp engine/eps_fs.cpp engine/eps_loader.cpp
-	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(ESPC) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
 	$(CXX) -std=c++17 -O2 -Iengine -o ../build/esp_fuzz $(TESTDIR)/esp_fuzz.cpp engine/es5510.cpp $(ESPC) -pthread -ldl
 
 # eps_bench for the Bela Gem (cross-built like bela-gem): ../../../build/bela-gem/eps_bench
@@ -151,6 +154,6 @@ bench-gem: $(SOURCES) $(ESPC) $(TESTDIR)/eps_bench.cpp
 	  $(ZIG) cc -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -w $(MUSASHI_FLAGS) -c $$m -o ../build/gemx-$$(basename $$m .c).o || exit 1; \
 	done
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 -Iengine $(MUSASHI_FLAGS) \
-	  -s -o '$(GEMDIR)/eps_bench' $(TESTDIR)/eps_bench.cpp $(ENGINE) $(ESPC) ../build/gemx-*.o -pthread -ldl
+	  -s -o '$(GEMDIR)/eps_bench' $(TESTDIR)/eps_bench.cpp $(ENGINE) ../build/gemx-*.o -pthread -ldl
 
 .PHONY: mac-zig bela-gem bench-gem gen test tools

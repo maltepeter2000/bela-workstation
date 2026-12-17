@@ -19,7 +19,6 @@
 #include <map>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace eps {
@@ -49,6 +48,8 @@ public:
     // control thread now and then (not the audio thread). True if the chip now has it.
     bool install(ES5510 &chip);
 
+    // where the chip's program stands: 0 not asked, 1 compiling, 2 ready, 3 failed
+    int status(uint64_t programKey) const;
     std::string lastError() const;
     double lastCompileSeconds() const { return lastSeconds_; }
 
@@ -63,7 +64,7 @@ private:
     std::map<uint64_t, Entry> done_;          // by program key
     std::map<uint64_t, bool> pending_;
     std::map<uint64_t, ES5510::Compiled> objects_;   // handed to the chips: never removed
-    std::vector<std::thread> threads_;
+    int running_ = 0;                         // background compiles (detached threads)
     std::string err_;
     double lastSeconds_ = 0;
 };

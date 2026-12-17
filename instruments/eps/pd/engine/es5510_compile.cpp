@@ -8,6 +8,8 @@
 #include <fstream>
 #include <memory>
 #include <sstream>
+#include <thread>
+#include <vector>
 
 #ifndef _WIN32
 #include <dlfcn.h>
@@ -38,7 +40,7 @@ const char *accessName(esp::RamAccess a) {
 }
 
 // the compiler flags: the code must be the same on every run of the same machine
-#if defined(__aarch64__)
+#if defined(__aarch64__) && defined(__linux__)
 const char *const kFlags = "-std=c++17 -O2 -fPIC -shared -fno-exceptions -fno-rtti -mcpu=cortex-a53";
 #else
 const char *const kFlags = "-std=c++17 -O2 -fPIC -shared -fno-exceptions -fno-rtti";
@@ -91,8 +93,22 @@ EspCompiler::EspCompiler(std::string dir, std::string cxx) : dir_(std::move(dir)
 }
 
 EspCompiler::~EspCompiler() {
-    for (auto &t : threads_) if (t.joinable()) t.join();
-    // the libraries stay loaded: a chip may still point at their code
+    // wait for the background compiles (they use this object); the libraries stay loaded: a
+    // chip may still point at their code
+    for (;;) {
+        {
+            std::lock_guard<std::mutex> l(m_);
+            if (running_ == 0) break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+int EspCompiler::status(uint64_t programKey) const {
+    std::lock_guard<std::mutex> l(m_);
+    auto it = done_.find(programKey);
+    if (it != done_.end()) return it->second.failed ? 3 : 2;
+    return pending_.count(programKey) ? 1 : 0;
 }
 
 std::string EspCompiler::path(uint64_t codeKey, const char *ext) const {
@@ -174,8 +190,13 @@ ES5510::Frame EspCompiler::compile(const ES5510::Program &p, std::string &err) {
     const auto t0 = std::chrono::steady_clock::now();
     Entry e;
     bool fresh = false;
+#ifndef _WIN32
     struct stat st;
-    if (stat(so.c_str(), &st) != 0) {
+    const bool cached = stat(so.c_str(), &st) == 0;
+#else
+    const bool cached = false;
+#endif
+    if (!cached) {
         if (!build(esp5510Source(p), so, err)) e.failed = true;
         fresh = true;
     }
@@ -205,11 +226,17 @@ void EspCompiler::request(const ES5510::Program &p) {
     // the decoded program is copied: the chip may change while this runs
     auto dec = std::make_shared<std::vector<esp::Dec>>(p.dec, p.dec + p.length);
     ES5510::Program copy = p;
-    threads_.emplace_back([this, dec, copy]() mutable {
+    {
+        std::lock_guard<std::mutex> l(m_);
+        ++running_;
+    }
+    std::thread([this, dec, copy]() mutable {
         copy.dec = dec->data();
         std::string err;
         compile(copy, err);
-    });
+        std::lock_guard<std::mutex> l(m_);
+        --running_;
+    }).detach();
 }
 
 ES5510::Frame EspCompiler::ready(uint64_t programKey) {
