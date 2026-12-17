@@ -7,5 +7,6 @@ LIB=${EPS_LIB:-/root/eps-lib}
 IMG=$1; INST=$2; shift 2
 OUT="$D/bench-$(date +%Y%m%d-%H%M%S).txt"
 chmod +x "$D/eps_bench"
-"$D/eps_bench" --lib "$LIB" --image "$IMG" --file "$INST" --block 64 --sr 44100 "$@" 2>&1 | tee "$OUT"
+command -v clang++ >/dev/null || command -v g++ >/dev/null || echo "no clang++/g++: no compiled effects"
+"$D/eps_bench" --lib "$LIB" --image "$IMG" --file "$INST" --block 64 --sr 44100 --cache "$LIB/esp-cache" "$@" 2>&1 | tee "$OUT"
 echo "-> $OUT"

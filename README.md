@@ -27,4 +27,11 @@ block) and the 68000's real-time routine, each in microseconds per block of 64 a
 share of one core; it finds ROM and OS in `/root/eps-lib` like eps~. The output is also
 written to `/root/eps-native/bench-<date>.txt`. Options: `eps_bench` without arguments.
 
+Each ROM effect also runs a second time as native code: the effect program is translated to
+C++, compiled by the Bela's own compiler (clang++, else g++) and kept in
+`/root/eps-lib/esp-cache` (it comes from the ROM: it stays there, never in a repository). The
+line "compiled" gives its time, the line below it whether its output is the interpreter's to
+the bit. The first run compiles every effect (several seconds each); later runs take them
+from the cache.
+
 Contents: `eps_bench`, `bench.sh`, `bela-sync.sh`
