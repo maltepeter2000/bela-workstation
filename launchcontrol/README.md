@@ -129,11 +129,15 @@ bitmap (the Launchkey's drawings, `common/gfx/lkgfx.h`, converted to rows of 7-b
   (`9F 0C 7F`, CC 30). DAW mode off: the device reports CC 30 = 6 (Custom Mode 1).
 - Display: arrangements 1, 2, 3 (stationary 53), overlay 54 and an encoder's own text while
   turning (target 13, config 62) all show.
-- The top row must therefore always be relative. Row ID 45h works, but not when it is sent
-  right after a mode change: the driver waits about 150 ms and sends the three rows again
-  after every mode report (CC 30).
-- Open (`--steps 9`): firmware version, whether a mode change drops the relative setting,
-  the faders in DAW Control, the bitmap (no picture and no answer in four variants so far).
+- The top row must therefore always be relative. Row ID 45h works. **Every device mode change
+  (DAW Mixer / Control) drops the relative setting of row 1**: the driver sends the three rows
+  again about 150 ms after each mode report (CC 30), measured: then row 1 is relative again.
+- Device inquiry (`F0 7E 7F 06 01 F7`) answers `F0 7E 00 06 02 00 20 29 48 01 00 01 01 02 0C 1B
+  F7` (family 48 01; version bytes 01 02 0C 1B).
+- Bitmap (`… 09 20|21 <1216 bytes> [7F] F7`): no picture and no answer in eight variants, with
+  and without a display configured first. Not needed for the layout; the display shows values
+  as text. Firmware update in Novation Components still to check.
+- Still to check (in the driver test): the faders in DAW Control (the run captured encoders).
 
 ## Automated test: tools/lcxl3_test.py
 
