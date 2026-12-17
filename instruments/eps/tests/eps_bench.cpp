@@ -2,13 +2,16 @@
 // Step 0 of the native restructuring (project doc eps-native-plan.md): the numbers decide
 // what goes on which core and what is worth optimising.
 //
-//   eps_bench [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]
+//   eps_bench [--lib DIR] [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]
 //             [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5]
 //
 //   voices   eps::Sampler with N held notes of the instrument (--image/--file), per block
 //   fx       eps::FxMachine with ROM effect K (--rom/--os; "all" = every ROM effect):
 //            the ESP frames for one block at the effect's rate, and the 68000 real-time
 //            routine (tick, 77 Hz) on its own
+//   --lib    the eps library (Bela: /root/eps-lib): ROM and OS found there as eps~ finds them
+//            (eps16plus-rom.bin or *.u28 / *.u27, eps16plus-os.efe or an OS EFE); --image
+//            relative to it
 //
 // Every line: microseconds per block (mean, 99th percentile, max) and the share of one core
 // (mean / block period). Single-threaded, no Pd, no audio device: the engine alone.
@@ -22,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -30,7 +34,8 @@
 using Clock = std::chrono::steady_clock;
 
 struct Args {
-    std::string image, file, rom, os, fx;
+    std::string lib, image, file, rom, os, fx;
+    std::vector<uint8_t> romData, osData;
     std::vector<int> voices{1, 4, 8, 16, 20};
     int block = 64;
     float sr = 44100.f;
@@ -40,6 +45,46 @@ struct Args {
 static std::vector<uint8_t> readFile(const std::string &p) {
     std::ifstream f(p, std::ios::binary);
     return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+static std::string lowerStr(std::string s) {
+    for (char &c : s) c = char(tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// The ROM and the OS in the library, as eps~ finds them (fx_read_system in eps~.cpp).
+static void findSystem(Args &a) {
+    const std::string dir = a.lib;
+    a.romData = readFile(dir + "/eps16plus-rom.bin");
+    std::vector<uint8_t> hi, lo;
+    if (DIR *d = opendir(dir.c_str())) {
+        while (dirent *e = readdir(d)) {
+            const std::string n = lowerStr(e->d_name);
+            auto ends = [&](const char *x) { return n.size() > strlen(x) && n.compare(n.size() - strlen(x), std::string::npos, x) == 0; };
+            if (a.romData.empty() && (ends(".u28") || (n.find("upper") != std::string::npos && n.find("eps") != std::string::npos)))
+                hi = readFile(dir + "/" + e->d_name);
+            else if (a.romData.empty() && (ends(".u27") || (n.find("lower") != std::string::npos && n.find("eps") != std::string::npos)))
+                lo = readFile(dir + "/" + e->d_name);
+        }
+        closedir(d);
+    }
+    if (a.romData.empty() && hi.size() == 0x10000 && lo.size() == 0x10000) {
+        a.romData.resize(0x20000);
+        for (size_t i = 0; i < 0x10000; ++i) { a.romData[2 * i] = hi[i]; a.romData[2 * i + 1] = lo[i]; }
+    }
+    a.osData = readFile(dir + "/eps16plus-os.efe");
+    if (a.osData.empty())
+        if (DIR *d = opendir(dir.c_str())) {
+            while (dirent *e = readdir(d)) {
+                const std::string n = lowerStr(e->d_name);
+                if (n.size() < 5 || n.compare(n.size() - 4, 4, ".efe") != 0) continue;
+                std::vector<uint8_t> v = readFile(dir + "/" + e->d_name);
+                if (v.size() > 0x10000 && v[0] == 0x0d && v[0x32] == 27) { a.osData = std::move(v); break; }
+            }
+            closedir(d);
+        }
+    printf("library %s: ROM %s, OS %s\n", dir.c_str(), a.romData.empty() ? "missing" : "found",
+           a.osData.empty() ? "missing" : "found");
 }
 
 static std::vector<int> intList(const char *s) {
@@ -107,7 +152,7 @@ static void benchVoices(const Args &a) {
 }
 
 static void benchFx(const Args &a) {
-    const auto rom = readFile(a.rom), os = readFile(a.os);
+    const auto &rom = a.romData, &os = a.osData;
     eps::FxMachine m;
     std::string err;
     if (!m.setSystem(rom, os, err)) { fprintf(stderr, "ROM/OS: %s\n", err.c_str()); return; }
@@ -166,7 +211,8 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; ++i) {
         std::string k = argv[i];
         const char *v = i + 1 < argc ? argv[i + 1] : "";
-        if (k == "--image") a.image = v, ++i;
+        if (k == "--lib") a.lib = v, ++i;
+        else if (k == "--image") a.image = v, ++i;
         else if (k == "--file") a.file = v, ++i;
         else if (k == "--rom") a.rom = v, ++i;
         else if (k == "--os") a.os = v, ++i;
@@ -177,17 +223,23 @@ int main(int argc, char **argv) {
         else if (k == "--seconds") a.seconds = atof(v), ++i;
         else {
             fprintf(stderr,
-                    "usage: eps_bench [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]\n"
+                    "usage: eps_bench [--lib DIR] [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]\n"
                     "                 [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5]\n");
             return 2;
         }
     }
-    if (a.image.empty() && a.rom.empty()) {
-        fprintf(stderr, "nothing to measure: give --image/--file and/or --rom/--os\n");
+    if (!a.lib.empty()) {
+        findSystem(a);
+        if (!a.image.empty() && a.image[0] != '/') a.image = a.lib + "/" + a.image;
+    }
+    if (!a.rom.empty()) a.romData = readFile(a.rom);
+    if (!a.os.empty()) a.osData = readFile(a.os);
+    if (a.image.empty() && a.romData.empty()) {
+        fprintf(stderr, "nothing to measure: give --lib, --image/--file and/or --rom/--os\n");
         return 2;
     }
     if (!a.image.empty()) benchVoices(a);
-    if (!a.rom.empty()) {
+    if (!a.romData.empty() && !a.osData.empty()) {
         if (a.fx.empty()) a.fx = "all";
         benchFx(a);
     }

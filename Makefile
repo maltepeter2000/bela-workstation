@@ -4,6 +4,8 @@
 #   make gen        all generated files
 #   make dist       the branch pd (one folder for Pd's externals, git pull): mac-zig, bela-gem,
 #                   then common/tools/dist.py; make dist-push pushes it
+#   make dist-native  the branch native (eps_bench and later the native eps for the Bela Gem):
+#                   make bench-gem in eps, then common/tools/dist_native.py; dist-native-push pushes
 #   make all, make clean
 INSTRUMENTS = juno d50 cz4 pdoly8 tx81z eps
 EFFECTS = sverb epsfx dep5 re3 d50rev tapedelay
@@ -19,3 +21,11 @@ dist: mac-zig bela-gem
 dist-push: dist
 	python3 common/tools/dist.py --push
 .PHONY: dist dist-push
+
+dist-native:
+	$(MAKE) -C instruments/eps/pd bench-gem
+	python3 common/tools/dist_native.py
+dist-native-push:
+	$(MAKE) -C instruments/eps/pd bench-gem
+	python3 common/tools/dist_native.py --push
+.PHONY: dist-native dist-native-push
