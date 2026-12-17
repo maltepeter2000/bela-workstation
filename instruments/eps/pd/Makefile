@@ -20,6 +20,10 @@ datafiles = eps~-help.pd epscc.pd epspads.pd epsedit.pd lkdisplay.pd eps.i~.pd e
 cflags = -Iengine $(MUSASHI_FLAGS) -fvisibility=hidden -pthread
 cxx.flags = -std=c++17
 ldlibs = -pthread
+
+# ES5510 programs as native code (compiled on the machine, loaded with dlopen): so far only
+# in the tools (eps_bench, esp_fuzz), not yet in eps~
+ESPC = engine/es5510_compile.cpp
 suppress-wunused = yes
 
 # libc++ needs a newer deployment target than pd-lib-builder's default.
@@ -71,6 +75,7 @@ bela-gem: $(SOURCES)
 #   make gen        parameter header, controller layer, pads, editor, help patch, eps.i~ and epsp.i~ (last)
 gen:
 	python3 ../tools/gen_eps_tables.py
+	python3 ../tools/embed_frame.py
 	python3 ../tools/eps_params.py
 	python3 ../tools/eps_edit_params.py
 	python3 ../tools/eps_pages.py
@@ -127,7 +132,8 @@ test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 # Tools: eps_dump (list an image, show an instrument, write its wavesamples as WAV),
 # demo_real (render a demo of an instrument file), read_all_files (check an image's FAT),
 # eps_fs_tool (write into an image: ls, mkdir, put, check, undo), eps_bench (the cost of
-# voices, ESP and 68000 per block: tests/eps_bench.cpp).
+# voices, ESP and 68000 per block: tests/eps_bench.cpp), esp_fuzz (ES5510 interpreter and
+# compiled code against each other: tests/esp_fuzz.cpp).
 tools: $(ENGINE) $(MUSASHI_O)
 	mkdir -p ../build
 	$(CXX) -std=c++17 -O2 -o ../build/eps_dump $(TESTDIR)/eps_dump.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
@@ -135,15 +141,16 @@ tools: $(ENGINE) $(MUSASHI_O)
 	$(CXX) -std=c++17 -O2 -o ../build/fxprobe $(TESTDIR)/fxprobe.cpp engine/eps_fx.cpp engine/es5510.cpp $(MUSASHI_O) $(MUSASHI_FLAGS)
 	$(CXX) -std=c++17 -O2 -o ../build/read_all_files $(TESTDIR)/read_all_files.cpp engine/eps_loader.cpp
 	$(CXX) -std=c++17 -O2 -o ../build/eps_fs_tool $(TESTDIR)/eps_fs_tool.cpp engine/eps_fs.cpp engine/eps_loader.cpp
-	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
+	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(ESPC) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -Iengine -o ../build/esp_fuzz $(TESTDIR)/esp_fuzz.cpp engine/es5510.cpp $(ESPC) -pthread -ldl
 
 # eps_bench for the Bela Gem (cross-built like bela-gem): ../../../build/bela-gem/eps_bench
-bench-gem: $(SOURCES) $(TESTDIR)/eps_bench.cpp
+bench-gem: $(SOURCES) $(ESPC) $(TESTDIR)/eps_bench.cpp
 	mkdir -p $(GEMDIR)
 	for m in $(MUSASHI); do \
 	  $(ZIG) cc -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -w $(MUSASHI_FLAGS) -c $$m -o ../build/gemx-$$(basename $$m .c).o || exit 1; \
 	done
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 -Iengine $(MUSASHI_FLAGS) \
-	  -s -o '$(GEMDIR)/eps_bench' $(TESTDIR)/eps_bench.cpp $(ENGINE) ../build/gemx-*.o
+	  -s -o '$(GEMDIR)/eps_bench' $(TESTDIR)/eps_bench.cpp $(ENGINE) $(ESPC) ../build/gemx-*.o -pthread -ldl
 
 .PHONY: mac-zig bela-gem bench-gem gen test tools

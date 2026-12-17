@@ -3,18 +3,22 @@
 // what goes on which core and what is worth optimising.
 //
 //   eps_bench [--lib DIR] [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]
-//             [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5]
+//             [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5] [--cache DIR]
 //
 //   voices   eps::Sampler with N held notes of the instrument (--image/--file), per block
 //   fx       eps::FxMachine with ROM effect K (--rom/--os; "all" = every ROM effect):
 //            the ESP frames for one block at the effect's rate, and the 68000 real-time
 //            routine (tick, 77 Hz) on its own
+//   --cache  with it, each ROM effect a second time as native code (es5510_compile: compiled
+//            by the C++ compiler of the machine, kept in DIR): time, and whether its output is
+//            the interpreter's to the bit ("same" / "DIFFERS at frame n")
 //   --lib    the eps library (Bela: /root/eps-lib): ROM and OS found there as eps~ finds them
 //            (eps16plus-rom.bin or *.u28 / *.u27, eps16plus-os.efe or an OS EFE); --image
 //            relative to it
 //
 // Every line: microseconds per block (mean, 99th percentile, max) and the share of one core
 // (mean / block period). Single-threaded, no Pd, no audio device: the engine alone.
+#include "../pd/engine/es5510_compile.h"
 #include "../pd/engine/eps_fx.h"
 #include "../pd/engine/eps_loader.h"
 #include "../pd/engine/eps_sampler.h"
@@ -28,13 +32,14 @@
 #include <dirent.h>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
 
 struct Args {
-    std::string lib, image, file, rom, os, fx;
+    std::string lib, image, file, rom, os, fx, cache;
     std::vector<uint8_t> romData, osData;
     std::vector<int> voices{1, 4, 8, 16, 20};
     int block = 64;
@@ -151,11 +156,69 @@ static void benchVoices(const Args &a) {
     }
 }
 
+// The effect twice, interpreted and compiled, on the same input: time of the compiled one,
+// and whether both give the same samples.
+static void benchCompiled(const Args &a, eps::EspCompiler &cc, const eps::RomEffect &e, int blocks) {
+    eps::FxMachine mi, mc;
+    std::string err;
+    if (!mi.setSystem(a.romData, a.osData, err) || !mc.setSystem(a.romData, a.osData, err) ||
+        !mi.load(a.romData.data() + e.offset, e.size, err) || !mc.load(a.romData.data() + e.offset, e.size, err)) {
+        printf("  %-32s not loaded: %s\n", "     compiled", err.c_str());
+        return;
+    }
+    int16_t in[6] = {}, il = 0, ir = 0, cl = 0, cr = 0;
+    mi.frame(in, il, ir);   // the first frame lets the chip take in its program
+    mc.frame(in, cl, cr);
+    const auto t0 = Clock::now();
+    if (!cc.compile(mc.esp().program(), err)) {
+        printf("  %-32s %s\n", "     compiled", err.c_str());
+        return;
+    }
+    const double secs = std::chrono::duration<double>(Clock::now() - t0).count();
+    cc.install(mc.esp());
+    const double perBlock = mc.rate() * a.block / a.sr;
+    double acc = 0;
+    uint32_t noise = 1;
+    long frame = 0, used = 0, differs = -1;
+    std::vector<double> t;
+    t.reserve(size_t(blocks));
+    std::vector<int16_t> buf;
+    for (int b = 0; b < blocks; ++b) {
+        acc += perBlock;
+        const int frames = int(acc);
+        acc -= frames;
+        buf.resize(size_t(frames) * 2);
+        uint32_t n0 = noise;
+        auto c0 = Clock::now();
+        for (int f = 0; f < frames; ++f) {
+            noise = noise * 1664525u + 1013904223u;
+            in[0] = in[1] = int16_t(noise >> 20) - 2048;
+            mc.frame(in, buf[size_t(f) * 2], buf[size_t(f) * 2 + 1]);
+            used += mc.esp().usingCompiled();
+        }
+        t.push_back(std::chrono::duration<double, std::micro>(Clock::now() - c0).count());
+        noise = n0;   // the same input for the interpreter, outside the time
+        for (int f = 0; f < frames; ++f, ++frame) {
+            noise = noise * 1664525u + 1013904223u;
+            in[0] = in[1] = int16_t(noise >> 20) - 2048;
+            mi.frame(in, il, ir);
+            if (differs < 0 && (il != buf[size_t(f) * 2] || ir != buf[size_t(f) * 2 + 1])) differs = frame;
+        }
+    }
+    char what[64];
+    snprintf(what, sizeof what, "     compiled (%.1f s)", secs);
+    report(what, t, a.block, a.sr);
+    if (differs < 0) printf("  %-32s same output, %ld of %ld frames native\n", "", used, frame);
+    else printf("  %-32s DIFFERS at frame %ld (%ld of %ld frames native)\n", "", differs, used, frame);
+}
+
 static void benchFx(const Args &a) {
     const auto &rom = a.romData, &os = a.osData;
     eps::FxMachine m;
     std::string err;
     if (!m.setSystem(rom, os, err)) { fprintf(stderr, "ROM/OS: %s\n", err.c_str()); return; }
+    std::unique_ptr<eps::EspCompiler> cc;
+    if (!a.cache.empty()) cc.reset(new eps::EspCompiler(a.cache));
     const auto effects = eps::findRomEffects(rom);
     printf("\neffects (ROM, %zu found), block %d at %.0f Hz\n", effects.size(), a.block, a.sr);
     std::vector<size_t> which;
@@ -203,6 +266,7 @@ static void benchFx(const Args &a) {
         const double perCall = sum / double(tick.size());
         printf("  %-32s %8.1f us per call (max %.1f), %5.2f %% of a core at 77 Hz\n", "     68000 tick",
                perCall, tick.back(), perCall * 77.0 / 1e4);
+        if (cc) benchCompiled(a, *cc, e, blocks);
     }
 }
 
@@ -221,10 +285,11 @@ int main(int argc, char **argv) {
         else if (k == "--block") a.block = atoi(v), ++i;
         else if (k == "--sr") a.sr = float(atof(v)), ++i;
         else if (k == "--seconds") a.seconds = atof(v), ++i;
+        else if (k == "--cache") a.cache = v, ++i;
         else {
             fprintf(stderr,
                     "usage: eps_bench [--lib DIR] [--image IMG --file NAME] [--rom ROM --os OS] [--fx K|all]\n"
-                    "                 [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5]\n");
+                    "                 [--voices 1,4,8,16,20] [--block 64] [--sr 44100] [--seconds 5] [--cache DIR]\n");
             return 2;
         }
     }

@@ -52,6 +52,13 @@ block) and the 68000's real-time routine, each in microseconds per block of 64 a
 share of one core; it finds ROM and OS in `/root/eps-lib` like eps~. The output is also
 written to `/root/eps-native/bench-<date>.txt`. Options: `eps_bench` without arguments.
 
+Each ROM effect also runs a second time as native code: the effect program is translated to
+C++, compiled by the Bela's own compiler (clang++, else g++) and kept in
+`/root/eps-lib/esp-cache` (it comes from the ROM: it stays there, never in a repository). The
+line "compiled" gives its time, the line below it whether its output is the interpreter's to
+the bit. The first run compiles every effect (several seconds each); later runs take them
+from the cache.
+
 Contents: {contents}
 """
 
@@ -64,7 +71,8 @@ LIB=${EPS_LIB:-/root/eps-lib}
 IMG=$1; INST=$2; shift 2
 OUT="$D/bench-$(date +%Y%m%d-%H%M%S).txt"
 chmod +x "$D/eps_bench"
-"$D/eps_bench" --lib "$LIB" --image "$IMG" --file "$INST" --block 64 --sr 44100 "$@" 2>&1 | tee "$OUT"
+command -v clang++ >/dev/null || command -v g++ >/dev/null || echo "no clang++/g++: no compiled effects"
+"$D/eps_bench" --lib "$LIB" --image "$IMG" --file "$INST" --block 64 --sr 44100 --cache "$LIB/esp-cache" "$@" 2>&1 | tee "$OUT"
 echo "-> $OUT"
 """
 
@@ -117,7 +125,7 @@ def main():
         os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     open(os.path.join(WT, "README.md"), "w").write(
         README.replace("{contents}", ", ".join(["`" + n + "`" for n in FILES] + ["`bench.sh`", "`bela-sync.sh`"])))
-    open(os.path.join(WT, ".gitignore"), "w").write("bench-*.txt\n.DS_Store\n")
+    open(os.path.join(WT, ".gitignore"), "w").write("bench-*.txt\nesp-cache/\n.DS_Store\n")
     head = run("git", "rev-parse", "--short", "HEAD")
     open(os.path.join(WT, "VERSION"), "w").write(f"eps-native {head}\n")
     run("git", "add", "-A", cwd=WT)
