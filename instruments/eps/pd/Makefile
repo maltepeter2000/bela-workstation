@@ -136,7 +136,8 @@ test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 # demo_real (render a demo of an instrument file), read_all_files (check an image's FAT),
 # eps_fs_tool (write into an image: ls, mkdir, put, check, undo), eps_bench (the cost of
 # voices, ESP and 68000 per block: tests/eps_bench.cpp), esp_fuzz (ES5510 interpreter and
-# compiled code against each other: tests/esp_fuzz.cpp).
+# compiled code against each other: tests/esp_fuzz.cpp), demo_engines (one instrument through
+# the engines EPS, CLASSIC, MIRAGE and LP RES into one WAV: tests/demo_engines.cpp).
 tools: $(ENGINE) $(MUSASHI_O)
 	mkdir -p ../build
 	$(CXX) -std=c++17 -O2 -o ../build/eps_dump $(TESTDIR)/eps_dump.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
@@ -146,6 +147,7 @@ tools: $(ENGINE) $(MUSASHI_O)
 	$(CXX) -std=c++17 -O2 -o ../build/eps_fs_tool $(TESTDIR)/eps_fs_tool.cpp engine/eps_fs.cpp engine/eps_loader.cpp
 	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
 	$(CXX) -std=c++17 -O2 -Iengine -o ../build/esp_fuzz $(TESTDIR)/esp_fuzz.cpp engine/es5510.cpp $(ESPC) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/demo_engines $(TESTDIR)/demo_engines.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
 
 # eps_bench for the Bela Gem (cross-built like bela-gem): ../../../build/bela-gem/eps_bench
 bench-gem: $(SOURCES) $(ESPC) $(TESTDIR)/eps_bench.cpp
