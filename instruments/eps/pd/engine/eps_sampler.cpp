@@ -164,8 +164,43 @@ void Sampler::Env::tick(float dt) {
 Sampler::Sampler(const Settings &s) : s_(s) {
     if (s_.maxVoices < 1) s_.maxVoices = 1;
     if (s_.maxVoices > otis::ES5505::kVoices) s_.maxVoices = otis::ES5505::kVoices;
+    hostRate_ = s_.sampleRate > 0.f ? s_.sampleRate : 44100.f;
+    s_.sampleRate = hostRate_;
     chip_.writeReg(0, otis::ACT, uint16_t(s_.maxVoices - 1));
+    rs_.assign(size_t(8 * kChipMax), 0.f);
     buildFilterTables();
+}
+
+float Sampler::classicRate(int voices) {
+    if (voices < 1) voices = 1;
+    const float r = 625000.f / float(voices);
+    return r > 52083.f ? 52083.f : r;
+}
+
+void Sampler::setSampleRate(float sr) {
+    if (sr <= 0.f) return;
+    hostRate_ = sr;
+    updateRate();
+}
+
+void Sampler::updateRate() {
+    const float r = engine_ == kEngineClassic ? classicRate(s_.maxVoices) : hostRate_;
+    if (r == s_.sampleRate) return;
+    // the pitch of a sounding note was set for the old rate
+    if (loaded_) allNotesOff();
+    s_.sampleRate = r;
+    rsPhase_ = 0.0;
+    for (float &p : rsPrev_) p = 0.f;
+    buildFilterTables();
+}
+
+void Sampler::setEngine(int engine) {
+    engine = engine == kEngineClassic ? kEngineClassic : kEngineEps;
+    if (engine == engine_) return;
+    engine_ = engine;
+    chip_.setSampleBits(engine_ == kEngineClassic ? 13 : 16);
+    if (engine_ == kEngineClassic && s_.maxVoices > 20) setVoices(20);
+    updateRate();
 }
 
 constexpr uint32_t kImageBase = 1792;
@@ -524,13 +559,15 @@ void Sampler::setSustain(bool on) {
 }
 
 void Sampler::setVoices(int n) {
-    n = n < 1 ? 1 : (n > otis::ES5505::kVoices ? otis::ES5505::kVoices : n);
+    const int most = engine_ == kEngineClassic ? 20 : otis::ES5505::kVoices;
+    n = n < 1 ? 1 : (n > most ? most : n);
     for (int v = n; v < s_.maxVoices; ++v) {
         chip_.writeReg(v, otis::CR, otis::kStop0);
         slots_[v].active = false;
     }
     s_.maxVoices = n;
     chip_.writeReg(0, otis::ACT, uint16_t(n - 1));
+    updateRate();
 }
 
 void Sampler::allNotesOff() {
@@ -785,31 +822,8 @@ void Sampler::updateWaveMod(int v) {
     chip_.writeReg(v, otis::ACC_L, uint16_t(uint32_t(acc29)));
 }
 
-void Sampler::process(float *left, float *right, int frames) {
-    std::memset(left, 0, sizeof(float) * size_t(frames));
-    std::memset(right, 0, sizeof(float) * size_t(frames));
-    if (!loaded_) return;
-    int done = 0;
-    while (done < frames) {
-        if (counter_ <= 0) {
-            const float dt = float(s_.controlInterval) / s_.sampleRate;
-            vibPhase_ += 2.f * float(M_PI) * vibRate_ * dt;
-            if (vibPhase_ > 2.f * float(M_PI)) vibPhase_ -= 2.f * float(M_PI);
-            for (int v = 0; v < s_.maxVoices; ++v) updateControl(v, dt);
-            counter_ = s_.controlInterval;
-        }
-        int n = frames - done < counter_ ? frames - done : counter_;
-        chip_.renderAdd(left + done, right + done, size_t(n));
-        if (volume_ != 1.f)
-            for (int i = done; i < done + n; ++i) { left[i] *= volume_; right[i] *= volume_; }
-        done += n;
-        counter_ -= n;
-    }
-}
-
-void Sampler::processChannels(float *ch[8], int frames) {
-    for (int c = 0; c < 8; ++c) std::memset(ch[c], 0, sizeof(float) * size_t(frames));
-    if (!loaded_) return;
+// The voices for `frames` samples at the chip rate, added into ch[0..7].
+void Sampler::renderChip(float *ch[8], int frames) {
     int done = 0;
     while (done < frames) {
         if (counter_ <= 0) {
@@ -823,11 +837,90 @@ void Sampler::processChannels(float *ch[8], int frames) {
         float *part[8];
         for (int c = 0; c < 8; ++c) part[c] = ch[c] + done;
         chip_.renderAddChannels(part, size_t(n));
-        if (volume_ != 1.f)
-            for (int c = 0; c < 8; ++c)
-                for (int i = done; i < done + n; ++i) ch[c][i] *= volume_;
         done += n;
         counter_ -= n;
+    }
+}
+
+void Sampler::processChannels(float *ch[8], int frames) {
+    for (int c = 0; c < 8; ++c) std::memset(ch[c], 0, sizeof(float) * size_t(frames));
+    if (!loaded_) return;
+    if (engine_ != kEngineClassic) {
+        renderChip(ch, frames);
+    } else {
+        // Linear resampling: y[0] = the last chip sample of the step before, y[k+1] = new
+        // chip sample k; host frame i lies at chip position rsPhase_ + i * step.
+        const double step = double(s_.sampleRate) / double(hostRate_);
+        int chunk = int(double(kChipMax - 4) / (step > 1.0 ? step : 1.0));
+        if (chunk > kChunk) chunk = kChunk;
+        if (chunk < 1) chunk = 1;
+        for (int done = 0; done < frames;) {
+            const int n = frames - done < chunk ? frames - done : chunk;
+            int m = int(rsPhase_ + double(n - 1) * step) + 1;   // new chip samples needed
+            if (m > kChipMax) m = kChipMax;
+            float *x[8];
+            for (int c = 0; c < 8; ++c) {
+                x[c] = rs_.data() + size_t(c) * kChipMax;
+                std::memset(x[c], 0, sizeof(float) * size_t(m));
+            }
+            if (m > 0) renderChip(x, m);
+            for (int i = 0; i < n; ++i) {
+                const double pos = rsPhase_ + double(i) * step;
+                int k = int(pos);
+                if (k > m - 1) k = m - 1;
+                const float f = float(pos - double(k));
+                for (int c = 0; c < 8; ++c) {
+                    const float a = k == 0 ? rsPrev_[c] : x[c][k - 1];
+                    const float b = k < m ? x[c][k] : a;
+                    ch[c][done + i] = a + f * (b - a);
+                }
+            }
+            if (m > 0) for (int c = 0; c < 8; ++c) rsPrev_[c] = x[c][m - 1];
+            rsPhase_ += double(n) * step - double(m);
+            if (rsPhase_ < 0.0) rsPhase_ = 0.0;
+            done += n;
+        }
+    }
+    if (volume_ != 1.f)
+        for (int c = 0; c < 8; ++c)
+            for (int i = 0; i < frames; ++i) ch[c][i] *= volume_;
+}
+
+void Sampler::process(float *left, float *right, int frames) {
+    if (engine_ != kEngineClassic) {
+        std::memset(left, 0, sizeof(float) * size_t(frames));
+        std::memset(right, 0, sizeof(float) * size_t(frames));
+        if (!loaded_) return;
+        int done = 0;
+        while (done < frames) {
+            if (counter_ <= 0) {
+                const float dt = float(s_.controlInterval) / s_.sampleRate;
+                vibPhase_ += 2.f * float(M_PI) * vibRate_ * dt;
+                if (vibPhase_ > 2.f * float(M_PI)) vibPhase_ -= 2.f * float(M_PI);
+                for (int v = 0; v < s_.maxVoices; ++v) updateControl(v, dt);
+                counter_ = s_.controlInterval;
+            }
+            int n = frames - done < counter_ ? frames - done : counter_;
+            chip_.renderAdd(left + done, right + done, size_t(n));
+            if (volume_ != 1.f)
+                for (int i = done; i < done + n; ++i) { left[i] *= volume_; right[i] *= volume_; }
+            done += n;
+            counter_ -= n;
+        }
+        return;
+    }
+    // classic: the channels resampled, then summed like renderAdd (even = L, odd = R)
+    float buf[8][kChunk];
+    for (int done = 0; done < frames;) {
+        const int n = frames - done < kChunk ? frames - done : kChunk;
+        float *ch[8];
+        for (int c = 0; c < 8; ++c) ch[c] = buf[c];
+        processChannels(ch, n);
+        for (int i = 0; i < n; ++i) {
+            left[done + i] = buf[0][i] + buf[2][i] + buf[4][i] + buf[6][i];
+            right[done + i] = buf[1][i] + buf[3][i] + buf[5][i] + buf[7][i];
+        }
+        done += n;
     }
 }
 

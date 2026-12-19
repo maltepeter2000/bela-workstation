@@ -76,6 +76,12 @@ public:
     void setLoopAtEnd(int voice, uint32_t start29, uint32_t end29);
 
     int activeVoices() const { return activeVoices_ + 1; }
+    // Sample word length read from memory: 16 (default) or less, the low bits read as 0
+    // (13 = EPS Classic, whose samples are 13 bits left-justified in the 16-bit word).
+    void setSampleBits(int bits) {
+        bits = bits < 1 ? 1 : (bits > 16 ? 16 : bits);
+        sampleMask_ = uint16_t(0xffffu << (16 - bits));
+    }
     const Voice &voice(int v) const { return voices_[v]; }
     bool stopped(int v) const { return voices_[v].control & kStopMask; }
 
@@ -99,11 +105,12 @@ private:
     void checkEndReverse(Voice &v, uint32_t &accum);
     int32_t readSample(const Voice &v, uint32_t addr) const {
         int b = (v.control & kBank) ? 1 : 0;
-        return addr < memSize_[b] ? mem_[b][addr] : 0;
+        return addr < memSize_[b] ? int16_t(uint16_t(mem_[b][addr]) & sampleMask_) : 0;
     }
 
     Voice voices_[kVoices];
     int activeVoices_ = 31;
+    uint16_t sampleMask_ = 0xffff;
     const int16_t *mem_[2] = {nullptr, nullptr};
     uint32_t memSize_[2] = {0, 0};
     static uint32_t volumeLookup_[256];

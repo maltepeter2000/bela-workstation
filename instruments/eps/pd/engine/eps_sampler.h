@@ -44,6 +44,14 @@ const char *modSourceName(int src);
 
 class Sampler {
 public:
+    // The playback engine (an approximation of the earlier chip, to be refined with
+    // recordings): EPS = the ES5505 of the EPS-16 PLUS at the host rate; CLASSIC = the
+    // ES5504 (DOC-II) of the EPS Classic: 13-bit sample words and a playback rate that
+    // depends on the number of voices (625 kHz / voices: 20 voices 31.25 kHz,
+    // 12 voices 52.1 kHz, as the EPS manual and reviews give it; at most 52.1 kHz,
+    // at most 20 voices), resampled to the host rate (linear).
+    enum Engine { kEngineEps = 0, kEngineClassic = 1 };
+    static float classicRate(int voices);
     struct Settings {
         float sampleRate = 44100.f;   // rate the chip is clocked at (host rate)
         int maxVoices = 20;           // EPS-16 PLUS: 20
@@ -102,8 +110,13 @@ public:
     // The track's output: -1 the wavesamples' buses, else bus 0-3 for all (from the next note).
     void setBusOverride(int bus) { busOverride_ = bus < 0 ? -1 : (bus & 3); }
     void setVoices(int n);
-    void setSampleRate(float sr) { if (sr > 0.f) { s_.sampleRate = sr; buildFilterTables(); } }
-    float sampleRate() const { return s_.sampleRate; }
+    // The host rate (the rate process() delivers).
+    void setSampleRate(float sr);
+    float sampleRate() const { return hostRate_; }
+    // The rate the voices run at (the host rate, or the classic rate).
+    float chipRate() const { return s_.sampleRate; }
+    void setEngine(int engine);
+    int engine() const { return engine_; }
     int voices() const { return s_.maxVoices; }
     const Instrument &instrument() const { return inst_; }
     // For the editor: the playing instrument, changed in place. Takes effect at the
@@ -195,6 +208,16 @@ private:
 
     Settings s_;
     otis::ES5505 chip_;
+    void updateRate();                      // s_.sampleRate from engine and voices
+    void renderChip(float *ch[8], int frames);   // at the chip rate, adds
+    int engine_ = kEngineEps;
+    float hostRate_ = 44100.f;
+    // classic: resampling from the chip rate to the host rate
+    static constexpr int kChunk = 256;      // host frames per step
+    static constexpr int kChipMax = 1024;   // chip frames per step (52.1k -> 22.05k: < 620)
+    std::vector<float> rs_;                 // 8 channels * kChipMax
+    float rsPrev_[8] = {};
+    double rsPhase_ = 0.0;
     std::vector<int16_t> ram_;
     std::vector<uint32_t> wsBase_;     // word address per wavesample slot
     Instrument inst_;

@@ -62,6 +62,11 @@
 //   <blocks it was late> <cores>. fxidle 0/1: the chip sleeps when its input has been silent
 //   longer than its delay memory holds and its output stands still or stays within -72 dB (on
 //   by default); fxidle: reports fxidle <on> <asleep> <s of silent input> <s of still output>.
+// engine eps|classic: the track's playback engine. eps = the ES5505 of the EPS-16 PLUS;
+//   classic = an approximation of the EPS Classic (ES5504): 13-bit samples, the voices at
+//   625 kHz / voices (20 voices 31.25 kHz, 12 voices 52.1 kHz), at most 20 voices,
+//   resampled to Pd's rate. Stays with the track when another instrument is loaded.
+//   engine: reports engine <eps|classic> <voice rate in Hz>.
 // fxcompile 0/1: the effect's ESP program as native code (on by default): compiled in the
 //   background by the machine's C++ compiler (clang++ / g++, on the Mac Xcode's) into
 //   <library>/esp-cache, the first time a few seconds, then from there; the same samples as the
@@ -2158,6 +2163,7 @@ void eps_poll(t_eps* x) {
         } else {
             eps::Sampler* old = x->sampler;
             x->sampler = s.release();
+            if (old) x->sampler->setEngine(old->engine());   // the track keeps its engine
             if (!x->parts[x->sel].plugin.empty()) plug_set(x, x->sel, "");   // an EPS track again
             if (x->sampler->sampleRate() != x->sr) x->sampler->setSampleRate(x->sr);
             apply(x);
@@ -5201,6 +5207,19 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         SETFLOAT(&a[2], float(x->fx->quietIn / x->sr));     // seconds of silent input, of still output
         SETFLOAT(&a[3], float(x->fx->quietOut / x->sr));
         outlet_anything(x->info, gensym("fxidle"), 4, a);
+    } else if (is("engine")) {      // engine eps|classic; engine: status
+        if (!x->sampler) { pd_error(x, "eps~: engine: no instrument loaded"); return; }
+        if (argc > 0 && argv[0].a_type == A_SYMBOL) {
+            const std::string e = atom_getsymbol(argv)->s_name;
+            if (e == "classic") x->sampler->setEngine(eps::Sampler::kEngineClassic);
+            else if (e == "eps") x->sampler->setEngine(eps::Sampler::kEngineEps);
+            else { pd_error(x, "eps~: engine eps or classic"); return; }
+            apply(x);
+        }
+        t_atom a[2];
+        SETSYMBOL(&a[0], gensym(x->sampler->engine() == eps::Sampler::kEngineClassic ? "classic" : "eps"));
+        SETFLOAT(&a[1], x->sampler->chipRate());
+        outlet_anything(x->info, gensym("engine"), 2, a);
     } else if (is("fxcompile")) {   // fxcompile 0/1: the ESP program as native code; fxcompile: status
         t_eps::Fx& F = *x->fx;
         if (argc > 0 && argv[0].a_type == A_FLOAT) {

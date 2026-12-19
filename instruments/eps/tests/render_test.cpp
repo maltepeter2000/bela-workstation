@@ -449,6 +449,39 @@ int main(int argc, char **argv) {
         CHECK(rms(x, 30000, 4096) > 1e-3);     // loop keeps it sounding
     }
 
+    // Engine CLASSIC (EPS Classic approximation): the voices at 625 kHz / voices, 13-bit
+    // samples, resampled to the host rate: the same pitches, still sounding.
+    CHECK(eps::Sampler::classicRate(20) == 31250.f);
+    CHECK(eps::Sampler::classicRate(12) > 52000.f && eps::Sampler::classicRate(12) <= 52083.f);
+    CHECK(eps::Sampler::classicRate(4) == 52083.f);
+    for (int voices : {20, 12}) {
+        for (const Case &c : cases) {
+            eps::Sampler s(set);
+            CHECK(s.load(inst, err));
+            s.setEngine(eps::Sampler::kEngineClassic);
+            s.setVoices(voices);
+            CHECK(s.chipRate() == eps::Sampler::classicRate(voices));
+            CHECK(s.sampleRate() == SR);
+            s.noteOn(c.note, 100);
+            auto x = render(s, int(SR));
+            double f = pitch(x, 30000, 4096);
+            double cents = f > 0 ? 1200 * std::log2(f / c.expect) : 9999;
+            printf("  classic %2d v  note %3d  %-26s got %8.3f Hz  (%+.2f cent)  rms %.4f\n", voices, c.note,
+                   c.what, f, cents, rms(x, 30000, 4096));
+            CHECK(std::fabs(cents) < 4.0);
+            CHECK(rms(x, 30000, 4096) > 1e-3);
+        }
+    }
+    {
+        eps::Sampler s(set);
+        CHECK(s.load(inst, err));
+        s.setEngine(eps::Sampler::kEngineClassic);
+        s.setVoices(32);
+        CHECK(s.voices() == 20);             // the EPS Classic plays at most 20
+        s.setEngine(eps::Sampler::kEngineEps);
+        CHECK(s.chipRate() == SR);
+    }
+
     // Release: note off -> silent and voice freed (release time ~ t5+t6).
     {
         eps::Sampler s(set);
