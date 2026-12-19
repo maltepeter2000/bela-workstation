@@ -3,6 +3,7 @@
 // voice stealing and a CPU benchmark. Writes demo.wav for listening.
 #include "../pd/engine/eps_sampler.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -471,6 +472,44 @@ int main(int argc, char **argv) {
             CHECK(std::fabs(cents) < 4.0);
             CHECK(rms(x, 30000, 4096) > 1e-3);
         }
+    }
+    // Engine MIRAGE: 8 bit, no interpolation, 29.4 kHz, ladder filter: same pitches; with
+    // full resonance still bounded (soft clip), and it changes the sound.
+    for (const Case &c : cases) {
+        eps::Sampler s(set);
+        CHECK(s.load(inst, err));
+        s.setEngine(eps::Sampler::kEngineMirage);
+        CHECK(s.chipRate() == eps::Sampler::kMirageRate);
+        s.noteOn(c.note, 100);
+        auto x = render(s, int(SR));
+        double f = pitch(x, 30000, 4096);
+        double cents = f > 0 ? 1200 * std::log2(f / c.expect) : 9999;
+        printf("  mirage      note %3d  %-26s got %8.3f Hz  (%+.2f cent)  rms %.4f\n", c.note, c.what, f, cents,
+               rms(x, 30000, 4096));
+        CHECK(std::fabs(cents) < 4.0);
+        CHECK(rms(x, 30000, 4096) > 1e-3);
+    }
+    {
+        double r[2];
+        for (int k = 0; k < 2; ++k) {
+            eps::Sampler s(set);
+            CHECK(s.load(inst, err));
+            s.setEngine(eps::Sampler::kEngineMirage);
+            s.setResonance(k ? 127 : 0);
+            s.noteOn(50, 127);
+            auto x = render(s, int(SR / 2));
+            double peak = 0;
+            for (float v : x) { CHECK(std::isfinite(v)); peak = std::max(peak, double(std::fabs(v))); }
+            r[k] = rms(x, 10000, 8192);
+            printf("  mirage resonance %3d: rms %.4f peak %.3f\n", k ? 127 : 0, r[k], peak);
+            CHECK(peak < 4.0);
+        }
+        CHECK(std::fabs(r[1] - r[0]) > 1e-4);
+        eps::Sampler s(set);
+        CHECK(s.load(inst, err));
+        s.setEngine(eps::Sampler::kEngineMirage);
+        s.setVoices(32);
+        CHECK(s.voices() == 16);
     }
     {
         eps::Sampler s(set);

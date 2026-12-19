@@ -116,6 +116,20 @@ void ES5505::setLoopAtEnd(int vi, uint32_t start29, uint32_t end29) {
 }
 
 void ES5505::applyFilters(Voice &v, int32_t &s) {
+    if (ladder_) {
+        // feedback from the last stage, soft clipped (rational tanh, +-3 -> +-1) around
+        // full scale, then four low-pass stages with K1
+        float x = float(s - int32_t((int64_t(v.o4n1) * resonance_) >> 10)) * (1.f / 32768.f);
+        if (x > 3.f) x = 3.f;
+        if (x < -3.f) x = -3.f;
+        x = x * (27.f + x * x) / (27.f + 9.f * x * x);
+        s = int32_t(x * 32767.f);
+        s = lowpass(s, int32_t(v.k1), v.o1n1); v.o1n1 = s;
+        s = lowpass(s, int32_t(v.k1), v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
+        s = lowpass(s, int32_t(v.k1), v.o3n1); v.o3n2 = v.o3n1; v.o3n1 = s;
+        s = lowpass(s, int32_t(v.k1), v.o4n1); v.o4n1 = s;
+        return;
+    }
     s = lowpass(s, int32_t(v.k1), v.o1n1);
     v.o1n1 = s;
     s = lowpass(s, int32_t(v.k1), v.o2n1);
@@ -192,7 +206,7 @@ void ES5505::generate(Voice &v, int32_t *dest) {
     int32_t s1 = readSample(v, addr);
     int32_t s2 = readSample(v, (addr + 1) & 0xfffff);
     const int32_t frac = int32_t(accum & ((1u << kFracBits) - 1));
-    int32_t s = (s1 * ((1 << kFracBits) - frac) + s2 * frac) >> kFracBits;
+    int32_t s = interp_ ? (s1 * ((1 << kFracBits) - frac) + s2 * frac) >> kFracBits : s1;
     if (v.control & kDir) accum = (accum - v.freqcount) & kAccMask;
     else accum = (accum + v.freqcount) & kAccMask;
     applyFilters(v, s);

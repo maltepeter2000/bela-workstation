@@ -82,6 +82,14 @@ public:
         bits = bits < 1 ? 1 : (bits > 16 ? 16 : bits);
         sampleMask_ = uint16_t(0xffffu << (16 - bits));
     }
+    // Read between two samples (linear, the default) or take the sample the address
+    // points at (off: the ES5503 of the Mirage reads no interpolation).
+    void setInterpolation(bool on) { interp_ = on; }
+    // Ladder mode (approximation of the Mirage's analog CEM3328, not a chip feature): the
+    // four filter stages all low-pass with K1, the output fed back to the input with
+    // `resonance` 0..4096 (= feedback 0..4, self-oscillation near the top), soft clipped.
+    void setLadder(bool on) { ladder_ = on; }
+    void setResonance(int q) { resonance_ = q < 0 ? 0 : (q > 4096 ? 4096 : q); }
     const Voice &voice(int v) const { return voices_[v]; }
     bool stopped(int v) const { return voices_[v].control & kStopMask; }
 
@@ -111,6 +119,9 @@ private:
     Voice voices_[kVoices];
     int activeVoices_ = 31;
     uint16_t sampleMask_ = 0xffff;
+    bool interp_ = true;
+    bool ladder_ = false;
+    int resonance_ = 0;
     const int16_t *mem_[2] = {nullptr, nullptr};
     uint32_t memSize_[2] = {0, 0};
     static uint32_t volumeLookup_[256];

@@ -184,7 +184,8 @@ void Sampler::setSampleRate(float sr) {
 }
 
 void Sampler::updateRate() {
-    const float r = engine_ == kEngineClassic ? classicRate(s_.maxVoices) : hostRate_;
+    const float r = engine_ == kEngineClassic ? classicRate(s_.maxVoices)
+                  : engine_ == kEngineMirage ? kMirageRate : hostRate_;
     if (r == s_.sampleRate) return;
     // the pitch of a sounding note was set for the old rate
     if (loaded_) allNotesOff();
@@ -195,12 +196,20 @@ void Sampler::updateRate() {
 }
 
 void Sampler::setEngine(int engine) {
-    engine = engine == kEngineClassic ? kEngineClassic : kEngineEps;
+    engine = engine == kEngineClassic || engine == kEngineMirage ? engine : kEngineEps;
     if (engine == engine_) return;
     engine_ = engine;
-    chip_.setSampleBits(engine_ == kEngineClassic ? 13 : 16);
-    if (engine_ == kEngineClassic && s_.maxVoices > 20) setVoices(20);
+    chip_.setSampleBits(engine_ == kEngineClassic ? 13 : engine_ == kEngineMirage ? 8 : 16);
+    chip_.setInterpolation(engine_ != kEngineMirage);
+    chip_.setLadder(engine_ == kEngineMirage);
+    if (s_.maxVoices > maxVoicesOf(engine_)) setVoices(maxVoicesOf(engine_));
     updateRate();
+}
+
+void Sampler::setResonance(int r) {
+    resonance_ = r < 0 ? 0 : (r > 127 ? 127 : r);
+    // 0..127 -> feedback 0..3.9 (4 = self-oscillation of an ideal ladder)
+    chip_.setResonance(resonance_ * 4000 / 127);
 }
 
 constexpr uint32_t kImageBase = 1792;
@@ -559,7 +568,7 @@ void Sampler::setSustain(bool on) {
 }
 
 void Sampler::setVoices(int n) {
-    const int most = engine_ == kEngineClassic ? 20 : otis::ES5505::kVoices;
+    const int most = maxVoicesOf(engine_);
     n = n < 1 ? 1 : (n > most ? most : n);
     for (int v = n; v < s_.maxVoices; ++v) {
         chip_.writeReg(v, otis::CR, otis::kStop0);
@@ -845,10 +854,10 @@ void Sampler::renderChip(float *ch[8], int frames) {
 void Sampler::processChannels(float *ch[8], int frames) {
     for (int c = 0; c < 8; ++c) std::memset(ch[c], 0, sizeof(float) * size_t(frames));
     if (!loaded_) return;
-    if (engine_ != kEngineClassic) {
+    if (engine_ == kEngineEps) {
         renderChip(ch, frames);
     } else {
-        // Linear resampling: y[0] = the last chip sample of the step before, y[k+1] = new
+        // classic, mirage. Linear resampling: y[0] = the last chip sample of the step before, y[k+1] = new
         // chip sample k; host frame i lies at chip position rsPhase_ + i * step.
         const double step = double(s_.sampleRate) / double(hostRate_);
         int chunk = int(double(kChipMax - 4) / (step > 1.0 ? step : 1.0));
@@ -887,7 +896,7 @@ void Sampler::processChannels(float *ch[8], int frames) {
 }
 
 void Sampler::process(float *left, float *right, int frames) {
-    if (engine_ != kEngineClassic) {
+    if (engine_ == kEngineEps) {
         std::memset(left, 0, sizeof(float) * size_t(frames));
         std::memset(right, 0, sizeof(float) * size_t(frames));
         if (!loaded_) return;
@@ -909,7 +918,7 @@ void Sampler::process(float *left, float *right, int frames) {
         }
         return;
     }
-    // classic: the channels resampled, then summed like renderAdd (even = L, odd = R)
+    // classic, mirage: the channels resampled, then summed like renderAdd (even = L, odd = R)
     float buf[8][kChunk];
     for (int done = 0; done < frames;) {
         const int n = frames - done < kChunk ? frames - done : kChunk;

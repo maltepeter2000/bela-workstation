@@ -66,7 +66,10 @@
 //   classic = an approximation of the EPS Classic (ES5504): 13-bit samples, the voices at
 //   625 kHz / voices (20 voices 31.25 kHz, 12 voices 52.1 kHz), at most 20 voices,
 //   resampled to Pd's rate. Stays with the track when another instrument is loaded.
-//   engine: reports engine <eps|classic> <voice rate in Hz>.
+//   mirage = an approximation of the Mirage (ES5503 + analog CEM3328): 8-bit samples, no
+//   interpolation, voices at 29.4 kHz, at most 16 voices, one 4-pole low-pass with
+//   resonance (message resonance 0-127) in place of the EPS filters.
+//   engine: reports engine <eps|classic|mirage> <voice rate in Hz>.
 // fxcompile 0/1: the effect's ESP program as native code (on by default): compiled in the
 //   background by the machine's C++ compiler (clang++ / g++, on the Mac Xcode's) into
 //   <library>/esp-cache, the first time a few seconds, then from there; the same samples as the
@@ -2163,7 +2166,10 @@ void eps_poll(t_eps* x) {
         } else {
             eps::Sampler* old = x->sampler;
             x->sampler = s.release();
-            if (old) x->sampler->setEngine(old->engine());   // the track keeps its engine
+            if (old) {                                       // the track keeps its engine
+                x->sampler->setEngine(old->engine());
+                x->sampler->setResonance(old->resonance());
+            }
             if (!x->parts[x->sel].plugin.empty()) plug_set(x, x->sel, "");   // an EPS track again
             if (x->sampler->sampleRate() != x->sr) x->sampler->setSampleRate(x->sr);
             apply(x);
@@ -5212,14 +5218,23 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         if (argc > 0 && argv[0].a_type == A_SYMBOL) {
             const std::string e = atom_getsymbol(argv)->s_name;
             if (e == "classic") x->sampler->setEngine(eps::Sampler::kEngineClassic);
+            else if (e == "mirage") x->sampler->setEngine(eps::Sampler::kEngineMirage);
             else if (e == "eps") x->sampler->setEngine(eps::Sampler::kEngineEps);
-            else { pd_error(x, "eps~: engine eps or classic"); return; }
+            else { pd_error(x, "eps~: engine eps, classic or mirage"); return; }
             apply(x);
         }
         t_atom a[2];
-        SETSYMBOL(&a[0], gensym(x->sampler->engine() == eps::Sampler::kEngineClassic ? "classic" : "eps"));
+        const int en = x->sampler->engine();
+        SETSYMBOL(&a[0], gensym(en == eps::Sampler::kEngineClassic ? "classic"
+                                : en == eps::Sampler::kEngineMirage ? "mirage" : "eps"));
         SETFLOAT(&a[1], x->sampler->chipRate());
         outlet_anything(x->info, gensym("engine"), 2, a);
+    } else if (is("resonance")) {   // resonance 0-127 (engine mirage); resonance: status
+        if (!x->sampler) { pd_error(x, "eps~: resonance: no instrument loaded"); return; }
+        if (argc > 0 && argv[0].a_type == A_FLOAT) x->sampler->setResonance(int(atom_getfloat(argv)));
+        t_atom a;
+        SETFLOAT(&a, float(x->sampler->resonance()));
+        outlet_anything(x->info, gensym("resonance"), 1, &a);
     } else if (is("fxcompile")) {   // fxcompile 0/1: the ESP program as native code; fxcompile: status
         t_eps::Fx& F = *x->fx;
         if (argc > 0 && argv[0].a_type == A_FLOAT) {

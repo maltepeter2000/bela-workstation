@@ -50,8 +50,17 @@ public:
     // depends on the number of voices (625 kHz / voices: 20 voices 31.25 kHz,
     // 12 voices 52.1 kHz, as the EPS manual and reviews give it; at most 52.1 kHz,
     // at most 20 voices), resampled to the host rate (linear).
-    enum Engine { kEngineEps = 0, kEngineClassic = 1 };
+    // MIRAGE = an approximation of the Mirage (ES5503 DOC + analog CEM3328 filter):
+    // 8-bit sample words, no interpolation, the voices at a fixed 29.4 kHz (DOC scan rate
+    // 1 MHz / (32 + 2)), at most 16 voices (8 voices of two oscillators), one 4-pole
+    // low-pass with resonance (setResonance) in place of the two EPS filters.
+    enum Engine { kEngineEps = 0, kEngineClassic = 1, kEngineMirage = 2 };
     static float classicRate(int voices);
+    static constexpr float kMirageRate = 1000000.f / 34.f;
+    static int maxVoicesOf(int engine) { return engine == kEngineClassic ? 20 : engine == kEngineMirage ? 16 : 32; }
+    // Filter resonance 0..127 (engine MIRAGE; the EPS filters have none).
+    void setResonance(int r);
+    int resonance() const { return resonance_; }
     struct Settings {
         float sampleRate = 44100.f;   // rate the chip is clocked at (host rate)
         int maxVoices = 20;           // EPS-16 PLUS: 20
@@ -211,6 +220,7 @@ private:
     void updateRate();                      // s_.sampleRate from engine and voices
     void renderChip(float *ch[8], int frames);   // at the chip rate, adds
     int engine_ = kEngineEps;
+    int resonance_ = 0;
     float hostRate_ = 44100.f;
     // classic: resampling from the chip rate to the host rate
     static constexpr int kChunk = 256;      // host frames per step
