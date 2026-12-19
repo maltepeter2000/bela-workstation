@@ -489,6 +489,26 @@ int main(int argc, char **argv) {
         CHECK(std::fabs(cents) < 4.0);
         CHECK(rms(x, 30000, 4096) > 1e-3);
     }
+    // Filter mode LP RES (4) in engine EPS: the ladder with the wavesample's resonance.
+    {
+        double r[3];
+        for (int k = 0; k < 3; ++k) {
+            eps::Instrument in2 = inst;
+            for (auto &kv : in2.waveSamples) {
+                auto &w = kv.second;
+                w.filterMode = k ? 4 : 3; w.resonance = k == 2 ? 120 : 0; w.filterCutoff[0] = 60;
+            }
+            eps::Sampler s(set);
+            CHECK(s.load(in2, err));
+            s.noteOn(50, 127);
+            auto x = render(s, int(SR / 2));
+            for (float v : x) CHECK(std::isfinite(v));
+            r[k] = rms(x, 10000, 8192);
+        }
+        printf("  LP RES: 3LP/1LP rms %.4f, LP RES res 0 %.4f, res 120 %.4f\n", r[0], r[1], r[2]);
+        CHECK(std::fabs(r[1] - r[0]) > 1e-5);
+        CHECK(std::fabs(r[2] - r[1]) > 1e-5);
+    }
     {
         double r[2];
         for (int k = 0; k < 2; ++k) {

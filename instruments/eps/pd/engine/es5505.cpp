@@ -116,10 +116,13 @@ void ES5505::setLoopAtEnd(int vi, uint32_t start29, uint32_t end29) {
 }
 
 void ES5505::applyFilters(Voice &v, int32_t &s) {
-    if (ladder_) {
+    if (ladder_ || v.ladder) {
         // feedback from the last stage, soft clipped (rational tanh, +-3 -> +-1) around
-        // full scale, then four low-pass stages with K1
-        float x = float(s - int32_t((int64_t(v.o4n1) * resonance_) >> 10)) * (1.f / 32768.f);
+        // full scale, then four low-pass stages with K1. The input is raised by half the
+        // feedback (1 + k/2): the pass band drops less with resonance (an ideal ladder
+        // loses 1/(1+k)), as in many analog ladder circuits.
+        const int32_t in = int32_t((int64_t(s) * (1024 + v.res / 2)) >> 10);
+        float x = float(in - int32_t((int64_t(v.o4n1) * v.res) >> 10)) * (1.f / 32768.f);
         if (x > 3.f) x = 3.f;
         if (x < -3.f) x = -3.f;
         x = x * (27.f + x * x) / (27.f + 9.f * x * x);

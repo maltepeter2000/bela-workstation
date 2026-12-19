@@ -71,7 +71,10 @@ struct WaveSample {
     int fineTune = 0;          // signed, 1/128 semitone (verified on CLASSIC PAD)
     int pitchModAmount = 0;
 
-    int filterMode = 0;        // 0..3 (ES5505 filter configuration)
+    int filterMode = 0;        // 0..3 (ES5505 filter configuration); 4 = LP RES (ours: one
+                               // resonant 4-pole low-pass at cutoff 1; saved as 3 = 3LP/1LP)
+    int resonance = 0;         // 0..127, ours (filter mode LP RES, engine mirage); not in the
+                               // EPS file yet
     int filterCutoff[2] = {};  // 0..150
     int filterKeyAmount[2] = {};
     int filterEnvAmount[2] = {};

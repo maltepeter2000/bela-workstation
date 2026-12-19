@@ -88,7 +88,8 @@ PARAMS = [
     ("w_pamt", "Pitch amt", "w", "W.pitchModAmount", -127, 127, "s", "pitch modulation amount"),
     ("w_rand", "Random", "w", "W.randomModAmount", 0, 127, "n", "random pitch amount"),
     # wavesample: filters
-    ("w_fmode", "Filt mode", "w", "W.filterMode", 0, 3, "2LP/2HP|3LP/1HP|2LP/2LP|3LP/1LP", "filter mode as on the EPS: F1 poles low pass / F2 poles low or high pass (2LP/2HP, 3LP/1HP, 2LP/2LP, 3LP/1LP)"),
+    ("w_fmode", "Filt mode", "w", "W.filterMode", 0, 4, "2LP/2HP|3LP/1HP|2LP/2LP|3LP/1LP|LP RES", "filter mode as on the EPS: F1 poles low pass / F2 poles low or high pass (2LP/2HP, 3LP/1HP, 2LP/2LP, 3LP/1LP); LP RES (ours): one resonant 4-pole low-pass at cutoff 1 (Resonance), filter 2 unused; saved for the EPS as 3LP/1LP"),
+    ("w_res", "Resonance", "w", "W.resonance", 0, 127, "n", "resonance of filter mode LP RES and of engine mirage (ours, not yet saved in the instrument)"),
     ("w_cut1", "Cutoff 1", "w", "W.filterCutoff[0]", 0, 150, "n", "cutoff of filter 1"),
     ("w_key1", "Key 1", "w", "W.filterKeyAmount[0]", -127, 127, "s", "key tracking of filter 1"),
     ("w_env1", "Env 1", "w", "W.filterEnvAmount[0]", -127, 127, "s", "ENV2 amount on filter 1"),
@@ -160,7 +161,7 @@ ROWS_LEFT = [
     ("WS PITCH", ["w_root", "w_fine", "w_bend", "w_penv", "w_plfo", "w_psrc", "w_pamt", "w_rand"]),
 ]
 ROWS_RIGHT = [
-    ("WS FILTER 1", ["w_fmode", "w_cut1", "w_key1", "w_env1", "w_fsrc1", "w_famt1", None, None]),
+    ("WS FILTER 1", ["w_fmode", "w_cut1", "w_key1", "w_env1", "w_fsrc1", "w_famt1", "w_res", None]),
     ("WS FILTER 2", [None, "w_cut2", "w_key2", "w_env2", "w_fsrc2", "w_famt2", None, None]),
     ("WS AMP", ["w_vol", "w_pan", "w_boost", "w_asrc", "w_aamt", "w_pnsrc", "w_pnamt", "w_bus"]),
     ("WS LFO", ["w_lwave", "w_lspeed", "w_ldepth", "w_ldelay", "w_lmode", "w_lrsrc", "w_lramt", "w_rfreq"]),

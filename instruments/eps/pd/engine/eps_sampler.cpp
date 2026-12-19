@@ -207,9 +207,7 @@ void Sampler::setEngine(int engine) {
 }
 
 void Sampler::setResonance(int r) {
-    resonance_ = r < 0 ? 0 : (r > 127 ? 127 : r);
-    // 0..127 -> feedback 0..3.9 (4 = self-oscillation of an ideal ladder)
-    chip_.setResonance(resonance_ * 4000 / 127);
+    resonance_ = r < -127 ? -127 : (r > 127 ? 127 : r);
 }
 
 constexpr uint32_t kImageBase = 1792;
@@ -703,6 +701,11 @@ void Sampler::updateControl(int v, float dt) {
     float c2 = float(sl.cutoff2 + off_.cutoff2) + float(ws.filterEnvAmount[1]) * sl.filt.lin / 128.f;
     c2 += float(ws.filterModAmount[1]) * source(sl, ws.filterModSource[1]);
     chip_.writeReg(v, otis::K1, cutoffToK(c));
+    {   // the ladder (LP RES, or every voice in MIRAGE): resonance 0..127 -> feedback 0..3.9
+        const bool ladder = ws.filterMode == 4 || engine_ == kEngineMirage;
+        const int r = clampi(ws.resonance + resonance_, 0, 127);
+        chip_.setVoiceLadder(v, ladder, r * 4000 / 127);
+    }
     const bool k2Highpass = (ws.filterMode & 2) == 0;
     chip_.writeReg(v, otis::K2, k2Highpass ? cutoffToKHighpass(c2) : cutoffToK(c2));
 

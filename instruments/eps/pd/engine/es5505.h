@@ -48,6 +48,8 @@ struct Voice {
     // playback next reaches the loop's end (transwave), see setLoopAtEnd().
     uint32_t nextStart = 0, nextEnd = 0;
     bool next = false;
+    bool ladder = false;               // ladder filter (setVoiceLadder)
+    int res = 0;                       // its feedback, 0..4096
 };
 
 class ES5505 {
@@ -85,11 +87,16 @@ public:
     // Read between two samples (linear, the default) or take the sample the address
     // points at (off: the ES5503 of the Mirage reads no interpolation).
     void setInterpolation(bool on) { interp_ = on; }
-    // Ladder mode (approximation of the Mirage's analog CEM3328, not a chip feature): the
-    // four filter stages all low-pass with K1, the output fed back to the input with
-    // `resonance` 0..4096 (= feedback 0..4, self-oscillation near the top), soft clipped.
+    // Ladder mode (not a chip feature; approximation of the Mirage's analog CEM3328 and the
+    // resonant filter of eps): the four filter stages all low-pass with K1, the output fed
+    // back to the input with `resonance` 0..4096 (= feedback 0..4, self-oscillation near
+    // the top), soft clipped. Per voice; setLadder(true) makes it so for all voices.
     void setLadder(bool on) { ladder_ = on; }
-    void setResonance(int q) { resonance_ = q < 0 ? 0 : (q > 4096 ? 4096 : q); }
+    void setVoiceLadder(int voice, bool on, int q) {
+        Voice &v = voices_[voice & (kVoices - 1)];
+        v.ladder = on;
+        v.res = q < 0 ? 0 : (q > 4096 ? 4096 : q);
+    }
     const Voice &voice(int v) const { return voices_[v]; }
     bool stopped(int v) const { return voices_[v].control & kStopMask; }
 
@@ -121,7 +128,6 @@ private:
     uint16_t sampleMask_ = 0xffff;
     bool interp_ = true;
     bool ladder_ = false;
-    int resonance_ = 0;
     const int16_t *mem_[2] = {nullptr, nullptr};
     uint32_t memSize_[2] = {0, 0};
     static uint32_t volumeLookup_[256];

@@ -58,7 +58,8 @@ public:
     static float classicRate(int voices);
     static constexpr float kMirageRate = 1000000.f / 34.f;
     static int maxVoicesOf(int engine) { return engine == kEngineClassic ? 20 : engine == kEngineMirage ? 16 : 32; }
-    // Filter resonance 0..127 (engine MIRAGE; the EPS filters have none).
+    // Resonance offset -63..+127 added to the wavesamples' resonance (filter mode LP RES,
+    // engine MIRAGE; the EPS filter modes have none). Every tick.
     void setResonance(int r);
     int resonance() const { return resonance_; }
     struct Settings {

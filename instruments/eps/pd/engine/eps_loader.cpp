@@ -163,7 +163,11 @@ bool codeWaveSample(Codec &c, WaveSample &ws) {
     c.u8w(ws.pitchModSource);
     c.s8w(ws.fineTune);
     c.s8w(ws.pitchModAmount);
-    c.u8w(ws.filterMode);
+    {   // LP RES (4) is ours: the EPS gets 3LP/1LP, the closest of its modes
+        int fm = c.writing() && ws.filterMode > 3 ? 3 : ws.filterMode;
+        c.u8w(fm);
+        if (!c.writing()) ws.filterMode = fm & 3;
+    }
     c.u8w(ws.filterCutoff[0]);
     c.u8w(ws.filterCutoff[1]);
     c.s8w(ws.filterKeyAmount[0]);

@@ -68,7 +68,8 @@
 //   resampled to Pd's rate. Stays with the track when another instrument is loaded.
 //   mirage = an approximation of the Mirage (ES5503 + analog CEM3328): 8-bit samples, no
 //   interpolation, voices at 29.4 kHz, at most 16 voices, one 4-pole low-pass with
-//   resonance (message resonance 0-127) in place of the EPS filters.
+//   resonance in place of the EPS filters.
+// resonance -127..127: added to the wavesamples' Resonance (filter mode LP RES, engine mirage).
 //   engine: reports engine <eps|classic|mirage> <voice rate in Hz>.
 // fxcompile 0/1: the effect's ESP program as native code (on by default): compiled in the
 //   background by the machine's C++ compiler (clang++ / g++, on the Mac Xcode's) into
@@ -1395,9 +1396,13 @@ void gfx_draw(void* owner, lkg_t* g, int kind) {
     } else if (kind == 2) {
         // F1: 2 or 3 low-pass poles at cutoff 1, F2: 2 or 1 poles, low or high pass, at
         // cutoff 2 (filter mode); cutoff 0..150 along the axis (from ~132 open); no resonance
+        // LP RES: 4 poles at cutoff 1 and a resonance peak, filter 2 open
+        const bool ladder = w.filterMode == 4 ||
+                            (x->sampler && x->sampler->engine() == eps::Sampler::kEngineMirage);
         const int mode = w.filterMode & 3;
-        const int n1 = (mode & 1) ? 3 : 2, n2 = (mode & 1) ? 1 : 2;
-        const bool hp = (mode & 2) == 0;
+        const int n1 = ladder ? 4 : (mode & 1) ? 3 : 2, n2 = ladder ? 0 : (mode & 1) ? 1 : 2;
+        const bool hp = !ladder && (mode & 2) == 0;
+        const float q = ladder ? std::clamp(w.resonance + (x->sampler ? x->sampler->resonance() : 0), 0, 127) / 127.f : 0.f;
         const float f1 = std::clamp(w.filterCutoff[0] + x->value[kC_cut], 0, 150) / 140.f;
         const float f2 = std::clamp(w.filterCutoff[1] + x->value[kC_cut2], 0, 150) / 140.f;
         float v[LKG_W];
@@ -1407,6 +1412,7 @@ void gfx_draw(void* owner, lkg_t* g, int kind) {
             float m = 1.f / std::sqrt(1.f + std::pow(r1, 2.f * n1));
             const float d2 = std::sqrt(1.f + std::pow(r2, 2.f * n2));
             m *= hp ? std::pow(r2, static_cast<float>(n2)) / d2 : 1.f / d2;
+            if (ladder) m *= 1.f + 6.f * q * q * std::exp(-30.f * (t - f1) * (t - f1));   // the peak
             v[i] = std::clamp(20.f * std::log10(std::max(m, 1e-6f)), -48.f, 6.f);
         }
         lkg_plot(g, v, LKG_W, -48.f, 6.f);
@@ -5229,7 +5235,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
                                 : en == eps::Sampler::kEngineMirage ? "mirage" : "eps"));
         SETFLOAT(&a[1], x->sampler->chipRate());
         outlet_anything(x->info, gensym("engine"), 2, a);
-    } else if (is("resonance")) {   // resonance 0-127 (engine mirage); resonance: status
+    } else if (is("resonance")) {   // resonance -127..127 (offset); resonance: status
         if (!x->sampler) { pd_error(x, "eps~: resonance: no instrument loaded"); return; }
         if (argc > 0 && argv[0].a_type == A_FLOAT) x->sampler->setResonance(int(atom_getfloat(argv)));
         t_atom a;

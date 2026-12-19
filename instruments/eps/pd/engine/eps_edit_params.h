@@ -53,7 +53,8 @@ static const EditParam kEditParams[] = {
     {"w_psrc", "Pitch mod", 'w', 0, 15, "src", -1},
     {"w_pamt", "Pitch amt", 'w', -127, 127, "s", -1},
     {"w_rand", "Random", 'w', 0, 127, "n", -1},
-    {"w_fmode", "Filt mode", 'w', 0, 3, "2LP/2HP|3LP/1HP|2LP/2LP|3LP/1LP", -1},
+    {"w_fmode", "Filt mode", 'w', 0, 4, "2LP/2HP|3LP/1HP|2LP/2LP|3LP/1LP|LP RES", -1},
+    {"w_res", "Resonance", 'w', 0, 127, "n", -1},
     {"w_cut1", "Cutoff 1", 'w', 0, 150, "n", -1},
     {"w_key1", "Key 1", 'w', -127, 127, "s", -1},
     {"w_env1", "Env 1", 'w', -127, 127, "s", -1},
@@ -110,7 +111,7 @@ static const EditParam kEditParams[] = {
     {"e_t5", "T5 release", 'e', 0, 99, "n", -1},
     {"e_t6", "T6 release", 'e', 0, 99, "n", -1},
 };
-constexpr int kEditParamCount = 103;
+constexpr int kEditParamCount = 104;
 
 // The field of an i, l, w or e parameter (nullptr for the others); defined where
 // EPS_EDIT_FIELDS is set (eps_edit.cpp).
@@ -151,61 +152,62 @@ int *editField(int id, Instrument &I, Layer *Lp, WaveSample *Wp, Envelope *Ep) {
         case 45: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.pitchModAmount; }
         case 46: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.randomModAmount; }
         case 47: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterMode; }
-        case 48: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterCutoff[0]; }
-        case 49: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterKeyAmount[0]; }
-        case 50: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterEnvAmount[0]; }
-        case 51: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModSource[0]; }
-        case 52: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModAmount[0]; }
-        case 53: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterCutoff[1]; }
-        case 54: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterKeyAmount[1]; }
-        case 55: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterEnvAmount[1]; }
-        case 56: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModSource[1]; }
-        case 57: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModAmount[1]; }
-        case 58: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.volume; }
-        case 59: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panSigned; }
-        case 60: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.boost; }
-        case 61: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.ampModSource; }
-        case 62: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.ampModAmount; }
-        case 63: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panModSource; }
-        case 64: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panModAmount; }
-        case 65: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.outputBus; }
-        case 66: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoWaveform; }
-        case 67: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoSpeed; }
-        case 68: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepth; }
-        case 69: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDelay; }
-        case 70: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoMode; }
-        case 71: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoRateModSource; }
-        case 72: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoRateModAmount; }
-        case 73: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.randomFreq; }
-        case 74: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[0]; }
-        case 75: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[1]; }
-        case 76: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[2]; }
-        case 77: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[3]; }
-        case 78: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.volumeModCrossfadeCurve; }
-        case 79: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepthModSource; }
-        case 80: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepthModAmount; }
-        case 81: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[0]; }
-        case 82: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[1]; }
-        case 83: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[2]; }
-        case 84: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[3]; }
-        case 85: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[4]; }
-        case 86: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.level5; }
-        case 87: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.mode; }
-        case 88: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.type; }
-        case 89: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[0]; }
-        case 90: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[1]; }
-        case 91: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[2]; }
-        case 92: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[3]; }
-        case 93: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[4]; }
-        case 94: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time1VelSens; }
-        case 95: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.kbTimeScaling; }
-        case 96: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.velocitySwitch; }
-        case 97: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[1]; }
-        case 98: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[2]; }
-        case 99: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[3]; }
-        case 100: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[4]; }
-        case 101: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[5]; }
-        case 102: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[6]; }
+        case 48: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.resonance; }
+        case 49: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterCutoff[0]; }
+        case 50: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterKeyAmount[0]; }
+        case 51: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterEnvAmount[0]; }
+        case 52: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModSource[0]; }
+        case 53: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModAmount[0]; }
+        case 54: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterCutoff[1]; }
+        case 55: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterKeyAmount[1]; }
+        case 56: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterEnvAmount[1]; }
+        case 57: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModSource[1]; }
+        case 58: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.filterModAmount[1]; }
+        case 59: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.volume; }
+        case 60: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panSigned; }
+        case 61: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.boost; }
+        case 62: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.ampModSource; }
+        case 63: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.ampModAmount; }
+        case 64: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panModSource; }
+        case 65: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.panModAmount; }
+        case 66: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.outputBus; }
+        case 67: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoWaveform; }
+        case 68: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoSpeed; }
+        case 69: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepth; }
+        case 70: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDelay; }
+        case 71: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoMode; }
+        case 72: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoRateModSource; }
+        case 73: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoRateModAmount; }
+        case 74: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.randomFreq; }
+        case 75: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[0]; }
+        case 76: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[1]; }
+        case 77: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[2]; }
+        case 78: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.crossfade[3]; }
+        case 79: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.volumeModCrossfadeCurve; }
+        case 80: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepthModSource; }
+        case 81: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.lfoDepthModAmount; }
+        case 82: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[0]; }
+        case 83: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[1]; }
+        case 84: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[2]; }
+        case 85: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[3]; }
+        case 86: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.hardLevel[4]; }
+        case 87: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.level5; }
+        case 88: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.mode; }
+        case 89: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.type; }
+        case 90: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[0]; }
+        case 91: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[1]; }
+        case 92: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[2]; }
+        case 93: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[3]; }
+        case 94: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.softLevel[4]; }
+        case 95: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time1VelSens; }
+        case 96: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.kbTimeScaling; }
+        case 97: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.velocitySwitch; }
+        case 98: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[1]; }
+        case 99: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[2]; }
+        case 100: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[3]; }
+        case 101: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[4]; }
+        case 102: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[5]; }
+        case 103: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[6]; }
         default: return nullptr;
     }
 }

@@ -76,7 +76,7 @@ PAGES = [
     ("E9", "FILTER", 4, [("MODE", "FILT MODE", "e:w_fmode"), ("CUT1", "CUTOFF 1", "e:w_cut1"),
                          ("KEY1", "KEY 1", "e:w_key1"), ("ENV1", "ENV 1", "e:w_env1"),
                          ("CUT2", "CUTOFF 2", "e:w_cut2"), ("KEY2", "KEY 2", "e:w_key2"),
-                         ("ENV2", "ENV 2", "e:w_env2"), None]),
+                         ("ENV2", "ENV 2", "e:w_env2"), ("RES", "RESONANCE", "e:w_res")]),
     ("E10", "FILT MOD", 4, [("SRC1", "F1 SOURCE", "e:w_fsrc1"), ("AMT1", "F1 AMOUNT", "e:w_famt1"),
                             ("SRC2", "F2 SOURCE", "e:w_fsrc2"), ("AMT2", "F2 AMOUNT", "e:w_famt2"),
                             None, None, None, None]),
