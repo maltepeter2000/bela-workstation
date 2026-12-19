@@ -50,6 +50,7 @@ struct Voice {
     bool next = false;
     bool ladder = false;               // ladder filter (setVoiceLadder)
     int res = 0;                       // its feedback, 0..4096
+    int32_t fbPrev = 0;                // last stage one sample earlier (feedback average)
 };
 
 class ES5505 {

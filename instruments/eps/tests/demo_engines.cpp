@@ -1,9 +1,12 @@
 // Listening demo: one instrument through the playback engines, one after the other in a
 // stereo WAV (16 bit, 44.1 kHz), each part the same phrase (a held chord, then a short
-// line), separated by half a second of silence:
+// line; the mod wheel rises over the chord and falls over the line, for transwaves),
+// separated by half a second of silence:
 //   1 EPS (ES5505)   2 CLASSIC 20 voices   3 CLASSIC 12 voices   4 MIRAGE (resonance 0)
 //   5 MIRAGE resonance 90   6 EPS with filter mode LP RES, resonance 90
-//   demo_engines <image|efe> <file path|name> <out.wav> [root note, default 48]
+//   demo_engines <image|efe> <file path|name> <out.wav> [root note, default 48] [nofilter]
+// nofilter: filters wide open (both cutoffs 150, no envelope/key/mod on them) and only
+// parts 1-4, to hear the sample playback alone.
 #include "../pd/engine/eps_sampler.h"
 
 #include <cmath>
@@ -22,10 +25,22 @@ struct Part {
     int engine, voices, resonance;
     bool lpres;
 };
+bool gNoFilter = false;
 
 void renderPart(const eps::Instrument &base, const Part &p, int root, std::vector<float> &l,
                 std::vector<float> &r) {
     eps::Instrument inst = base;
+    if (gNoFilter)
+        for (auto &kv : inst.waveSamples) {
+            auto &w = kv.second;
+            w.filterMode = 2;   // 2LP/2LP
+            for (int f = 0; f < 2; ++f) {
+                w.filterCutoff[f] = 150;
+                w.filterKeyAmount[f] = 0;
+                w.filterEnvAmount[f] = 0;
+                w.filterModAmount[f] = 0;
+            }
+        }
     if (p.lpres)
         for (auto &kv : inst.waveSamples) {
             kv.second.filterMode = 4;
@@ -53,6 +68,7 @@ void renderPart(const eps::Instrument &base, const Part &p, int root, std::vecto
     std::vector<float> bl(block), br(block);
     for (int pos = 0; pos < total; pos += block) {
         const float t = float(pos) / kRate;
+        s.setModWheel(t < 3.f ? t / 3.f : std::fmax(0.f, 1.f - (t - 3.f) / 3.f));
         for (auto &e : ev)
             if (e.t <= t && e.t > t - float(block) / kRate) {
                 if (e.on) s.noteOn(e.note, 100); else s.noteOff(e.note);
@@ -86,6 +102,7 @@ int main(int argc, char **argv) {
     eps::Instrument inst;
     if (!disk.loadInstrument(*target, inst, err)) { fprintf(stderr, "%s\n", err.c_str()); return 1; }
     const int root = argc > 4 ? atoi(argv[4]) : 48;
+    gNoFilter = argc > 5 && std::string(argv[5]) == "nofilter";
 
     const Part parts[] = {
         {"EPS", eps::Sampler::kEngineEps, 20, 0, false},
@@ -97,6 +114,7 @@ int main(int argc, char **argv) {
     };
     std::vector<float> l, r;
     for (const Part &p : parts) {
+        if (gNoFilter && (p.resonance || p.lpres)) continue;
         printf("%5.1f s  %s\n", double(l.size()) / kRate, p.name);
         renderPart(inst, p, root, l, r);
     }

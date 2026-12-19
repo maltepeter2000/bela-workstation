@@ -9,6 +9,8 @@
 #endif
 #include "es5505.h"
 
+#include <algorithm>
+
 #include <cmath>
 
 namespace otis {
@@ -121,8 +123,22 @@ void ES5505::applyFilters(Voice &v, int32_t &s) {
         // full scale, then four low-pass stages with K1. The input is raised by half the
         // feedback (1 + k/2): the pass band drops less with resonance (an ideal ladder
         // loses 1/(1+k)), as in many analog ladder circuits.
-        const int32_t in = int32_t((int64_t(s) * (1024 + v.res / 2)) >> 10);
-        float x = float(in - int32_t((int64_t(v.o4n1) * v.res) >> 10)) * (1.f / 32768.f);
+        // The feedback is the mean of the last two outputs: a zero at Nyquist, so the loop
+        // cannot ring at the top of the band when the cutoff is open (with the plain one-
+        // sample delay it whistled there from feedback 1 on).
+        // The feedback is also kept below the point where this digital loop oscillates on
+        // its own at high cutoffs (computed for four stages and this feedback path:
+        // limit 4.9 at k 0.5, 2.0 at k 1 = cutoff wide open), times 0.92.
+        static constexpr float kLimit[11] = {4.0f, 4.21f, 4.42f, 4.63f, 4.80f, 4.87f,
+                                             4.76f, 4.39f, 3.72f, 2.86f, 2.0f};
+        const float kk = float(v.k1) * (10.f / 65536.f);
+        const int ki = kk >= 10.f ? 9 : int(kk);
+        const float lim = kLimit[ki] + (kLimit[ki + 1] - kLimit[ki]) * (kk - float(ki));
+        const int res = std::min(v.res, int(0.92f * lim * 1024.f));
+        const int32_t in = int32_t((int64_t(s) * (1024 + res / 2)) >> 10);
+        const int32_t fb = (v.o4n1 + v.fbPrev) >> 1;
+        v.fbPrev = v.o4n1;
+        float x = float(in - int32_t((int64_t(fb) * res) >> 10)) * (1.f / 32768.f);
         if (x > 3.f) x = 3.f;
         if (x < -3.f) x = -3.f;
         x = x * (27.f + x * x) / (27.f + 9.f * x * x);
