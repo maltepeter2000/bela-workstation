@@ -470,3 +470,11 @@ midi 144 72 100
 wait 300
 midi 128 72 0
 expectpeak 0.005 1
+# FX: CATEGORY (R1 E4) ALL -> SINGLE; the ROM / file selectors then step only through it
+lcx 182 30 2
+lcx 176 47 127
+expect shown FX
+lcx 191 80 65
+expect pop SINGLE
+lcx 191 80 63
+expect pop ALL

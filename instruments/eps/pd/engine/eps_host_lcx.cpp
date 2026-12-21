@@ -191,6 +191,7 @@ std::string Host::text(const char *name) {
 std::string Host::cellText(const LcxCell &c) {
     if (c.kind == 'e') return text(c.target);
     if (c.kind == 'y') {
+        if (!std::strcmp(c.target, "cat")) return fxCatText();
         if (!std::strcmp(c.target, "sel")) return fxMode_ >= 3 && size_t(fxMode_ - 3) < romFx_.size() ? romFx_[size_t(fxMode_ - 3)].name : fxModeText();
         return fxFiles_.empty() ? "NO FILES" : fxFiles_[size_t(std::clamp(fxFilePick_, 0, int(fxFiles_.size()) - 1))].name;
     }
@@ -410,8 +411,14 @@ void Host::cell(int row, int enc, int d) {
         val = cellText(c);
     } else if (c.kind == 'y') {
         val = fxSelect(c.target, d);
-        name = !std::strcmp(c.target, "sel") ? "ROM EFFECT" : "EFFECT FILE";
-        fxAfter_ = true;
+        if (!std::strcmp(c.target, "cat")) name = "CATEGORY";
+        else {
+            // the category and what the buses do (FX1 / FX2), from eps_fxcat.h
+            std::string buses;
+            const int cat = fxCats_.category(val, &buses);
+            name = std::string(fxCategoryName(cat)) + (buses.empty() ? "" : " " + buses);
+            fxAfter_ = true;
+        }
     } else if (c.kind == 'r') {
         recStep(c.target, d);
         val = recText(c.target);

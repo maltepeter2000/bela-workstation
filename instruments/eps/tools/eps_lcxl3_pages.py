@@ -116,7 +116,7 @@ MENUS = [
         row(("DELAY VEL", "e:l_dlyvel"), ("RESTRIKE", "e:l_restrk"), ("STEREO LINK", "e:l_stlink"), N, N, N, N, N),
         row(N, N, N, N, N, N, N, N)]),
     ("FX", "FX", [
-        row(("FX MODE", "m:fxmode"), ("ROM EFFECT", "y:sel"), ("EFFECT FILE", "y:file"), N, N, N, N, N),
+        row(("FX MODE", "m:fxmode"), ("ROM EFFECT", "y:sel"), ("EFFECT FILE", "y:file"), ("CATEGORY", "y:cat"), N, N, N, N),
         row(N, N, N, N, N, N, N, N),
         row(N, N, N, N, N, N, N, N)]),
     ("FXEDIT", "FX EDIT", [row(*[("FX %d" % (k + 1), "f:%d" % k) for k in range(r * 8, r * 8 + 8)]) for r in range(3)]),
@@ -168,7 +168,7 @@ def check():
                 k, _, n = tg.partition(":")
                 assert tg == "-" or (k == "e" and n in E.P) or (k == "c" and n in T.CONTROLS) or \
                     (k == "r" and n in REC) or (k == "q" and n in ("src", "note", "frac")) or \
-                    (k == "y" and n in ("sel", "file")) or (k == "f" and n.isdigit()) or \
+                    (k == "y" and n in ("sel", "file", "cat")) or (k == "f" and n.isdigit()) or \
                     (k == "m" and n in MACROS), (mid, c)
     for _, cells in MIXER:
         for tg in cells:

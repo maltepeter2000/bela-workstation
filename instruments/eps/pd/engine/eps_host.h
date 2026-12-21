@@ -25,6 +25,7 @@
 #include "eps_envtpl.h"
 #include "eps_fxrun.h"
 #include "eps_lcxl3.h"
+#include "eps_fxcat.h"
 #include "eps_loader.h"
 #include "eps_sampler.h"
 #include "eps_wave.h"
@@ -61,7 +62,9 @@ public:
         int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
     };
 
-    struct FxFile { std::string name, path; };   // an effect file (EFE type 24) of the library
+    // an effect file (EFE type 24) of the library, or one inside an image (entry: its index
+    // among the image's files, -1 for an EFE); cat: its category (eps_fxcat.h)
+    struct FxFile { std::string name, path; int entry = -1; int cat = 5; };
 
     explicit Host(const HostConfig &c);
     ~Host();
@@ -202,7 +205,11 @@ private:
     std::vector<RomEffect> romFx_;
     std::vector<FxFile> fxFiles_;
     int fxFilePick_ = 0;
+    int fxCat_ = -1;                         // CATEGORY: -1 all, else the effects of one (FX menu)
+    FxCategories fxCats_;                    // the table plus <library>/FXCAT.TXT
+    bool fxInCat(const std::string &name) const { return fxCat_ < 0 || fxCats_.category(name) == fxCat_; }
     void fxScanFiles();
+    std::string fxCatText() const;
     void fxPark();
     std::string fxModeText() const;
     std::string fxMacro(int d);
