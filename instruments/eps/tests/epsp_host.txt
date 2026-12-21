@@ -1,6 +1,12 @@
 # The native host (engine/eps_host) with the LCXL3 surface: make test runs this on the fixtures.
 lcxstart
 expect shown EMPTY
+# the browser (TRACK MODE, Track > <): folders first, ending in /; the first press shows what is chosen
+lcx 182 30 1
+lcx 176 102 127
+expect value AFOLDER/
+lcx 176 102 127
+expect value TEST.EDE
 load 1 $LIB/test.efe 1
 lcx 182 30 1
 expect shown TEST SYNTH

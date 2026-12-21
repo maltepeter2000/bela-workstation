@@ -268,7 +268,7 @@ void Host::listDir() {
             const std::string n = e->d_name;
             if (n.empty() || n[0] == '.' || n == "esp-cache") continue;
             const std::string p = dir_ + "/" + n;
-            if (isDir(p)) dirs.push_back({n, p, 'D', -1});
+            if (isDir(p)) dirs.push_back({n + "/", p, 'D', -1});   // folders end in /
             else if (epsFile(n)) files.push_back({n, p, 'F', -1});
         }
         closedir(d);
@@ -282,6 +282,20 @@ void Host::listDir() {
 }
 
 void Host::browseStep(int d) {
+    // After a pause of 2 s the folder is read again (files and folders copied in while epsp
+    // runs show up), and the first press only shows what is chosen: from the start of a
+    // folder the first item (a folder) is not stepped over.
+    const double now = std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const bool fresh = now - browseMs_ > 2000.0;
+    browseMs_ = now;
+    if (fresh) {
+        const std::string was = pick_ >= 0 && pick_ < int(items_.size()) ? items_[size_t(pick_)].name : "";
+        listDir();
+        for (size_t i = 0; i < items_.size(); ++i)
+            if (items_[i].name == was) pick_ = int(i);
+        return;
+    }
     if (items_.empty()) return;
     const int n = int(items_.size());
     pick_ = ((pick_ + d) % n + n) % n;
@@ -289,7 +303,7 @@ void Host::browseStep(int d) {
 
 void Host::browseUp() {
     if (dir_ == cfg_.library || dir_.empty()) return;
-    const std::string from = baseName(dir_);
+    const std::string from = baseName(dir_) + (isDir(dir_) ? "/" : "");
     dir_ = dir_.substr(0, dir_.find_last_of('/'));
     listDir();
     for (size_t i = 0; i < items_.size(); ++i)

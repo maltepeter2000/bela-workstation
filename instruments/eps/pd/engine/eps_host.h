@@ -124,6 +124,7 @@ private:
     std::string dir_;                       // browser: the folder (or file) shown
     std::vector<Item> items_;
     int pick_ = 0;
+    double browseMs_ = -1e9;   // last browse step (steady clock, ms): after a pause the folder is read again
     bool autoLoop_ = true;                  // AUTO-LOOP FINDING when loop points move
 
     // surface
