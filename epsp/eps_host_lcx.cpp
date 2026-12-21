@@ -553,6 +553,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             browseStep(n1);
             if (pick_ >= 0 && pick_ < int(items_.size()))
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
+            else show("TRACK " + std::to_string(sel_ + 1), "BROWSE", "NOTHING IN " + up(dir_.substr(dir_.find_last_of('/') + 1), 12));
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
             else trigger(n1 != 0);
