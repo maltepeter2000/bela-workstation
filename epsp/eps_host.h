@@ -148,6 +148,19 @@ private:
     void cmdEnd(bool keep);
     static std::string up20(const std::string &s);
     void cmdSpecial(int id, const char *name);
+    // pitch tables (PITCH commands)
+    struct PtArgs { int key = 60, lo = 60, hi = 72, steps = 12, interval = 0, root = 60, file = 0; } pt_;
+    std::vector<std::pair<std::string, std::string>> ptFiles_;   // SCALES/*.scl: name, path
+    PitchTable ptPrev_[8];
+    int ptPrevLayer_ = 0;
+    bool ptPrevSet_ = false;
+    bool ptKeyNew_ = false;                  // a key played on the PITCH page: show it
+    static std::string ptNoteName(int n);
+    PitchTable *ptTable(bool make = false);
+    void ptBackup();
+    void ptTouched();
+    void ptScanFiles();
+    void ptRun(int id, const char *name);
     // TRACK MODE: settings (Shift + pad) and track commands (Shift + Record), eps_host_track.cpp
     int tsTrack_ = -1;                       // the track whose settings are open, -1 none
     bool tcOpen_ = false;

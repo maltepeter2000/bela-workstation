@@ -8,9 +8,14 @@
 #include "eps_wave.h"
 #include "eps_envtpl.h"
 #include "eps_record.h"
+#include "eps_ptable.h"
+#include <dirent.h>
+#include <fstream>
+#include <sstream>
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
@@ -20,10 +25,12 @@ namespace {
 
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
-                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile };
+                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
-               kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst };
+               kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
+               kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -85,10 +92,14 @@ const std::vector<CmdDef> &notYet(const char *menu) {
                                        {"INST", "DELETE INSTRUMENT", sp(kInstDelete), {}},
                                        {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}},
                                        {"INST", "REDUCE TO SIMPLE", -1, {}}};
-    static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", -1, {}}, {"PITCH", "COPY PITCH TABLE", -1, {}},
-                                        {"PITCH", "DELETE PITCH TABLE", -1, {}}, {"PITCH", "EXTRAPOLATE", -1, {}},
-                                        {"PITCH", "MAKE EQUAL", -1, {}}, {"PITCH", "MAKE SCALE", -1, {}},
-                                        {"PITCH", "LOAD SCALA", -1, {}}, {"PITCH", "RESTORE TABLE", -1, {}}};
+    static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", sp(kPtEdit), {Arg::PtKey, Arg::PtNote, Arg::PtFine}},
+                                        {"PITCH", "COPY PITCH TABLE", sp(kPtCopy), {Arg::ToTrack}},
+                                        {"PITCH", "DELETE PITCH TABLE", sp(kPtDelete), {}},
+                                        {"PITCH", "EXTRAPOLATE", sp(kPtExtrapolate), {Arg::PtLo, Arg::PtHi}},
+                                        {"PITCH", "MAKE EQUAL", sp(kPtEqual), {Arg::PtSteps, Arg::PtInterval, Arg::PtRoot}},
+                                        {"PITCH", "MAKE SCALE", -1, {}},
+                                        {"PITCH", "LOAD SCALA", sp(kPtScala), {Arg::PtFile, Arg::PtRoot}},
+                                        {"PITCH", "RESTORE TABLE", sp(kPtRestore), {}}};
     static std::vector<CmdDef> env = {{"ENV", "TEMPLATE", sp(kEnvTemplate), {Arg::Template}},
                                       {"ENV", "COPY ENVELOPE", sp(kEnvCopy), {}},
                                       {"ENV", "PASTE ENVELOPE", sp(kEnvPaste), {Arg::ToEnv}},
@@ -132,6 +143,15 @@ const char *argName(Arg a) {
         case Arg::ToTrack: return "TO TRACK";
         case Arg::ToEnv: return "TO ENV";
         case Arg::FxFile: return "FILE";
+        case Arg::PtKey: return "KEY";
+        case Arg::PtNote: return "NOTE";
+        case Arg::PtFine: return "FINE";
+        case Arg::PtLo: return "LO";
+        case Arg::PtHi: return "HI";
+        case Arg::PtSteps: return "STEPS";
+        case Arg::PtInterval: return "INTERVAL";
+        case Arg::PtRoot: return "ROOT";
+        case Arg::PtFile: return "SCALA FILE";
     }
     return "?";
 }
@@ -182,11 +202,27 @@ std::string Host::cmdArgText(int k) {
         case Arg::ToTrack: return "TRACK " + std::to_string(toTrack_ + 1);
         case Arg::ToEnv: return "ENV" + std::to_string(toEnv_ + 1);
         case Arg::FxFile: return fxFiles_.empty() ? "NO FILES" : fxFiles_[size_t(std::clamp(fxFilePick_, 0, int(fxFiles_.size()) - 1))].name;
+        case Arg::PtKey: return ptNoteName(pt_.key);
+        case Arg::PtNote: case Arg::PtFine: {
+            const PitchTable *t = ptTable();
+            if (!t) return "STANDARD";
+            const double n = t->note(std::clamp(pt_.key - 21, 0, 87));
+            char nb[24];
+            std::snprintf(nb, sizeof nb, "%s %+d/64", ptNoteName(int(n)).c_str(), int(std::lround((n - std::floor(n)) * 64)));
+            return nb;
+        }
+        case Arg::PtLo: return ptNoteName(pt_.lo);
+        case Arg::PtHi: return ptNoteName(pt_.hi);
+        case Arg::PtSteps: return std::to_string(pt_.steps);
+        case Arg::PtInterval: return intervalText(pt_.interval);
+        case Arg::PtRoot: return ptNoteName(pt_.root);
+        case Arg::PtFile: return ptFiles_.empty() ? "NO .SCL FILES" : ptFiles_[size_t(std::clamp(pt_.file, 0, int(ptFiles_.size()) - 1))].first;
     }
     return "";
 }
 
-void Host::cmdArgStep(int k, int d) {
+void Host::cmdArgStep(int k0, int d) {
+    const int k = k0;
     const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
     if (!c || k < 0 || k >= int(c->args.size())) return;
     WaveArgs &a = wargs_;
@@ -226,6 +262,21 @@ void Host::cmdArgStep(int k, int d) {
         case Arg::ToTrack: toTrack_ = std::clamp(toTrack_ + s, 0, kTracks - 1); break;
         case Arg::ToEnv: toEnv_ = std::clamp(toEnv_ + s, 0, 2); break;
         case Arg::FxFile: fxFilePick_ = std::clamp(fxFilePick_ + s, 0, std::max(0, int(fxFiles_.size()) - 1)); break;
+        case Arg::PtKey: pt_.key = std::clamp(pt_.key + s, 21, 108); break;
+        case Arg::PtNote: case Arg::PtFine: {          // EDIT PITCH TABLE: the key's note, now
+            PitchTable *t = ptTable(true);
+            if (!t) break;
+            const int key = std::clamp(pt_.key - 21, 0, 87);
+            t->set(key, t->note(key) + (c->args[size_t(k0)] == Arg::PtNote ? s : s / 64.0));
+            ptTouched();
+            break;
+        }
+        case Arg::PtLo: pt_.lo = std::clamp(pt_.lo + s, 21, 108); break;
+        case Arg::PtHi: pt_.hi = std::clamp(pt_.hi + s, 21, 108); break;
+        case Arg::PtSteps: pt_.steps = std::clamp(pt_.steps + s, 1, 72); break;
+        case Arg::PtInterval: pt_.interval = std::clamp(pt_.interval + s, 0, int(intervalList().size()) - 1); break;
+        case Arg::PtRoot: pt_.root = std::clamp(pt_.root + s, 21, 108); break;
+        case Arg::PtFile: pt_.file = std::clamp(pt_.file + s, 0, std::max(0, int(ptFiles_.size()) - 1)); break;
     }
 }
 
@@ -268,6 +319,7 @@ void Host::cmd(const std::vector<std::string> &w) {
         }
         toEnv_ = editor_.env;
         toTrack_ = sel_;
+        if (cmdMenu_ == "PITCH") ptScanFiles();
         cmdShow();
     } else if (a == "pick" || a == "group") {
         if (cmdOld_) return;                          // first KEEP or CANCEL
@@ -482,6 +534,9 @@ void Host::cmdSpecial(int id, const char *name) {
             say("saved " + path);
             return;
         }
+        case kPtEdit: case kPtCopy: case kPtDelete: case kPtExtrapolate: case kPtEqual: case kPtScala: case kPtRestore:
+            ptRun(id, name);
+            return;
         case kFxDelInst: {
             if (!s) { pop(name, "TRACK EMPTY"); return; }
             Instrument &in = s->editInstrument();
@@ -493,6 +548,123 @@ void Host::cmdSpecial(int id, const char *name) {
             pop(name, "DONE");
             return;
         }
+    }
+}
+
+// ---- pitch tables ------------------------------------------------------------------------
+
+std::string Host::ptNoteName(int n) {
+    static const char *const k[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    return std::string(k[((n % 12) + 12) % 12]) + std::to_string(n / 12 - 2);
+}
+
+// The table the selected layer plays (made, STANDARD, if `make` and it has none).
+PitchTable *Host::ptTable(bool make) {
+    Instrument *in = editInstrument();
+    if (!in) return nullptr;
+    int t = layerPitchTable(*in, editor_.layer);
+    if (t < 0 && make) {
+        std::string err;
+        ptBackup();
+        if (!createPitchTable(*in, editor_.layer, t, err)) { pop("PITCH TABLE", up20(err)); return nullptr; }
+    }
+    return t >= 0 ? &in->pitchTables[t] : nullptr;
+}
+
+void Host::ptBackup() {
+    if (Instrument *in = editInstrument()) {
+        for (int i = 0; i < 8; ++i) ptPrev_[i] = in->pitchTables[i];
+        ptPrevLayer_ = in->layers.empty() ? 0 : in->layers[size_t(std::clamp(editor_.layer, 0, int(in->layers.size()) - 1))].pitchTable;
+        ptPrevSet_ = true;
+    }
+}
+
+void Host::ptTouched() {
+    if (Instrument *in = editInstrument()) in->pitchTablesSet = true;
+    changed();
+}
+
+void Host::ptScanFiles() {
+    ptFiles_.clear();
+    const std::string dir = cfg_.library + "/SCALES";
+    if (DIR *d = opendir(dir.c_str())) {
+        while (dirent *e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.size() > 4 && (n.compare(n.size() - 4, 4, ".scl") == 0 || n.compare(n.size() - 4, 4, ".SCL") == 0))
+                ptFiles_.push_back({n.substr(0, n.size() - 4), dir + "/" + n});
+        }
+        closedir(d);
+    }
+    std::sort(ptFiles_.begin(), ptFiles_.end());
+}
+
+void Host::ptRun(int id, const char *name) {
+    Instrument *in = editInstrument();
+    if (!in) { pop(name, "NO INSTRUMENT"); return; }
+    std::string err;
+    switch (Special(id)) {
+        case kPtEdit:
+            if (ptTable(true)) { ptTouched(); show(name, "TABLE OF LAYER " + std::to_string(editor_.layer + 1), "KEY: PLAY OR E2"); }
+            return;
+        case kPtCopy: {
+            Track &D = tracks_[toTrack_];
+            if (!D.sampler || toTrack_ == sel_) { pop(name, toTrack_ == sel_ ? "SAME TRACK" : "TRACK EMPTY"); return; }
+            int t = -1;
+            if (!copyPitchTable(*in, editor_.layer, D.sampler->editInstrument(), t, err)) { pop(name, up20(err)); return; }
+            D.sampler->editInstrument().pitchTablesSet = true;
+            changed();
+            pop(name, "TRACK " + std::to_string(toTrack_ + 1));
+            return;
+        }
+        case kPtDelete:
+            ptBackup();
+            if (!deletePitchTable(*in, editor_.layer, err)) { pop(name, up20(err)); return; }
+            ptTouched();
+            pop(name, "STANDARD");
+            return;
+        case kPtExtrapolate: {
+            PitchTable *t = ptTable(true);
+            if (!t) return;
+            ptBackup();
+            if (!extrapolatePitchTable(*t, pt_.lo, pt_.hi, err)) { pop(name, up20(err)); return; }
+            ptTouched();
+            pop(name, "DONE");
+            return;
+        }
+        case kPtEqual: {
+            PitchTable *t = ptTable(true);
+            if (!t) return;
+            ptBackup();
+            equalPitchTable(*t, pt_.steps, intervalList()[size_t(pt_.interval)].cents(), pt_.root);
+            ptTouched();
+            pop(name, std::to_string(pt_.steps) + " STEPS");
+            return;
+        }
+        case kPtScala: {
+            if (ptFiles_.empty()) { pop(name, "NO .SCL IN SCALES"); return; }
+            const auto &f = ptFiles_[size_t(std::clamp(pt_.file, 0, int(ptFiles_.size()) - 1))];
+            std::ifstream sf(f.second);
+            std::stringstream scl;
+            scl << sf.rdbuf();
+            std::string kbm;
+            std::ifstream kf(f.second.substr(0, f.second.size() - 4) + ".kbm");
+            if (kf) { std::stringstream k; k << kf.rdbuf(); kbm = k.str(); }
+            PitchTable *t = ptTable(true);
+            if (!t) return;
+            ptBackup();
+            if (!scalaPitchTable(*t, scl.str(), kbm, pt_.root, err)) { pop(name, up20(err)); return; }
+            ptTouched();
+            pop(name, f.first);
+            return;
+        }
+        case kPtRestore:
+            if (!ptPrevSet_) { pop(name, "NOTHING TO RESTORE"); return; }
+            for (int i = 0; i < 8; ++i) std::swap(in->pitchTables[i], ptPrev_[i]);
+            if (!in->layers.empty()) std::swap(in->layers[size_t(std::clamp(editor_.layer, 0, int(in->layers.size()) - 1))].pitchTable, ptPrevLayer_);
+            ptTouched();
+            pop(name, "RESTORED");
+            return;
+        default: return;
     }
 }
 
