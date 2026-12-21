@@ -3,6 +3,8 @@
 //   Shift + pad n      the settings of track n on encoder row 1 (until a pad, Page or Shift +
 //                      pad again): MIDI IN, MIDI OUT, TRIGGER NOTE, ENGINE, VOLUME, PAN,
 //                      OUTPUT, FX. Rows 2-3: nothing yet (SysEx with the real EPS later).
+//   TRIGGER NOTE: what Play sounds in EDIT: C2, C3, C4, ARP (C3 Eb3 G3 Bb3 C4 up, 16ths at
+//                      120 BPM, while held), CHORD (C3 minor 7: C3 Eb3 G3 Bb3).
 //   Shift + Record     the track commands, each press the next: COPY TO (R1 E1 the track),
 //                      DUPLICATE (into the next empty track), DELETE (the track empty, its
 //                      settings as at the start), RENAME (not yet); Play runs it.
@@ -16,10 +18,8 @@ namespace eps {
 namespace {
 const char *const kTs[8] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX"};
 const char *const kTc[4] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME"};
-std::string noteName(int n) {
-    static const char *const k[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    return std::string(k[((n % 12) + 12) % 12]) + std::to_string(n / 12 - 2);   // 60 = C3 (as the EPS)
-}
+const int kChord[4] = {60, 63, 67, 70};              // C3 minor 7 (60 = C3, as the EPS)
+const int kArp[5] = {60, 63, 67, 70, 72};             // up to C4
 }  // namespace
 
 std::string Host::tsText(int e) {
@@ -27,7 +27,10 @@ std::string Host::tsText(int e) {
     switch (e) {
         case 0: return T.channel ? std::to_string(T.channel) : "SELECTED";
         case 1: return T.mout ? std::to_string(T.mout) : "OFF";
-        case 2: return noteName(T.trigger);
+        case 2: {
+            static const char *const k[5] = {"C2", "C3", "C4", "ARP C3-C4", "CHORD C3 M7"};
+            return k[std::clamp(T.trigger, 0, 4)];
+        }
         case 3: {
             static const char *const k[3] = {"EPS", "CLASSIC", "MIRAGE"};
             return T.sampler ? k[std::clamp(T.sampler->engine(), 0, 2)] : "-";
@@ -61,7 +64,7 @@ void Host::tsStep(int e, int d) {
     switch (e) {
         case 0: T.channel = std::clamp(T.channel + s, 0, 16); break;
         case 1: T.mout = std::clamp(T.mout + s, 0, 16); break;
-        case 2: T.trigger = std::clamp(T.trigger + s, 21, 108); break;
+        case 2: T.trigger = std::clamp(T.trigger + s, 0, 4); break;
         case 3: if (T.sampler) T.sampler->setEngine(std::clamp(T.sampler->engine() + s, 0, 2)); break;
         case 4: T.vol = std::clamp(T.vol + d, 0, 127); break;
         case 5: T.pan = std::clamp(T.pan + d, -64, 63); break;
@@ -111,7 +114,7 @@ void Host::tcRun() {
         const int ch = sel_ + 1;
         T.name.clear(); T.file.clear(); T.index = 0;
         T.channel = ch; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0;
-        T.out = kOutWs; T.fx = true; T.mout = 0; T.trigger = 60;
+        T.out = kOutWs; T.fx = true; T.mout = 0; T.trigger = 1;
         changed();
         show("TRACK " + std::to_string(sel_ + 1), "DELETED", "EMPTY");
         return;
@@ -143,6 +146,51 @@ void Host::tcRun() {
     D.out = T.out; D.fx = T.fx; D.trigger = T.trigger;   // MIDI IN / OUT stay the target's
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));
+}
+
+// ---- Play in EDIT -------------------------------------------------------------------------
+
+void Host::trigger(bool down) {
+    if (down) trigger(false);                        // the one before ends first
+    const int k = down ? sel_ : trigTrack_;
+    if (k < 0) return;
+    Sampler *s = tracks_[k].sampler.get();
+    const int mode = std::clamp(tracks_[k].trigger, 0, 4);
+    if (!down) {
+        if (s) {
+            if (mode == 4) for (int n : kChord) s->noteOff(n);
+            else if (trigNote_ >= 0) s->noteOff(trigNote_);
+        }
+        trigTrack_ = -1;
+        trigNote_ = -1;
+        return;
+    }
+    if (!s) return;
+    trigTrack_ = k;
+    if (mode == 4) { for (int n : kChord) s->noteOn(n, 100); return; }
+    if (mode == 3) {                                 // ARP: the first now, the rest from tick
+        trigStep_ = 0;
+        trigNote_ = kArp[0];
+        s->noteOn(trigNote_, 100);
+        trigNextMs_ = nowMs_ + 125.0;
+        return;
+    }
+    static const int kNote[3] = {48, 60, 72};
+    trigNote_ = kNote[mode];
+    s->noteOn(trigNote_, 100);
+}
+
+void Host::trigTick(double nowMs) {
+    if (trigTrack_ < 0 || tracks_[trigTrack_].trigger != 3 || nowMs < trigNextMs_) return;
+    std::lock_guard<std::mutex> g(mu_);
+    Sampler *s = tracks_[trigTrack_].sampler.get();
+    if (!s) return;
+    if (trigNote_ >= 0) s->noteOff(trigNote_);
+    trigStep_ = (trigStep_ + 1) % 5;
+    trigNote_ = kArp[trigStep_];
+    s->noteOn(trigNote_, 100);
+    trigNextMs_ += 125.0;                            // 16ths at 120 BPM
+    if (trigNextMs_ < nowMs) trigNextMs_ = nowMs + 125.0;
 }
 
 }  // namespace eps
