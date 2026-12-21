@@ -9,6 +9,7 @@
 //   lcx <status> <d1> <d2>                      the Launch Control XL 3 (its DAW port)
 //   lcxstart                                    switch the surface on
 //   wait <ms>                                   render this long (the host ticks every block)
+//   session save|load                           the session file ($EPSP_SESSION)
 //   show                                        print the display (stationary and overlay)
 //   expect <shown|value|pop> <text>             fails unless the display's name / its value line /
 //                                               the value of the control turned last is text
@@ -54,6 +55,7 @@ int main(int argc, char **argv) {
     cfg.maxBlock = 128;
     if (argc > 3) cfg.library = argv[3];
     if (argc > 5) { cfg.rom = argv[4]; cfg.os = argv[5]; }
+    if (const char *ses = std::getenv("EPSP_SESSION")) cfg.session = ses;
     eps::Host host(cfg);
     host.log = [](const std::string &s) { std::printf("LOG %s\n", s.c_str()); };
     long surfaceMsgs = 0;
@@ -96,6 +98,10 @@ int main(int argc, char **argv) {
                 nowMs += 1000.0 * block / cfg.sampleRate;
                 host.tick(nowMs);
             }
+        } else if (cmd == "session") {
+            std::string w;
+            s >> w;
+            if (w == "save") host.saveSession(); else host.loadSession();
         } else if (cmd == "show") {
             std::printf("SHOW [%s | %s | %s] POP [%s %s]\n", host.shownTitle.c_str(), host.shownName.c_str(),
                         host.shownValue.c_str(), host.popName.c_str(), host.popValue.c_str());

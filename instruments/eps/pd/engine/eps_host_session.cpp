@@ -1,0 +1,127 @@
+// eps_host_session — what the native host keeps between runs, and SAVE.
+//
+// The session (HostConfig::session, e.g. /root/eps-native/epsp-session.txt) is written by
+// itself about a second after a change (an instrument loaded or saved, the mixer, MIDI channels,
+// the engine) and read at the start: every track gets its instrument and settings back. One line
+// per track, tab-separated:
+//   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <file>
+// plus "selected <n>". The instruments themselves are not in it: edits are lost unless saved.
+//
+// SAVE (Record in TRACK MODE, pressed twice within 3 s): the selected track's instrument as it
+// is now, as an EFE. Loaded from an EFE: that file is replaced. From an image (EDE, IMG ...):
+// a new <NAME>.efe in the image's folder (writing into images is not native yet).
+#include "eps_host.h"
+#include "eps_fs.h"
+
+#include <cctype>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+
+namespace eps {
+
+namespace {
+std::string lowerExt(const std::string &p) {
+    const size_t d = p.rfind('.');
+    std::string e = d == std::string::npos ? "" : p.substr(d + 1);
+    for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return e;
+}
+std::string fileSafe(std::string n) {
+    while (!n.empty() && n.back() == ' ') n.pop_back();
+    for (char &c : n)
+        if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '+' || c == '.')) c = '_';
+    return n.empty() ? "INSTRUMENT" : n;
+}
+}  // namespace
+
+void Host::changed() { sessionDirty_ = true; dirtyMs_ = -1; }
+
+void Host::saveSession() {
+    if (cfg_.session.empty()) return;
+    std::ostringstream o;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        for (int k = 0; k < kTracks; ++k) {
+            const Track &T = tracks_[k];
+            if (!T.sampler && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
+                !T.send[2] && T.out == kOutWs && T.fx && !T.mout)
+                continue;                            // an empty track as it starts
+            o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
+              << '\t' << T.send[1] << '\t' << T.send[2] << '\t' << T.out << '\t' << (T.fx ? 1 : 0) << '\t' << T.mout
+              << '\t' << (T.sampler ? T.sampler->engine() : 0) << '\t' << T.index << '\t' << (T.sampler ? T.file : "")
+              << '\n';
+        }
+        o << "selected\t" << sel_ + 1 << '\n';
+    }
+    const std::string tmp = cfg_.session + ".new";
+    {
+        std::ofstream f(tmp);
+        if (!f) { say("session: cannot write " + tmp); return; }
+        f << o.str();
+    }
+    if (std::rename(tmp.c_str(), cfg_.session.c_str()) != 0) say("session: cannot write " + cfg_.session);
+}
+
+void Host::loadSession() {
+    if (cfg_.session.empty()) return;
+    std::ifstream f(cfg_.session);
+    std::string line;
+    int selected = 1;
+    while (std::getline(f, line)) {
+        std::istringstream s(line);
+        std::string what;
+        s >> what;
+        if (what == "selected") { s >> selected; continue; }
+        if (what != "track") continue;
+        int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0;
+        s >> n >> ch >> vol >> pan >> s1 >> s2 >> s3 >> out >> fx >> mout >> engine >> index;
+        std::string file;
+        std::getline(s >> std::ws, file);            // the rest: the path (may hold spaces)
+        if (n < 1 || n > kTracks) continue;
+        const int k = n - 1;
+        if (!file.empty()) {
+            std::string err;
+            if (!load(k, file, index, err)) say("session: T" + std::to_string(n) + " " + file + ": " + err);
+        }
+        std::lock_guard<std::mutex> g(mu_);
+        Track &T = tracks_[k];
+        T.channel = ch; T.vol = vol; T.pan = pan; T.send[0] = s1; T.send[1] = s2; T.send[2] = s3;
+        T.out = out; T.fx = fx != 0; T.mout = mout;
+        if (T.sampler && engine) T.sampler->setEngine(engine);
+    }
+    select(std::max(1, std::min(selected, kTracks)) - 1);
+    sessionDirty_ = false;
+}
+
+// SAVE: the first press asks, the second (within 3 s) saves.
+void Host::saveAsk(double nowMs) {
+    Track &T = tracks_[sel_];
+    if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
+    if (nowMs - saveArmMs_ > 3000.0) {
+        saveArmMs_ = nowMs;
+        const bool efe = lowerExt(T.file) == "efe";
+        show("SAVE " + T.name, efe ? "REPLACE FILE?" : "AS NEW EFE?", "RECORD AGAIN = YES");
+        return;
+    }
+    saveArmMs_ = -1e9;
+    std::string err, path;
+    const Instrument in = T.sampler->instrument();
+    std::vector<uint8_t> data;
+    if (!encodeInstrument(in, data, err)) { show("SAVE " + T.name, "FAILED", err); return; }
+    if (lowerExt(T.file) == "efe") path = T.file;
+    else {
+        const size_t sl = T.file.find_last_of('/');
+        path = (sl == std::string::npos ? cfg_.library : T.file.substr(0, sl)) + "/" + fileSafe(in.name) + ".efe";
+    }
+    if (!writeEfe(path, in.name, kInstrument, data, err)) { show("SAVE " + T.name, "FAILED", err); return; }
+    T.file = path;
+    T.index = 0;
+    changed();
+    const size_t sl = path.find_last_of('/');
+    show("SAVED " + T.name, "IN " + (sl == std::string::npos ? path : path.substr(0, sl).substr(path.substr(0, sl).find_last_of('/') + 1)),
+         path.substr(sl + 1));
+    say("saved " + path);
+}
+
+}  // namespace eps

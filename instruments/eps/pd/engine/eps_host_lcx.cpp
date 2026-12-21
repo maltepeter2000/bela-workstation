@@ -350,6 +350,7 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
         static const char *const kE[3] = {"EPS", "CLASSIC", "MIRAGE"};
         const int e = std::clamp(s->engine() + (d > 0 ? 1 : -1), 0, 2);
         s->setEngine(e);
+        changed();
         return kE[e];
     }
     return "NOT YET";                                // ENV TYPE / SCALE: the morph comes next
@@ -414,6 +415,7 @@ void Host::mix(int row, int k, int d) {
         val = T.fx ? "ON" : "OFF";
     }
     pop("T" + std::to_string(k + 1) + " " + c.name, val);
+    changed();
 }
 
 // ---- the surface's messages ---------------------------------------------------------------
@@ -430,6 +432,7 @@ void Host::lcxStart() {
 }
 
 void Host::lcxIn(int status, int d1, int d2, double nowMs) {
+    nowMs_ = nowMs;
     Lcx3::Out o;
     {
         std::lock_guard<std::mutex> g(mu_);
@@ -468,6 +471,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         else if (a == "@mix") mix(n1, n2, n3);
         else if (a == "@vol") {
             tracks_[size_t(n1)].vol = std::clamp(n2, 0, 127);
+            changed();
             pop("T" + std::to_string(n1 + 1) + " VOLUME", std::to_string(n2));
         } else if (a == "@fader") {
             const LcxCell &c = lcx_.cell(0, n1);
@@ -504,7 +508,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
             lcx_.menu = Lcx3::findMenu(a == "@sample" ? "SAMPLE" : "SAMPLEOPT");
             showMenu();
         } else if (a == "@cmd") cmd(w); else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
-        else if (a == "@save" || a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
+        else if (a == "@save") saveAsk(nowMs_);
+        else if (a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
         ctlTarget_ = -1;
     }
     {

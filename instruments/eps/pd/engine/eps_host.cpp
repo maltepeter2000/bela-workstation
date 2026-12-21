@@ -120,6 +120,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
         tracks_[k].sampler = std::move(s);
         tracks_[k].name = inst.name;
         tracks_[k].file = path;
+        tracks_[k].index = index;
         if (k == sel_) {
             editor_.fit(tracks_[k].sampler->instrument());
             fit();
@@ -128,6 +129,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     }
     if (k == sel_) fxFollow();
     flush();
+    changed();
     say("T" + std::to_string(k + 1) + ": " + inst.name);
     return true;
 }
@@ -141,6 +143,7 @@ void Host::select(int k) {
         if (Sampler *s = tracks_[k].sampler.get()) editor_.fit(s->instrument());
         fit();
     }
+    changed();
     fxFollow();
 }
 
@@ -325,6 +328,11 @@ void Host::tick(double nowMs) {
     }
     flush();
     trash.clear();                                   // freed here, not under the lock
+    nowMs_ = nowMs;
+    if (sessionDirty_) {                             // written a second after the last change
+        if (dirtyMs_ < 0) dirtyMs_ = nowMs;
+        else if (nowMs - dirtyMs_ >= 1000.0) { sessionDirty_ = false; dirtyMs_ = -1; saveSession(); }
+    }
     // the compiled effect: asked for every 100 ms (the compiler works in the background)
     if (espc_ && fx_.m.loaded() && !fx_.m.esp().usingCompiled() && nowMs - espAskMs_ >= 100.0) {
         espAskMs_ = nowMs;
