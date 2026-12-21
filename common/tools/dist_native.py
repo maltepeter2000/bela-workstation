@@ -102,8 +102,8 @@ Stop the running Bela project first. Then on the Bela:
 
 It plays the tracks of EPS instruments from `/root/eps-lib` with the EPS effect, notes from
 the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on outputs 1-2.
-`/root/eps-native/epsp.conf` (made on the first run) names the ports: `keys hw:1,0,0`,
-`lcxl3 hw:2,0,1`; `amidi -l` lists them. What it can do so far: the project doc
+`/root/eps-native/epsp.conf` (made on the first run) names the ports; `auto` finds them by name
+(`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
 lcxl3-surface.md; the command pages, SAMPLE, SAVE and the plugins are not native yet.
 
 Contents: {contents}
@@ -139,7 +139,7 @@ EPSP = r"""#!/bin/sh
 # usage: sh epsp.sh [build|run|stop]   (default: run)
 # The native EPSP: copies the project epsp to /root/Bela/projects/epsp, builds it there (C++17)
 # and runs it. The first build takes a few minutes. Settings: /root/eps-native/epsp.conf
-# (library, keys <port>, lcxl3 <port>, gain); ports: amidi -l.
+# (library, keys <port|auto>, lcxl3 <port|auto>, gain); auto: by name from amidi -l.
 D=$(cd "$(dirname "$0")" && pwd)
 P=/root/Bela/projects/epsp
 mkdir -p "$P"
