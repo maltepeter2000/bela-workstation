@@ -42,6 +42,9 @@ Lcx3::Bytes Lcx3::text(int target, int field, const std::string &s) {
 std::vector<Lcx3::Bytes> Lcx3::start() {
     std::vector<Bytes> v{dawOn(), deviceMode(mode)};
     for (auto &r : relativeRows()) v.push_back(r);
+    // the device's own display of a fader / encoder (its number, on change) off: it would
+    // cover the overlay with name and value that eps sends
+    for (int t = kFirstControlTarget; t <= kLastControlTarget; ++t) v.push_back(layout(t, 0));
     return v;
 }
 
