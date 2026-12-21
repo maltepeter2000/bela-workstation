@@ -379,3 +379,10 @@ expect shown RENAME
 lcx 191 77 65
 lcx 176 116 127
 expect shown RENAMED
+# the WAVE menu: the waveform with the loop points
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 176 39 127
+lcx 191 80 63
+wait 100
+picture ../build/epsp-wave.pbm
