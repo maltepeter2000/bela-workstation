@@ -115,6 +115,9 @@ private:
     Lcx3 lcx_;
     std::vector<Lcx3::Bytes> leds_;
     bool popShown_ = false;              // the overlay has its arrangement and name
+    int ctlTarget_ = -1;                 // the control that moved (its display target), -1 none
+    std::string ctlName_[64];            // the name each control's own display has
+    void labelControls();
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);

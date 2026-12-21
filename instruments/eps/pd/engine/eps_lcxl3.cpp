@@ -17,7 +17,7 @@ Lcx3::Bytes sysex(std::initializer_list<int> body) {
 std::string num(int v) { return std::to_string(v); }
 
 // CCs of the device (DAW mode)
-constexpr int kPadTop = 37, kPadBottom = 45;     // channel 1
+constexpr int kPadTop = 37;                      // channel 1, the bottom row follows at 45
 constexpr int kPageUp = 106, kPageDown = 107, kTrackLeft = 103, kTrackRight = 102;
 constexpr int kPlay = 116, kRecord = 118;
 constexpr int kShift = 63, kModeReport = 30;     // channel 7
@@ -42,9 +42,6 @@ Lcx3::Bytes Lcx3::text(int target, int field, const std::string &s) {
 std::vector<Lcx3::Bytes> Lcx3::start() {
     std::vector<Bytes> v{dawOn(), deviceMode(mode)};
     for (auto &r : relativeRows()) v.push_back(r);
-    // the device's own display of a fader / encoder (its number, on change) off: it would
-    // cover the overlay with name and value that eps sends
-    for (int t = kFirstControlTarget; t <= kLastControlTarget; ++t) v.push_back(layout(t, 0));
     return v;
 }
 

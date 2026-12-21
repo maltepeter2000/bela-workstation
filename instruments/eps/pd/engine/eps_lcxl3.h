@@ -85,7 +85,9 @@ public:
     static Bytes layout(int target, int config);                  // display arrangement
     static Bytes text(int target, int field, const std::string &s);
     static constexpr int kStationary = 53, kOverlay = 54;
-    static constexpr int kFirstControlTarget = 5, kLastControlTarget = 36;   // faders 5-12, encoders 13-36
+    // The device's own display of a control while it moves: targets 5-12 faders, 13-36 the
+    // encoders (row by row); arrangement 2 (title, name, value), shown on change and touch.
+    static constexpr int kFaderTarget = 5, kEncoderTarget = 13, kControlShow = 0x62;
     static constexpr double kRowResendMs = 150.0;
 
     std::vector<Bytes> start();            // all a fresh device needs
