@@ -11,11 +11,13 @@
 // auto (or no line): the ports from `amidi -l`, by name: the LCXL3's port with DAW in its name
 // (else its second port), the keyboard every other port that is not a DAW port.
 //   gain <factor>         output gain                                     [1]
+//   debug 1               print the MIDI from and to the LCXL3 (first 200 messages each)
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
 
 #include <Bela.h>
 #include <libraries/Midi/Midi.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -35,6 +37,7 @@ struct Conf {
     std::vector<std::string> keys;
     std::string lcxl3 = "auto";
     float gain = 1.f;
+    bool debug = false;
 };
 
 Conf readConf(const std::string &path) {
@@ -49,6 +52,7 @@ Conf readConf(const std::string &path) {
         else if (k == "keys" && v != "auto") c.keys.push_back(v);
         else if (k == "lcxl3") c.lcxl3 = v;
         else if (k == "gain") c.gain = std::stof(v);
+        else if (k == "debug") c.debug = v != "0";
     }
     return c;
 }
@@ -64,6 +68,7 @@ std::vector<std::pair<std::string, std::string>> listPorts() {
         std::string dir, port, name, w;
         if (!(s >> dir >> port) || port.compare(0, 3, "hw:") != 0) continue;
         while (s >> w) name += (name.empty() ? "" : " ") + w;
+        if (std::count(port.begin(), port.end(), ',') == 1) port += ",0";   // hw:0,0 -> hw:0,0,0
         v.push_back({port, name});
     }
     pclose(p);
@@ -136,9 +141,17 @@ void control() {
             for (int b; (b = gKeys[k]->getInput()) >= 0;)
                 keyParsers[k].feed(b, [](int s, int a, int c) { gHost->midi(s, a, c); });
         if (gLcx) {
-            if (!started && nowMs() - t0 > 500) { gHost->lcxStart(); started = true; }
+            if (!started && nowMs() - t0 > 500) {
+                std::printf("epsp: LCXL3: DAW mode on, surface start\n");
+                gHost->lcxStart();
+                started = true;
+            }
             for (int b; (b = gLcx->getInput()) >= 0;)
-                lcxParser.feed(b, [](int s, int a, int c) { gHost->lcxIn(s, a, c, nowMs()); });
+                lcxParser.feed(b, [](int s, int a, int c) {
+                    static int shown = 0;
+                    if (gConf.debug && shown++ < 200) std::printf("epsp: <- LCXL3 %02X %02X %02X\n", s, a, c);
+                    gHost->lcxIn(s, a, c, nowMs());
+                });
         }
         gHost->tick(nowMs());
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -170,8 +183,15 @@ bool setup(BelaContext *context, void *) {
         gLcx->enableParser(false);
         std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
         gHost->toSurface = [](const std::vector<uint8_t> &b) {
+            static int shown = 0, failed = 0;
             std::vector<midi_byte_t> v(b.begin(), b.end());
-            gLcx->writeOutput(v.data(), (unsigned int)v.size());
+            const int r = gLcx->writeOutput(v.data(), (unsigned int)v.size());
+            if (r < 0 && failed++ < 5) std::printf("epsp: writing to the LCXL3 failed (%d, %u bytes)\n", r, (unsigned)v.size());
+            if (gConf.debug && shown++ < 200) {
+                std::printf("epsp: -> LCXL3 (%d)", r);
+                for (size_t i = 0; i < b.size() && i < 24; ++i) std::printf(" %02X", b[i]);
+                std::printf(b.size() > 24 ? " ...\n" : "\n");
+            }
         };
     } else {
         std::printf("epsp: no Launch Control XL 3 (%s)\n", gConf.lcxl3.empty() ? "not found" : gConf.lcxl3.c_str());
