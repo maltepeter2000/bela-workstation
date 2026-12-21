@@ -17,6 +17,7 @@
 #include <Bela.h>
 #include <libraries/Midi/Midi.h>   // not used itself: it links libasound for the ports below
 #include <alsa/asoundlib.h>
+#include <cerrno>
 
 #include <algorithm>
 #include <atomic>
@@ -130,7 +131,6 @@ struct RawPort {
     bool open(const std::string &port, bool output) {
         name = port;
         if (snd_rawmidi_open(&in, output ? &out : nullptr, port.c_str(), SND_RAWMIDI_NONBLOCK) < 0) return false;
-        if (out) snd_rawmidi_nonblock(out, 0);       // writing waits until the bytes are out
         return true;
     }
     // the next byte, -1 if none
@@ -143,11 +143,18 @@ struct RawPort {
         }
         return buf_[pos_++];
     }
+    // Never blocks for long: a port that takes nothing (wrong port, device busy) gives up
+    // after about 100 ms and reports how many bytes went out (-11: none taken).
     int write(const std::vector<uint8_t> &b) {
         if (!out) return 0;
-        const ssize_t n = snd_rawmidi_write(out, b.data(), b.size());
-        snd_rawmidi_drain(out);
-        return n == ssize_t(b.size()) ? 1 : int(n);
+        size_t done = 0;
+        for (int tries = 0; done < b.size() && tries < 100; ++tries) {
+            const ssize_t n = snd_rawmidi_write(out, b.data() + done, b.size() - done);
+            if (n > 0) { done += size_t(n); continue; }
+            if (n != -EAGAIN) return int(n);
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return done == b.size() ? 1 : (done ? int(done) : -EAGAIN);
     }
     ~RawPort() {
         if (in) snd_rawmidi_close(in);
