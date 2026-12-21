@@ -7,7 +7,8 @@
 //                      120 BPM, while held), CHORD (C3 minor 7: C3 Eb3 G3 Bb3).
 //   Shift + Record     the track commands, each press the next: COPY TO (R1 E1 the track),
 //                      DUPLICATE (into the next empty track), DELETE (the track empty, its
-//                      settings as at the start), RENAME (not yet); Play runs it.
+//                      settings as at the start), RENAME (12 characters on R1 E1-E8 and R2 E1-E4,
+//                      the instrument's name); Play runs it.
 #include "eps_host.h"
 
 #include <algorithm>
@@ -86,6 +87,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 
 void Host::tcNext() {
     tcPick_ = tcOpen_ ? (tcPick_ + 1) % 4 : 0;
+    tcName_.clear();
     tcOpen_ = true;
     if (tcTo_ < 0) tcTo_ = (sel_ + 1) % kTracks;
     tcShow();
@@ -94,9 +96,26 @@ void Host::tcNext() {
 void Host::tcShow() {
     std::string v = "PLAY = RUN";
     if (tcPick_ == 0) v = "TO TRACK " + std::to_string(tcTo_ + 1) + "  PLAY";
-    if (tcPick_ == 3) v = "NOT YET";
+    if (tcPick_ == 3) {
+        if (tcName_.empty()) {                       // the instrument's name, padded to 12
+            tcName_ = tracks_[sel_].name;
+            tcName_.resize(12, ' ');
+        }
+        v = tcName_ + "  PLAY";
+    }
     show("TRACK " + std::to_string(sel_ + 1), kTc[tcPick_], v);
     labelControls();
+}
+
+// RENAME: character k (0-11) stepped through the EPS's characters
+void Host::tcChar(int k, int d) {
+    static const std::string kSet = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+#./*'";
+    if (tcName_.size() < 12) tcName_.resize(12, ' ');
+    size_t i = kSet.find(char(std::toupper(static_cast<unsigned char>(tcName_[size_t(k)]))));
+    if (i == std::string::npos) i = 0;
+    const int n = int(kSet.size());
+    tcName_[size_t(k)] = kSet[size_t(((int(i) + (d > 0 ? 1 : -1)) % n + n) % n)];
+    tcShow();
 }
 
 void Host::tcTarget(int d) {
@@ -108,7 +127,17 @@ void Host::tcTarget(int d) {
 void Host::tcRun() {
     Track &T = tracks_[sel_];
     tcOpen_ = false;
-    if (tcPick_ == 3) { pop("RENAME", "NOT YET"); return; }
+    if (tcPick_ == 3) {                              // RENAME: the instrument (saved with SAVE)
+        std::string n = tcName_;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        tcName_.clear();
+        if (!T.sampler || n.empty()) { pop("RENAME", T.sampler ? "NO NAME" : "TRACK EMPTY"); return; }
+        T.sampler->editInstrument().name = n;
+        T.name = n;
+        changed();
+        show("TRACK " + std::to_string(sel_ + 1), "RENAMED", n);
+        return;
+    }
     if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start
         if (T.sampler) trash_.push_back(std::move(T.sampler));
         const int ch = sel_ + 1;

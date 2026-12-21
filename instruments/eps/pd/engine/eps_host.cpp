@@ -434,8 +434,8 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             r[i] = ch[1][i] + ch[3][i] + ch[5][i] + ch[7][i];
         }
     }
-    if (sampling && rec_.input == 3) {               // RESAMPLE: the main out
-        for (int i = 0; i < n; ++i) rin[i] = 0.5f * (l[i] + r[i]);
+    if (sampling && rec_.input == 3) {               // RESAMPLE: the main out (L+R, L or R)
+        for (int i = 0; i < n; ++i) rin[i] = rec_.rsOut == 1 ? l[i] : rec_.rsOut == 2 ? r[i] : 0.5f * (l[i] + r[i]);
         recBlock(rin, n);
     } else if (sampling && rec_.monitor && (inL || inR)) {
         for (int i = 0; i < n; ++i) { l[i] += rin[i]; r[i] += rin[i]; }
@@ -459,7 +459,8 @@ void Host::tick(double nowMs) {
         flush();
     }
     const int recSt = rec_.state.load();
-    if (recSt == kRecPlacing) { recPlace(); flush(); }
+    if (rs_.on) { rsTick(nowMs); flush(); }
+    else if (recSt == kRecPlacing) { recPlace(); flush(); }
     else if (recSt != kRecOff && nowMs - rec_.shownMs >= 100.0) {   // the level, 10 times a second
         rec_.shownMs = nowMs;
         { std::lock_guard<std::mutex> g(mu_); recShow(false); }

@@ -71,8 +71,40 @@ lcx 176 107 127
 expect shown CONVERT RATE
 lcx 191 77 65
 expect shown RESAMPLE W EFFECT
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 63
+lcx 191 79 60
+expect pop 0.1 S
 lcx 176 116 127
-expect pop NOT YET
+expect shown RECORDING
+wait 200
+expect title SAMPLE DONE
 # Shift + Play leaves
 lcx 182 63 127
 lcx 176 116 127
@@ -335,3 +367,15 @@ wait 700
 lcx 176 116 0
 wait 200
 expectpeak 0.01 1
+# Track command RENAME (Shift + Record 4 times): the first character A -> B, Play
+lcx 182 30 1
+lcx 182 63 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 182 63 0
+expect shown RENAME
+lcx 191 77 65
+lcx 176 116 127
+expect shown RENAMED
