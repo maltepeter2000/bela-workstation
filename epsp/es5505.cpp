@@ -161,35 +161,48 @@ void ES5505::setLoopAtEnd(int vi, uint32_t start29, uint32_t end29) {
 
 void ES5505::applyFilters(Voice &v, int32_t &s) {
     if (ladder_ || v.ladder) {
-        // feedback from the last stage, soft clipped (rational tanh, +-3 -> +-1) around
-        // full scale, then four low-pass stages with K1. The input is raised by half the
-        // feedback (1 + k/2): the pass band drops less with resonance (an ideal ladder
-        // loses 1/(1+k)), as in many analog ladder circuits.
-        // The feedback is the mean of the last two outputs: a zero at Nyquist, so the loop
-        // cannot ring at the top of the band when the cutoff is open (with the plain one-
-        // sample delay it whistled there from feedback 1 on).
-        // The feedback is also kept below the point where this digital loop oscillates on
-        // its own at high cutoffs (computed for four stages and this feedback path:
-        // limit 4.9 at k 0.5, 2.0 at k 1 = cutoff wide open), times 0.92.
-        static constexpr float kLimit[11] = {4.0f, 4.21f, 4.42f, 4.63f, 4.80f, 4.87f,
-                                             4.76f, 4.39f, 3.72f, 2.86f, 2.0f};
-        const float kk = float(v.k1) * (10.f / 65536.f);
-        const int ki = kk >= 10.f ? 9 : int(kk);
-        const float lim = kLimit[ki] + (kLimit[ki + 1] - kLimit[ki]) * (kk - float(ki));
-        const int res = std::min(v.res, int(0.92f * lim * 1024.f));
-        const int32_t in = int32_t((((int64_t(s) * v.drive) >> 10) * (1024 + res / 2)) >> 10);
-        const int32_t fb = (v.o4n1 + v.fbPrev) >> 1;
-        v.fbPrev = v.o4n1;
-        float x = float(in - int32_t((int64_t(fb) * res) >> 10)) * (1.f / 32768.f);
-        if (x > 3.f) x = 3.f;
-        if (x < -3.f) x = -3.f;
-        x = x * (27.f + x * x) / (27.f + 9.f * x * x);
-        s = int32_t(x * 32767.f);
-        s = lowpass(s, int32_t(v.k1), v.o1n1); v.o1n1 = s;
-        s = lowpass(s, int32_t(v.k1), v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
-        s = lowpass(s, int32_t(v.k1), v.o3n1); v.o3n2 = v.o3n1; v.o3n1 = s;
-        s = lowpass(s, int32_t(v.k1), v.o4n1); v.o4n1 = s;
-        if (v.drive != 1024) s = int32_t((int64_t(s) * v.makeup) >> 10);
+        // CEM3328 model, after the description in rommix0/ensoniq-mirage-reborn
+        // (docs/hardware/filters.md; written anew here, not its code): a zero-delay ladder of
+        // four one-poles y = G x + (1 - G) s, prewarped; feedback k * clip(y4) with
+        // k = 4.2 * r, r = 1 - (1 - knob)^3 (finer at the top, self-oscillation from r 0.952),
+        // clip = x (27 + x^2) / (27 + 9 x^2) up to |x| 3, linearised per sample at the linear
+        // estimate (no delay in the loop); the input raised by 1 + 0.08 k (pass band at full
+        // resonance -11 dB, as the data sheet's ~12 dB); white noise 1e-4 at the input.
+        if (v.k1 != v.zk1) {
+            // K1 -> cutoff: the chip's one-pole y += a (x - y) has its corner where
+            // 1 - a = e^(-w); prewarp w/2, at most 0.45 of the rate
+            v.zk1 = v.k1;
+            const float a = std::min(float(v.k1 >> kFilterShift) / float(1 << kFilterBit), 0.9999f);
+            const float w = std::min(-std::log(1.f - a), 0.9f * float(M_PI));
+            const float g = std::tan(0.5f * w);
+            v.zG = g / (1.f + g);
+        }
+        const float G = v.zG, B = 1.f - G;
+        const float knob = float(v.res) * (1.f / 4096.f);
+        const float r = 1.f - (1.f - knob) * (1.f - knob) * (1.f - knob);
+        const float k = 4.2f * r;
+        noise_ ^= noise_ << 13; noise_ ^= noise_ >> 17; noise_ ^= noise_ << 5;
+        const float n = (float(noise_ >> 8) * (1.f / 8388608.f) - 1.f) * 1e-4f;
+        float x = float((int64_t(s) * v.drive) >> 10) * (1.f / 32768.f) * (1.f + 0.08f * k) + n;
+        float *z = v.zs;
+        const float S = G * G * G * B * z[0] + G * G * B * z[1] + G * B * z[2] + B * z[3];
+        const float G4 = G * G * G * G;
+        const float e = (G4 * x + S) / (1.f + k * G4);            // linear estimate of y4
+        const float ec = e > 3.f ? 3.f : (e < -3.f ? -3.f : e);
+        const float t = std::fabs(e) < 1e-6f ? 1.f : (ec * (27.f + ec * ec) / (27.f + 9.f * ec * ec)) / e;
+        const float y4 = (G4 * x + S) / (1.f + k * t * G4);
+        float u = x - k * t * y4;
+        for (int i = 0; i < 4; ++i) {                              // the stages, states updated
+            const float vv = G * (u - z[i]);
+            const float y = vv + z[i];
+            z[i] = y + vv;
+            u = y;
+        }
+        float out = u;
+        if (v.drive != 1024) out *= float(v.makeup) * (1.f / 1024.f);
+        out *= 32767.f;
+        s = int32_t(out > 2.1e9f ? 2.1e9f : (out < -2.1e9f ? -2.1e9f : out));
+        v.o4n1 = s;
         return;
     }
     if (v.drive != 1024) {   // drive: the same soft clip as the ladder, then the EPS filters
@@ -278,6 +291,18 @@ void ES5505::generate(Voice &v, int32_t *dest) {
     int32_t s = interp_ ? (s1 * ((1 << kFracBits) - frac) + s2 * frac) >> kFracBits : s1;
     if (v.control & kDir) accum = (accum - v.freqcount) & kAccMask;
     else accum = (accum + v.freqcount) & kAccMask;
+    if (mirage_) {
+        // MIRAGE: the DOC's linear 8-bit volume before the filter, then the pan
+        s = int32_t((int64_t(s) * v.mvol) / 255);
+        applyFilters(v, s);
+        const float a = float(s) * 16.f;
+        dest[0] += int32_t(std::lrintf(a * v.cpanL));
+        dest[1] += int32_t(std::lrintf(a * v.cpanR));
+        if (v.control & kDir) checkEndReverse(v, accum);
+        else checkEndForward(v, accum);
+        v.accum = accum;
+        return;
+    }
     applyFilters(v, s);
     if (classic_) {
         // DOC II: the upper 13 bits of the filtered sample times the linear volume (both

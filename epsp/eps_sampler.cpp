@@ -203,6 +203,7 @@ void Sampler::setEngine(int engine) {
     // with its linear volume and the ladders' errors: ES5505::setClassicDac)
     chip_.setSampleBits(engine_ == kEngineMirage ? 8 : 16);
     chip_.setClassicDac(engine_ == kEngineClassic);
+    chip_.setMirageVca(engine_ == kEngineMirage);   // the DOC's volume before the CEM3328
     chip_.setInterpolation(engine_ != kEngineMirage);
     chip_.setLadder(engine_ == kEngineMirage);
     if (s_.maxVoices > maxVoicesOf(engine_)) setVoices(maxVoicesOf(engine_));
@@ -695,8 +696,9 @@ void Sampler::updateControl(int v, float dt) {
     };
     chip_.writeReg(v, otis::LVOL, volReg(base + float(kPanLeft[pi])));
     chip_.writeReg(v, otis::RVOL, volReg(base + float(kPanRight[pi])));
-    if (engine_ == kEngineClassic) {
-        // DOC II: one linear 12-bit volume (the level), the pan analog after the chip. The
+    if (engine_ == kEngineClassic || engine_ == kEngineMirage) {
+        // DOC II (CLASSIC; MIRAGE: the 5503's 8 bits): one linear volume (the level), the pan
+        // analog after the chip. The
         // level comes from the same code domain (the envelopes measured on the 16+).
         auto lin = [](float code) {                  // volume code 0..0xfff -> linear (0xfff ~ 1)
             code = clampf(code, 0.f, 4095.f);
@@ -707,7 +709,8 @@ void Sampler::updateControl(int v, float dt) {
         const int vol12 = clampi(int(std::lround(g * 4096.f)), 0, 4095);
         const float pl = g > 0.f ? lin(base + float(kPanLeft[pi])) / g : 0.f;
         const float pr = g > 0.f ? lin(base + float(kPanRight[pi])) / g : 0.f;
-        chip_.setVoiceClassic(v, vol12, pl, pr);
+        if (engine_ == kEngineClassic) chip_.setVoiceClassic(v, vol12, pl, pr);
+        else chip_.setVoiceMirage(v, vol12 >> 4, pl, pr);   // ES5503: 8-bit linear volume
     }
 
     // Filters, in cutoff units: cutoff + key tracking (set at note on), the
@@ -726,7 +729,7 @@ void Sampler::updateControl(int v, float dt) {
                    float(ws.resEnvAmount) * sl.filt.lin / 128.f;
         if (ws.resModAmount && ws.resModSource != 15) rf += float(ws.resModAmount) * source(sl, ws.resModSource);
         const int r = clampi(int(std::lround(rf)), 0, 127);
-        chip_.setVoiceLadder(v, ladder, r * 4000 / 127);
+        chip_.setVoiceLadder(v, ladder, r * 4096 / 127);   // the knob (taper in the chip)
         // drive 0..127: gain 2^(drive/32) = up to +24 dB
         chip_.setVoiceDrive(v, ws.drive ? std::exp2(float(ws.drive) / 32.f) : 1.f);
     }

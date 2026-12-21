@@ -50,8 +50,14 @@ struct Voice {
     uint32_t nextStart = 0, nextEnd = 0;
     bool next = false;
     bool ladder = false;               // ladder filter (setVoiceLadder)
-    int res = 0;                       // its feedback, 0..4096
-    int32_t fbPrev = 0;                // last stage one sample earlier (feedback average)
+    int res = 0;                       // resonance position 0..4096 (linear, see applyFilters)
+    int32_t fbPrev = 0;                // (unused since the zero-delay ladder)
+    // zero-delay ladder (CEM3328 model): the four integrator states and the coefficients
+    float zs[4] = {0.f, 0.f, 0.f, 0.f};
+    uint32_t zk1 = 0xffffffffu;        // K1 the coefficients were made for
+    float zG = 0.f;
+    // MIRAGE: the DOC's linear 8-bit volume before the filter (setVoiceMirage)
+    uint8_t mvol = 0;
     int drive = 1024;                  // input gain into the filters, 1/1024 (setVoiceDrive)
     int makeup = 1024;                 // output gain after them, 1/1024
     // DOC II output (setClassicDac): 12-bit linear volume and the pan after the chip
@@ -94,10 +100,10 @@ public:
     // Read between two samples (linear, the default) or take the sample the address
     // points at (off: the ES5503 of the Mirage reads no interpolation).
     void setInterpolation(bool on) { interp_ = on; }
-    // Ladder mode (not a chip feature; approximation of the Mirage's analog CEM3328 and the
-    // resonant filter of eps): the four filter stages all low-pass with K1, the output fed
-    // back to the input with `resonance` 0..4096 (= feedback 0..4, self-oscillation near
-    // the top), soft clipped. Per voice; setLadder(true) makes it so for all voices.
+    // Ladder mode (not a chip feature; model of the Mirage's analog CEM3328, also the resonant
+    // filter LP RES): four one-poles at the cutoff of K1 as a zero-delay (TPT) ladder, the
+    // output fed back through a soft clip; `resonance` 0..4096 is the knob's position.
+    // Per voice; setLadder(true) makes it so for all voices.
     void setLadder(bool on) { ladder_ = on; }
     void setVoiceLadder(int voice, bool on, int q) {
         Voice &v = voices_[voice & (kVoices - 1)];
@@ -119,6 +125,15 @@ public:
     // bit weight errors (same on every run). The pan is analog, after the chip.
     void setClassicDac(bool on) { classic_ = on; if (on) makeLadders(); }
     bool classicDac() const { return classic_; }
+    // MIRAGE (ES5503 + CEM3328): the volume (linear, 8 bits) before the filter, the
+    // filter's output panned (no pan on the Mirage: pass 1, 1 for the middle)
+    void setMirageVca(bool on) { mirage_ = on; }
+    void setVoiceMirage(int voice, int vol8, float panL, float panR) {
+        Voice &v = voices_[voice & (kVoices - 1)];
+        v.mvol = uint8_t(vol8 < 0 ? 0 : (vol8 > 255 ? 255 : vol8));
+        v.cpanL = panL;
+        v.cpanR = panR;
+    }
     // volume 0..4095 (linear), pan gains (linear, 1 = full)
     void setVoiceClassic(int voice, int vol12, float panL, float panR) {
         Voice &v = voices_[voice & (kVoices - 1)];
@@ -158,6 +173,8 @@ private:
     bool interp_ = true;
     bool ladder_ = false;
     bool classic_ = false;
+    bool mirage_ = false;              // setMirageVca
+    uint32_t noise_ = 0x2545F491u;     // the filters' input noise (starts self-oscillation)
     static float sigLevel_[8192], volLevel_[4096];   // DOC II ladders (makeLadders)
     static bool laddersReady_;
     static void makeLadders();
