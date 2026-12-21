@@ -23,6 +23,8 @@ int Host::gfxKind(const LcxCell &c) const {
         (c.kind == 'm' && (t == "cut2res" || t == "fkey"))) return 2;
     if (c.kind == 'e' && (t == "w_lwave" || t == "w_lspeed" || t == "w_ldepth" || t == "w_ldelay" || t == "w_lmode")) return 3;
     if (c.kind == 'm' && t == "lfodepth") return 3;
+    if (c.kind == 'e' && (t == "w_sst" || t == "w_send" || t == "w_lst" || t == "w_lend" || t == "w_lpos" ||
+                          t == "w_sstf" || t == "w_sendf" || t == "w_lstf" || t == "w_lendf" || t == "w_lposf")) return 5;
     return 0;
 }
 
@@ -69,6 +71,27 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
         }
         lkg_plot(&g, v, LKG_W, -48.f, 6.f);
         lkg_hdots(&g, 0, LKG_W - 1, int(lroundf(lkg_ly(48.f / 54.f))), 4);
+    } else if (w && kind == 5) {                     // the wavesample: its data, the points dotted
+        const WaveSample *o = s->instrument().pcmOwner(*w);
+        const std::vector<int16_t> none;
+        const std::vector<int16_t> &p = o ? o->pcm : none;
+        if (!p.empty()) {
+            // the whole sample from its start to its end; a short loop zoomed would need more pages
+            const size_t a = std::min<size_t>(w->sampleStart, p.size() - 1), b = std::min<size_t>(size_t(w->sampleEnd) + 1, p.size());
+            const size_t len = b > a ? b - a : 1;
+            const float mid = (LKG_TOP + LKG_BOT) / 2, half = (LKG_BOT - LKG_TOP) / 2;
+            for (int x = 0; x < LKG_W; ++x) {
+                const size_t i0 = a + len * size_t(x) / LKG_W, i1 = std::max(i0 + 1, a + len * size_t(x + 1) / LKG_W);
+                int lo = 0, hi = 0;
+                for (size_t i = i0; i < i1 && i < p.size(); ++i) { lo = std::min<int>(lo, p[i]); hi = std::max<int>(hi, p[i]); }
+                lkg_line(&g, float(x), mid - hi / 32768.f * half, float(x), mid - lo / 32768.f * half);
+            }
+            auto mark = [&](uint32_t pos) {
+                if (pos < a || pos > b) return;
+                lkg_vdots(&g, int((pos - a) * (LKG_W - 1) / len), int(LKG_TOP), int(LKG_BOT), 2);
+            };
+            if (w->loopMode >= 2) { mark(w->loopStart); mark(w->loopEnd); }
+        }
     } else if (kind == 4) {                          // SAMPLE: the level, -57 .. 0 dB over the width
         const int wd = std::clamp(int((gfxLevelDb_ + 57.f) / 57.f * LKG_W), 0, LKG_W);
         lkg_rect(&g, 0, 12, LKG_W, 16);
@@ -120,7 +143,7 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
 void Host::gfxMenu() {
     if (lcx_.mode != Lcx3::Edit || lcx_.cmdOpen || lcx_.legend) return;
     const std::string id = lcx_.current().id;
-    const int kind = id == "ENV" ? 1 : id == "FILTER" ? 2 : id == "LFO" ? 3 : 0;
+    const int kind = id == "ENV" ? 1 : id == "FILTER" ? 2 : id == "LFO" ? 3 : id == "WAVE" ? 5 : 0;
     if (!kind) return;
     gfxKind_ = kind;
     gfxEnvNow_ = lcx_.env;
