@@ -27,7 +27,7 @@ int main() {
     Lcx3 L;
     // setup and the row re-send after a mode report
     auto st = L.start();
-    CHECK(st.size() == 5 && st[0] == Lcx3::Bytes({0x9F, 0x0C, 0x7F}) && st[2] == Lcx3::Bytes({0xB6, 0x45, 0x7F}));
+    CHECK(st.size() == 5 + 32 && st[5] == Lcx3::layout(5, 0) && st[0] == Lcx3::Bytes({0x9F, 0x0C, 0x7F}) && st[2] == Lcx3::Bytes({0xB6, 0x45, 0x7F}));
     CHECK(acts(cc(L, 7, 30, 2, 1000)) == "@mode");
     CHECK(L.mode == Lcx3::Edit);
     CHECK(L.poll(1100).empty());
