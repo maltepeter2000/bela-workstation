@@ -21,7 +21,7 @@ constexpr int kPadTop = 37;                      // channel 1, the bottom row fo
 constexpr int kPageUp = 106, kPageDown = 107, kTrackLeft = 103, kTrackRight = 102;
 constexpr int kPlay = 116, kRecord = 118;
 constexpr int kShift = 63, kModeReport = 30;     // channel 7
-constexpr int kFader = 13, kRel = 77;            // channel 16
+constexpr int kFader = 5, kRel = 77;             // channel 16 (faders CC 5-12, measured on the Bela 2026-12-21)
 }  // namespace
 
 Lcx3::Bytes Lcx3::dawOn() { return {0x9F, 0x0C, 0x7F}; }

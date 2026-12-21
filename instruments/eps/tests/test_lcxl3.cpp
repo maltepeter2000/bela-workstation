@@ -40,7 +40,7 @@ int main() {
     CHECK(L.mode == Lcx3::Track);
     CHECK(acts(pad(L, 11)) == "@track 11" && L.track == 11 && L.group() == 1);
     CHECK(acts(turn(L, 0, 2, 3)) == "@mix 0 10 3");
-    CHECK(acts(cc(L, 16, 13, 99)) == "@vol 8 99");
+    CHECK(acts(cc(L, 16, 5, 99)) == "@vol 8 99");
     CHECK(acts(press(L, 107)) == "@mixpage" && L.mixPage == 1);
     CHECK(acts(press(L, 106)) == "@mixpage" && L.mixPage == 0);
     CHECK(acts(press(L, 106)).empty());                       // no wrap
@@ -77,9 +77,9 @@ int main() {
     CHECK(acts(pad(L, 9)) == "@env 2|@menu");                // ENV3: same menu, the new envelope shown
     CHECK(acts(pad(L, 12)) == "@menu" && !std::strcmp(L.current().id, "PS"));
     CHECK(!std::strcmp(L.cell(0, 2).target, "env3type") && L.cell(0, 2).kind == 'm');
-    CHECK(acts(cc(L, 16, 14, 50)) == "@vol 9 50");             // faders: volume until pickup is confirmed
+    CHECK(acts(cc(L, 16, 6, 50)) == "@vol 9 50");             // faders: volume until pickup is confirmed
     L.faderEdit = true;
-    CHECK(acts(cc(L, 16, 14, 50)) == "@fader 1 50");
+    CHECK(acts(cc(L, 16, 6, 50)) == "@fader 1 50");
     L.faderEdit = false;
     CHECK(acts(press(L, 102)) == "@trackstep 1" && L.track == 12);
     CHECK(acts(press(L, 118)) == "@sample");
