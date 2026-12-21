@@ -95,7 +95,9 @@ from the cache.
 
 ## epsp: the native EPS Performance System (first version)
 
-Stop the running Bela project first. Then on the Bela:
+`bela-sync.sh` also puts the project into `/root/Bela/projects/epsp`: it runs from the Bela IDE
+(set its make parameters once to `CPPFLAGS=-std=c++17`). Or from a shell, after stopping the
+running project:
 
     sh /root/eps-native/epsp.sh          # build (first time: a few minutes) and run
     sh /root/eps-native/epsp.sh stop
@@ -124,19 +126,20 @@ echo "-> $OUT"
 """
 
 SYNC = r"""#!/bin/sh
-# Copies this folder from the Mac to the Bela Gem: /root/eps-native.
+# Copies this folder from the Mac to the Bela Gem: /root/eps-native, and the project epsp into
+# /root/Bela/projects/epsp (ready to run from the Bela IDE).
 # usage: sh bela-sync.sh [host]   (default host: root@bela-multi.local)
 HOST=${1:-root@bela-multi.local}
 DIR=/root/eps-native
 cd "$(dirname "$0")" || exit 1
 ssh "$HOST" "mkdir -p $DIR" || exit 1
-git ls-files | tar cf - -T - | ssh "$HOST" "rm -rf $DIR/epsp && tar xf - -C $DIR && chmod +x $DIR/eps_bench" || exit 1
-echo "bela-sync: -> $HOST:$DIR"
+git ls-files | tar cf - -T - | ssh "$HOST" "rm -rf $DIR/epsp && tar xf - -C $DIR && chmod +x $DIR/eps_bench && sh $DIR/epsp.sh install" || exit 1
+echo "bela-sync: -> $HOST:$DIR, project epsp in /root/Bela/projects/epsp"
 """
 
 
 EPSP = r"""#!/bin/sh
-# usage: sh epsp.sh [build|run|stop]   (default: run)
+# usage: sh epsp.sh [install|build|run|stop]   (default: run; install: only copy, bela-sync.sh does it)
 # The native EPSP: copies the project epsp to /root/Bela/projects/epsp, builds it there (C++17)
 # and runs it. The first build takes a few minutes. Settings: /root/eps-native/epsp.conf
 # (library, keys <port|auto>, lcxl3 <port|auto>, gain); auto: by name from amidi -l.
@@ -149,6 +152,7 @@ OLD=$(printf 'library /root/eps-lib\nkeys hw:1,0,0\nlcxl3 hw:2,0,1')
 [ -f "$D/epsp.conf" ] && [ "$(cat "$D/epsp.conf")" = "$OLD" ] && rm "$D/epsp.conf"
 [ -f "$D/epsp.conf" ] || printf 'library /root/eps-lib\nkeys auto\nlcxl3 auto\n' > "$D/epsp.conf"
 case ${1:-run} in
+  install) echo "epsp: project in $P (run it from the Bela IDE, make parameters CPPFLAGS=-std=c++17)" ;;
   build) make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" ;;
   stop)  make -C /root/Bela stop ;;
   *)     make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" run ;;
