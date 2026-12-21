@@ -2,8 +2,7 @@
 // order Peter set on 2026-12-21 (epsp-kommandos-2026-12-21.txt): everything that changes sample
 // data under WAVE, in groups (Page Up / Down), the command on R1 E1, its parameters on E2-E8.
 // Play runs it; then Track < / > compare OLD / NEW, Play keeps, Shift + Play cancels.
-// Not native yet (shown, NOT YET when run): WS INFORMATION, CHOP, SNAP TO ZERO, RESAMPLE WITH
-// EFFECT, COPY LAYER PARAMS, the INST, PITCH, ENV and FX commands.
+// Every command of the list is native (REDUCE TO SIMPLE and MAKE SCALE last, 2026-12-21).
 #include "eps_host.h"
 #include "eps_wave.h"
 #include "eps_envtpl.h"
@@ -26,12 +25,12 @@ namespace {
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
                  ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
-                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut };
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, PtDegs, PtDeg, PtDegInt, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
-               kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore,
-               kChop, kSnapZero, kCopyLayerParams, kResample };
+               kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore, kPtScale,
+               kChop, kSnapZero, kCopyLayerParams, kResample, kReduce };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -92,13 +91,13 @@ const std::vector<CmdDef> &notYet(const char *menu) {
                                        {"INST", "COPY INSTRUMENT", sp(kInstCopy), {Arg::ToTrack}},
                                        {"INST", "DELETE INSTRUMENT", sp(kInstDelete), {}},
                                        {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}},
-                                       {"INST", "REDUCE TO SIMPLE", -1, {}}};
+                                       {"INST", "REDUCE TO SIMPLE", sp(kReduce), {}}};
     static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", sp(kPtEdit), {Arg::PtKey, Arg::PtNote, Arg::PtFine}},
                                         {"PITCH", "COPY PITCH TABLE", sp(kPtCopy), {Arg::ToTrack}},
                                         {"PITCH", "DELETE PITCH TABLE", sp(kPtDelete), {}},
                                         {"PITCH", "EXTRAPOLATE", sp(kPtExtrapolate), {Arg::PtLo, Arg::PtHi}},
                                         {"PITCH", "MAKE EQUAL", sp(kPtEqual), {Arg::PtSteps, Arg::PtInterval, Arg::PtRoot}},
-                                        {"PITCH", "MAKE SCALE", -1, {}},
+                                        {"PITCH", "MAKE SCALE", sp(kPtScale), {Arg::PtDegs, Arg::PtDeg, Arg::PtDegInt, Arg::PtRoot}},
                                         {"PITCH", "LOAD SCALA", sp(kPtScala), {Arg::PtFile, Arg::PtRoot}},
                                         {"PITCH", "RESTORE TABLE", sp(kPtRestore), {}}};
     static std::vector<CmdDef> env = {{"ENV", "TEMPLATE", sp(kEnvTemplate), {Arg::Template}},
@@ -121,6 +120,37 @@ const std::vector<CmdDef> &cmdsOf(const char *menu) {
     if (!std::strcmp(menu, "WAVE")) return waveCmds();
     if (!std::strcmp(menu, "LAYER")) return layerCmds();
     return notYet(menu);
+}
+
+// REDUCE TO SIMPLE (EPS-SIMPLE: 1 sample, 1 layer): the selected layer with only the selected
+// wavesample, on every key (its root stays: it plays at the same pitch); the data of a copy is
+// taken over; the other layers and wavesamples go, every patch plays the layer.
+bool reduceToSimple(Instrument &in, int layer, int ws, std::string &err) {
+    if (layer < 0 || layer >= int(in.layers.size())) { err = "NO LAYER"; return false; }
+    auto it = in.waveSamples.find(ws);
+    if (it == in.waveSamples.end()) { err = "NO WS"; return false; }
+    WaveSample w = it->second;
+    const WaveSample *o = in.pcmOwner(w);
+    if (!o || o->pcm.empty()) { err = "NO SAMPLE DATA"; return false; }
+    if (w.copyOfWaveSample) {
+        w.pcm = o->pcm;
+        w.copyOfWaveSample = 0;
+        w.copyOfLayer = 0;
+        w.fileOffset = 0;
+        w.imageWord = 0;
+    }
+    w.keyLow = 21;
+    w.keyHigh = 108;
+    Layer l = in.layers[size_t(layer)];
+    l.index = 1;
+    for (uint8_t &k : l.keyMap) k = uint8_t(ws);
+    in.layers.assign(1, l);
+    in.waveSamples.clear();
+    in.waveSamples[ws] = w;
+    for (int &m : in.patches) m = 1;
+    in.keyDownLayers = 1;
+    in.keyUpLayers = 0;
+    return true;
 }
 
 const char *argName(Arg a) {
@@ -153,6 +183,9 @@ const char *argName(Arg a) {
         case Arg::PtInterval: return "INTERVAL";
         case Arg::PtRoot: return "ROOT";
         case Arg::PtFile: return "SCALA FILE";
+        case Arg::PtDegs: return "DEGREES";
+        case Arg::PtDeg: return "DEGREE";
+        case Arg::PtDegInt: return "INTERVAL";
         case Arg::ChopSens: return "SENS";
         case Arg::ChopLimit: return "LIMIT";
         case Arg::SnapWhich: return "POINTS";
@@ -224,6 +257,9 @@ std::string Host::cmdArgText(int k) {
         case Arg::PtInterval: return intervalText(pt_.interval);
         case Arg::PtRoot: return ptNoteName(pt_.root);
         case Arg::PtFile: return ptFiles_.empty() ? "NO .SCL FILES" : ptFiles_[size_t(std::clamp(pt_.file, 0, int(ptFiles_.size()) - 1))].first;
+        case Arg::PtDegs: ptDegrees(); return std::to_string(pt_.deg.size());
+        case Arg::PtDeg: ptDegrees(); return std::to_string(pt_.degPick + 1) + " OF " + std::to_string(pt_.deg.size());
+        case Arg::PtDegInt: ptDegrees(); return intervalText(pt_.deg[size_t(pt_.degPick)]);
         case Arg::ChopSens: return std::to_string(rec_.chopSens);
         case Arg::ChopLimit: return std::to_string(rec_.chopLimit);
         case Arg::SnapWhich: {
@@ -296,6 +332,20 @@ void Host::cmdArgStep(int k0, int d) {
         case Arg::PtInterval: pt_.interval = std::clamp(pt_.interval + s, 0, int(intervalList().size()) - 1); break;
         case Arg::PtRoot: pt_.root = std::clamp(pt_.root + s, 21, 108); break;
         case Arg::PtFile: pt_.file = std::clamp(pt_.file + s, 0, std::max(0, int(ptFiles_.size()) - 1)); break;
+        case Arg::PtDegs: {                            // MAKE SCALE: more degrees repeat the octave
+            ptDegrees();
+            const int n = std::clamp(int(pt_.deg.size()) + s, 1, 24);
+            pt_.deg.resize(size_t(n), intervalIndex(2, 1));
+            pt_.degPick = std::min(pt_.degPick, n - 1);
+            break;
+        }
+        case Arg::PtDeg: ptDegrees(); pt_.degPick = std::clamp(pt_.degPick + s, 0, int(pt_.deg.size()) - 1); break;
+        case Arg::PtDegInt: {
+            ptDegrees();
+            int &v = pt_.deg[size_t(pt_.degPick)];
+            v = std::clamp(v + s, 0, int(intervalList().size()) - 1);
+            break;
+        }
         case Arg::ChopSens: rec_.chopSens = std::clamp(rec_.chopSens + s, 1, 10); break;
         case Arg::ChopLimit: rec_.chopLimit = std::clamp(rec_.chopLimit + s, 2, 32); break;
         case Arg::SnapWhich: snapWhich_ = std::clamp(snapWhich_ + s, 0, 2); break;
@@ -388,7 +438,7 @@ void Host::cmdRun() {
     Sampler *s = tracks_[sel_].sampler.get();
     if (!c || cmdOld_) return;
     if (c->wave == -1) { pop(c->name, "NOT YET"); return; }
-    if (c->wave <= -2 && c->wave != sp(kChop)) { cmdSpecial(-2 - c->wave, c->name); return; }
+    if (c->wave <= -2 && c->wave != sp(kChop) && c->wave != sp(kReduce)) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
     // on a copy: the instrument as it plays stays until KEEP
@@ -421,6 +471,9 @@ void Host::cmdRun() {
                 ok = true;
             } else if (err.empty()) err = "NOTHING TO CHOP";
         }
+    } else if (c->wave == sp(kReduce)) {             // REDUCE TO SIMPLE: one layer, one wavesample
+        ok = reduceToSimple(base, layer, sel, err);
+        selLayer = 0;
     } else ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer);
     ok = ok && buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
     std::unique_ptr<Sampler> made;
@@ -589,7 +642,7 @@ void Host::cmdSpecial(int id, const char *name) {
             say("saved " + path);
             return;
         }
-        case kChop: return;                          // runs through cmdRun (OLD / NEW)
+        case kChop: case kReduce: return;            // run through cmdRun (OLD / NEW)
         case kResample: {                            // played and recorded in real time (eps_host_rec)
             if (!s) { pop(name, "NO INSTRUMENT"); return; }
             const Instrument &in = s->instrument();
@@ -635,7 +688,7 @@ void Host::cmdSpecial(int id, const char *name) {
             pop(name, "TO LAYER " + std::to_string(wargs_.toLayer + 1));
             return;
         }
-        case kPtEdit: case kPtCopy: case kPtDelete: case kPtExtrapolate: case kPtEqual: case kPtScala: case kPtRestore:
+        case kPtEdit: case kPtCopy: case kPtDelete: case kPtExtrapolate: case kPtEqual: case kPtScala: case kPtRestore: case kPtScale:
             ptRun(id, name);
             return;
         case kFxDelInst: {
@@ -670,6 +723,14 @@ PitchTable *Host::ptTable(bool make) {
         if (!createPitchTable(*in, editor_.layer, t, err)) { pop("PITCH TABLE", up20(err)); return nullptr; }
     }
     return t >= 0 ? &in->pitchTables[t] : nullptr;
+}
+
+void Host::ptDegrees() {
+    if (pt_.deg.empty()) {                           // just intonation over the root, as in eps~
+        static const int kJust[12][2] = {{16, 15}, {9, 8}, {6, 5}, {5, 4}, {4, 3}, {45, 32}, {3, 2}, {8, 5}, {5, 3}, {9, 5}, {15, 8}, {2, 1}};
+        for (const auto &j : kJust) pt_.deg.push_back(std::max(0, intervalIndex(j[0], j[1])));
+    }
+    pt_.degPick = std::clamp(pt_.degPick, 0, int(pt_.deg.size()) - 1);
 }
 
 void Host::ptBackup() {
@@ -739,6 +800,19 @@ void Host::ptRun(int id, const char *name) {
             equalPitchTable(*t, pt_.steps, intervalList()[size_t(pt_.interval)].cents(), pt_.root);
             ptTouched();
             pop(name, std::to_string(pt_.steps) + " STEPS");
+            return;
+        }
+        case kPtScale: {                             // MAKE SCALE: degree k at its interval over the root
+            PitchTable *t = ptTable(true);
+            if (!t) return;
+            ptDegrees();
+            ptBackup();
+            std::vector<double> dg;
+            for (int i : pt_.deg) dg.push_back(intervalList()[size_t(std::clamp(i, 0, int(intervalList().size()) - 1))].cents());
+            scalePitchTable(*t, dg, pt_.root);
+            t->name = "SCALE " + std::to_string(pt_.deg.size());
+            ptTouched();
+            pop(name, std::to_string(pt_.deg.size()) + " DEGREES");
             return;
         }
         case kPtScala: {

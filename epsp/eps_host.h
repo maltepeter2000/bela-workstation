@@ -154,7 +154,11 @@ private:
     static std::string up20(const std::string &s);
     void cmdSpecial(int id, const char *name);
     // pitch tables (PITCH commands)
-    struct PtArgs { int key = 60, lo = 60, hi = 72, steps = 12, interval = 0, root = 60, file = 0; } pt_;
+    struct PtArgs {
+        int key = 60, lo = 60, hi = 72, steps = 12, interval = 0, root = 60, file = 0;
+        std::vector<int> deg;                // MAKE SCALE: the interval (list index) of each degree
+        int degPick = 0;                     // the degree shown on E3 (0 = degree 1)
+    } pt_;
     std::vector<std::pair<std::string, std::string>> ptFiles_;   // SCALES/*.scl: name, path
     PitchTable ptPrev_[8];
     int ptPrevLayer_ = 0;
@@ -164,6 +168,7 @@ private:
     static std::string ptNoteName(int n);
     PitchTable *ptTable(bool make = false);
     void ptBackup();
+    void ptDegrees();                    // MAKE SCALE: the degrees (just 12 at first)
     void ptTouched();
     void ptScanFiles();
     void ptRun(int id, const char *name);
