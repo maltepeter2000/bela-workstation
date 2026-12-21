@@ -22,6 +22,40 @@ REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 WT = os.path.join(REPO, "build", "native-branch")
 BRANCH = "native"
 FILES = {"eps_bench": os.path.join(REPO, "build", "bela-gem", "eps_bench")}   # name -> built file
+EPS = os.path.join(REPO, "instruments", "eps")
+
+
+def engine_sources():
+    """The engine's .cpp files as the Makefile lists them (ENGINE), and every header / .inc."""
+    mk = open(os.path.join(EPS, "pd", "Makefile")).read()
+    line = next(l for l in mk.splitlines() if l.startswith("ENGINE = "))
+    cpps = [os.path.join(EPS, "pd", f) for f in line.split("=", 1)[1].split()]
+    eng = os.path.join(EPS, "pd", "engine")
+    rest = [os.path.join(eng, f) for f in sorted(os.listdir(eng)) if f.endswith((".h", ".inc"))]
+    return cpps + rest
+
+
+def epsp_project(dst):
+    """The Bela project epsp: render.cpp, the engine, Musashi (flat, as the Bela builds a project
+    folder); m68kfpu.c becomes .inc (m68kcpu.c includes it, the Bela would also build it alone)
+    and the instruction hook is on in m68kconf.h (eps_fx needs it)."""
+    os.makedirs(dst)
+    shutil.copy2(os.path.join(EPS, "native", "bela", "render.cpp"), dst)
+    for f in engine_sources():
+        shutil.copy2(f, dst)
+    mus = os.path.join(EPS, "third_party", "musashi")
+    for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
+        shutil.copy2(os.path.join(mus, f), dst)
+    shutil.copy2(os.path.join(mus, "m68kfpu.c"), os.path.join(dst, "m68kfpu.inc"))
+    cpu = os.path.join(dst, "m68kcpu.c")
+    t = open(cpu).read()
+    assert '#include "m68kfpu.c"' in t
+    open(cpu, "w").write(t.replace('#include "m68kfpu.c"', '#include "m68kfpu.inc"'))
+    conf = os.path.join(dst, "m68kconf.h")
+    t = open(conf).read()
+    old = "#define M68K_INSTRUCTION_HOOK       M68K_OPT_OFF"
+    assert old in t
+    open(conf, "w").write(t.replace(old, "#define M68K_INSTRUCTION_HOOK       M68K_OPT_ON"))
 
 README = """# bela-workstation native (Bela Gem)
 
@@ -59,6 +93,19 @@ line "compiled" gives its time, the line below it whether its output is the inte
 the bit. The first run compiles every effect (several seconds each); later runs take them
 from the cache.
 
+## epsp: the native EPS Performance System (first version)
+
+Stop the running Bela project first. Then on the Bela:
+
+    sh /root/eps-native/epsp.sh          # build (first time: a few minutes) and run
+    sh /root/eps-native/epsp.sh stop
+
+It plays the tracks of EPS instruments from `/root/eps-lib` with the EPS effect, notes from
+the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on outputs 1-2.
+`/root/eps-native/epsp.conf` (made on the first run) names the ports: `keys hw:1,0,0`,
+`lcxl3 hw:2,0,1`; `amidi -l` lists them. What it can do so far: the project doc
+lcxl3-surface.md; the command pages, SAMPLE, SAVE and the plugins are not native yet.
+
 Contents: {contents}
 """
 
@@ -83,8 +130,26 @@ HOST=${1:-root@bela-multi.local}
 DIR=/root/eps-native
 cd "$(dirname "$0")" || exit 1
 ssh "$HOST" "mkdir -p $DIR" || exit 1
-git ls-files | tar cf - -T - | ssh "$HOST" "tar xf - -C $DIR && chmod +x $DIR/eps_bench" || exit 1
+git ls-files | tar cf - -T - | ssh "$HOST" "rm -rf $DIR/epsp && tar xf - -C $DIR && chmod +x $DIR/eps_bench" || exit 1
 echo "bela-sync: -> $HOST:$DIR"
+"""
+
+
+EPSP = r"""#!/bin/sh
+# usage: sh epsp.sh [build|run|stop]   (default: run)
+# The native EPSP: copies the project epsp to /root/Bela/projects/epsp, builds it there (C++17)
+# and runs it. The first build takes a few minutes. Settings: /root/eps-native/epsp.conf
+# (library, keys <port>, lcxl3 <port>, gain); ports: amidi -l.
+D=$(cd "$(dirname "$0")" && pwd)
+P=/root/Bela/projects/epsp
+mkdir -p "$P"
+cp "$D"/epsp/* "$P"/
+[ -f "$D/epsp.conf" ] || printf 'library /root/eps-lib\nkeys hw:1,0,0\nlcxl3 hw:2,0,1\n' > "$D/epsp.conf"
+case ${1:-run} in
+  build) make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" ;;
+  stop)  make -C /root/Bela stop ;;
+  *)     make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" run ;;
+esac
 """
 
 
@@ -119,13 +184,14 @@ def main():
     for n, src in FILES.items():
         shutil.copy2(src, os.path.join(WT, n))
         os.chmod(os.path.join(WT, n), 0o755)
-    for name, text in (("bench.sh", BENCH), ("bela-sync.sh", SYNC)):
+    epsp_project(os.path.join(WT, "epsp"))
+    for name, text in (("bench.sh", BENCH), ("bela-sync.sh", SYNC), ("epsp.sh", EPSP)):
         p = os.path.join(WT, name)
         open(p, "w").write(text)
         os.chmod(p, os.stat(p).st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     open(os.path.join(WT, "README.md"), "w").write(
-        README.replace("{contents}", ", ".join(["`" + n + "`" for n in FILES] + ["`bench.sh`", "`bela-sync.sh`"])))
-    open(os.path.join(WT, ".gitignore"), "w").write("bench-*.txt\nesp-cache/\n.DS_Store\n")
+        README.replace("{contents}", ", ".join(["`" + n + "`" for n in FILES] + ["`bench.sh`", "`bela-sync.sh`", "`epsp.sh`", "`epsp/`"])))
+    open(os.path.join(WT, ".gitignore"), "w").write("bench-*.txt\nesp-cache/\nepsp.conf\n.DS_Store\n")
     head = run("git", "rev-parse", "--short", "HEAD")
     open(os.path.join(WT, "VERSION"), "w").write(f"eps-native {head}\n")
     run("git", "add", "-A", cwd=WT)

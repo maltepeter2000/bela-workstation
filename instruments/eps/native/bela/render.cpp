@@ -1,0 +1,163 @@
+// epsp — the EPS Performance System as a native Bela project (Bela Gem), no Pd.
+// The host (engine/eps_host) plays 16 tracks of EPS instruments with the EPS effect; the
+// Launch Control XL 3 (its DAW port) is the surface, the keyboard (Launchkey, Cirklon ...)
+// sends notes. dist_native.py puts this file, the engine and Musashi into one project folder;
+// the Bela builds it (make parameter CPPFLAGS=-std=c++17).
+//
+// Configuration: /root/eps-native/epsp.conf, one setting a line (defaults in brackets):
+//   library <folder>      the library, also ROM and OS for the effects   [/root/eps-lib]
+//   keys <port>           the keyboard's MIDI port, several lines allowed [hw:1,0,0]
+//   lcxl3 <port>          the LCXL3's DAW port                            [hw:2,0,1]
+//   gain <factor>         output gain                                     [1]
+// Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
+
+#include <Bela.h>
+#include <libraries/Midi/Midi.h>
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "eps_host.h"
+
+namespace {
+
+struct Conf {
+    std::string library = "/root/eps-lib";
+    std::vector<std::string> keys;
+    std::string lcxl3 = "hw:2,0,1";
+    float gain = 1.f;
+};
+
+Conf readConf(const std::string &path) {
+    Conf c;
+    std::ifstream f(path);
+    std::string line;
+    while (std::getline(f, line)) {
+        std::istringstream s(line);
+        std::string k, v;
+        if (!(s >> k >> v) || k[0] == '#') continue;
+        if (k == "library") c.library = v;
+        else if (k == "keys") c.keys.push_back(v);
+        else if (k == "lcxl3") c.lcxl3 = v;
+        else if (k == "gain") c.gain = std::stof(v);
+    }
+    if (c.keys.empty()) c.keys.push_back("hw:1,0,0");
+    return c;
+}
+
+// A running MIDI parser over the raw bytes of a port (running status; SysEx skipped).
+struct Parser {
+    int status = 0, need = 0, have = 0, d[2] = {0, 0};
+    bool sysex = false;
+    template <class F> void feed(int b, F out) {
+        if (b == 0xF0) { sysex = true; return; }
+        if (b == 0xF7) { sysex = false; return; }
+        if (sysex || b >= 0xF8) return;               // SysEx bytes, real time
+        if (b & 0x80) {
+            status = b;
+            have = 0;
+            const int t = b & 0xF0;
+            need = (t == 0xC0 || t == 0xD0) ? 1 : (b >= 0xF0 ? 0 : 2);
+            return;
+        }
+        if (!status || !need) return;
+        d[have++] = b;
+        if (have < need) return;
+        have = 0;
+        out(status, d[0], need > 1 ? d[1] : 0);
+    }
+};
+
+Conf gConf;
+std::unique_ptr<eps::Host> gHost;
+std::vector<std::unique_ptr<Midi>> gKeys;
+std::unique_ptr<Midi> gLcx;
+std::thread gControl;
+std::atomic<bool> gRun{false};
+
+double nowMs() {
+    using namespace std::chrono;
+    return duration<double, std::milli>(steady_clock::now().time_since_epoch()).count();
+}
+
+// The control thread: MIDI in, the surface, the effect's real-time routine. Not the audio thread.
+void control() {
+    std::vector<Parser> keyParsers(gKeys.size());
+    Parser lcxParser;
+    bool started = false;
+    const double t0 = nowMs();
+    while (gRun.load()) {
+        for (size_t k = 0; k < gKeys.size(); ++k)
+            for (int b; (b = gKeys[k]->getInput()) >= 0;)
+                keyParsers[k].feed(b, [](int s, int a, int c) { gHost->midi(s, a, c); });
+        if (gLcx) {
+            if (!started && nowMs() - t0 > 500) { gHost->lcxStart(); started = true; }
+            for (int b; (b = gLcx->getInput()) >= 0;)
+                lcxParser.feed(b, [](int s, int a, int c) { gHost->lcxIn(s, a, c, nowMs()); });
+        }
+        gHost->tick(nowMs());
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+}
+
+}  // namespace
+
+bool setup(BelaContext *context, void *) {
+    gConf = readConf("/root/eps-native/epsp.conf");
+    eps::HostConfig cfg;
+    cfg.sampleRate = context->audioSampleRate;
+    cfg.maxBlock = int(context->audioFrames);
+    cfg.library = gConf.library;
+    gHost.reset(new eps::Host(cfg));
+    gHost->log = [](const std::string &s) { std::printf("epsp: %s\n", s.c_str()); };
+    std::printf("epsp: library %s, effects %s\n", gConf.library.c_str(), gHost->fxSystem() ? "on" : "off (no ROM / OS)");
+    for (const std::string &p : gConf.keys) {
+        std::unique_ptr<Midi> m(new Midi());
+        if (m->readFrom(p.c_str()) > 0) {
+            m->enableParser(false);
+            std::printf("epsp: keys on %s\n", p.c_str());
+            gKeys.push_back(std::move(m));
+        } else std::printf("epsp: no MIDI on %s\n", p.c_str());
+    }
+    gLcx.reset(new Midi());
+    if (gLcx->readFrom(gConf.lcxl3.c_str()) > 0 && gLcx->writeTo(gConf.lcxl3.c_str()) > 0) {
+        gLcx->enableParser(false);
+        std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
+        gHost->toSurface = [](const std::vector<uint8_t> &b) {
+            std::vector<midi_byte_t> v(b.begin(), b.end());
+            gLcx->writeOutput(v.data(), (unsigned int)v.size());
+        };
+    } else {
+        std::printf("epsp: no Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
+        gLcx.reset();
+    }
+    gRun.store(true);
+    gControl = std::thread(control);
+    return true;
+}
+
+void render(BelaContext *context, void *) {
+    const int n = int(context->audioFrames);
+    static std::vector<float> l, r;
+    if (int(l.size()) < n) { l.assign(size_t(n), 0.f); r.assign(size_t(n), 0.f); }
+    gHost->render(l.data(), r.data(), n);
+    for (int i = 0; i < n; ++i) {
+        audioWrite(context, i, 0, l[size_t(i)] * gConf.gain);
+        if (context->audioOutChannels > 1) audioWrite(context, i, 1, r[size_t(i)] * gConf.gain);
+    }
+}
+
+void cleanup(BelaContext *, void *) {
+    gRun.store(false);
+    if (gControl.joinable()) gControl.join();
+    gKeys.clear();
+    gLcx.reset();
+    gHost.reset();
+}

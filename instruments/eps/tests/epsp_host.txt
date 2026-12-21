@@ -1,0 +1,38 @@
+# The native host (engine/eps_host) with the LCXL3 surface: make test runs this on the fixtures.
+lcxstart
+expect shown EMPTY
+load 1 $LIB/test.efe 1
+lcx 182 30 1
+expect shown TEST SYNTH
+midi 144 60 100
+wait 300
+midi 128 60 0
+wait 200
+expectpeak 0.005 0.5
+# EDIT: FILTER, CUT 1 down, the overlay shows its value
+lcx 182 30 2
+lcx 176 41 127
+expect shown FILTER
+lcx 191 78 63
+expect pop 79
+lcx 191 78 63
+expect pop 78
+# again: the names of row 1
+lcx 176 41 127
+# PERFORM (transwave instrument): the macro CUT 2 / REZO, FILTER MOD SOURCE from ENV2 down
+lcx 176 49 127
+expect shown PERFORM TW
+lcx 191 87 66
+expect pop 92
+lcx 191 88 63
+expect pop ENV1
+# INST: ENGINE to CLASSIC
+lcx 176 37 127
+lcx 191 94 65
+expect pop CLASSIC
+# TRACK MODE: fader 1 = volume of track 1
+lcx 182 30 1
+lcx 191 13 0
+expect pop 0
+midi 144 60 100
+wait 200

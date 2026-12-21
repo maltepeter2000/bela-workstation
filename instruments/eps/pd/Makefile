@@ -7,7 +7,7 @@
 # Needs no data files to build. To play, put Ensoniq instruments (EFE) or disk images
 # (IMG, EDE, EDA, GKH) into a folder eps/ beside your patch (or beside the external).
 
-ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
+ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/eps_host.cpp engine/eps_host_lcx.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
 # the 68000 of the effect machine (Musashi, MIT; C): compiled as C, linked in
 MUSASHI = ../third_party/musashi/m68kcpu.c ../third_party/musashi/m68kops.c
 MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
@@ -124,6 +124,8 @@ test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	../build/test_ptable
 	$(CXX) $(SAN) -o ../build/test_lcxl3 $(TESTDIR)/test_lcxl3.cpp engine/eps_lcxl3.cpp
 	../build/test_lcxl3
+	$(CXX) $(SAN) -o ../build/epsp_script_t ../native/epsp_script.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	../build/epsp_script_t $(TESTDIR)/epsp_host.txt ../build/epsp_host.wav $(FIX)
 	$(CXX) $(SAN) -o ../build/test_surface $(TESTDIR)/test_surface.cpp engine/eps_surface.cpp
 	../build/test_surface
 	$(CXX) $(SAN) -o ../build/test_fxcat $(TESTDIR)/test_fxcat.cpp
@@ -151,6 +153,7 @@ tools: $(ENGINE) $(MUSASHI_O)
 	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
 	$(CXX) -std=c++17 -O2 -Iengine -o ../build/esp_fuzz $(TESTDIR)/esp_fuzz.cpp engine/es5510.cpp $(ESPC) -pthread -ldl
 	$(CXX) -std=c++17 -O2 -o ../build/demo_engines $(TESTDIR)/demo_engines.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/epsp_script ../native/epsp_script.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
 
 # eps_bench for the Bela Gem (cross-built like bela-gem): ../../../build/bela-gem/eps_bench
 bench-gem: $(SOURCES) $(ESPC) $(TESTDIR)/eps_bench.cpp

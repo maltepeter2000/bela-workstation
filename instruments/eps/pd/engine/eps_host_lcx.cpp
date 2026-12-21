@@ -1,0 +1,441 @@
+// eps_host_lcx — the Launch Control XL 3 surface of the native host (was eps_lcx.inc in eps~):
+// cells, macros, mixer, browser, display and LEDs. The surface's state machine is eps_lcxl3.
+// Not native yet (shown as NOT YET): the command pages, SAMPLE, the FX track, ENV TYPE / SCALE.
+#include "eps_host.h"
+#include "eps_wave.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
+
+namespace eps {
+
+namespace {
+std::string up(std::string s, size_t n) {
+    for (char &c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s.size() > n ? s.substr(0, n) : s;
+}
+const char *const kDest[5] = {"PITCH", "FILTER", "AMP", "PAN", "LOOP"};
+const char *const kLh[5] = {"e_l0h", "e_l1h", "e_l2h", "e_l3h", "e_l4h"};
+const char *const kLs[5] = {"e_l0s", "e_l1s", "e_l2s", "e_l3s", "e_l4s"};
+int amtStep(int d) { return d * (std::abs(d) >= 3 ? 4 : 1); }
+std::vector<std::string> words(const std::string &s) {
+    std::vector<std::string> w;
+    std::string cur;
+    for (char c : s) { if (c == ' ') { w.push_back(cur); cur.clear(); } else cur += c; }
+    w.push_back(cur);
+    return w;
+}
+}  // namespace
+
+void Host::send(const Lcx3::Bytes &b) { if (toSurface && !b.empty()) toSurface(b); }
+void Host::send(const std::vector<Lcx3::Bytes> &v) { for (const auto &b : v) send(b); }
+
+void Host::show(const std::string &title, const std::string &name, const std::string &value) {
+    shownTitle = up(title, 20);
+    shownName = up(name, 20);
+    shownValue = up(value, 20);
+    send(Lcx3::layout(Lcx3::kStationary, 2));
+    send(Lcx3::text(Lcx3::kStationary, 0, shownTitle));
+    send(Lcx3::text(Lcx3::kStationary, 1, shownName));
+    send(Lcx3::text(Lcx3::kStationary, 2, shownValue));
+    send(Lcx3::layout(Lcx3::kStationary, 31));
+}
+
+void Host::pop(const std::string &name, const std::string &value) {
+    popName = up(name, 20);
+    popValue = up(value, 20);
+    send(Lcx3::layout(Lcx3::kOverlay, 1));
+    send(Lcx3::text(Lcx3::kOverlay, 0, popName));
+    send(Lcx3::text(Lcx3::kOverlay, 1, popValue));
+    send(Lcx3::layout(Lcx3::kOverlay, 31));
+}
+
+void Host::showMenu() {
+    const Track &T = tracks_[sel_];
+    const std::string inst = T.sampler ? T.name : "EMPTY";
+    if (lcx_.mode == Lcx3::Track) {
+        static const char *const kPage[4] = {"SENDS", "INSERTS", "PAN MIDI", "OUTPUT FX"};
+        show("TRACK " + std::to_string(sel_ + 1) + (lcx_.group() ? "  9-16" : "  1-8"), inst,
+             kPage[std::clamp(lcx_.mixPage, 0, 3)]);
+        return;
+    }
+    std::string ctx = "T" + std::to_string(sel_ + 1);
+    if (T.sampler)
+        ctx += " L" + std::to_string(editor_.layer + 1) + " WS" + std::to_string(editor_.wsPosition(T.sampler->instrument()));
+    std::string title = lcx_.current().title;
+    if (!std::strcmp(lcx_.current().id, "ENV")) title = "ENV" + std::to_string(lcx_.env + 1);
+    show(ctx, title, inst);
+}
+
+void Host::showLegend(int row) {
+    send(Lcx3::layout(Lcx3::kStationary, 3));
+    send(Lcx3::text(Lcx3::kStationary, 0, up(std::string(lcx_.current().title) + " R" + std::to_string(row), 20)));
+    for (int e = 0; e < 8; ++e) {
+        const LcxCell &c = lcx_.cell(row - 1, e);
+        send(Lcx3::text(Lcx3::kStationary, 1 + e, c.kind ? up(c.name, 12) : "-"));
+    }
+    send(Lcx3::layout(Lcx3::kStationary, 31));
+}
+
+void Host::leds(bool force) {
+    const auto v = lcx_.ledBytes(lcx_.status);
+    for (size_t i = 0; i < v.size(); ++i)
+        if (force || i >= leds_.size() || leds_[i] != v[i]) send(v[i]);
+    leds_ = v;
+}
+
+void Host::fit() {
+    Lcx3::InstType t = Lcx3::Standard;
+    if (const Sampler *s = tracks_[sel_].sampler.get())
+        for (const auto &w : s->instrument().waveSamples)
+            if (w.second.waveModType() == 6) t = Lcx3::Transwave;
+    if (t == lcx_.instType) return;
+    lcx_.instType = t;
+    const char *id = lcx_.current().id;
+    if (!std::strcmp(id, "PS") || !std::strcmp(id, "PT")) lcx_.menu = Lcx3::findMenu(t == Lcx3::Transwave ? "PT" : "PS");
+}
+
+// ---- parameters ---------------------------------------------------------------------------
+
+int Host::get(const char *name) {
+    const int id = Editor::find(name);
+    Instrument *in = editInstrument();
+    return id < 0 || !in ? 0 : editor_.value(*in, id);
+}
+void Host::set(const char *name, int v) {
+    const int id = Editor::find(name);
+    Instrument *in = editInstrument();
+    if (id < 0 || !in) return;
+    const EditParam &p = kEditParams[id];
+    editor_.setValue(*in, id, std::clamp(v, p.lo, p.hi));
+}
+std::string Host::text(const char *name) {
+    const int id = Editor::find(name);
+    Instrument *in = editInstrument();
+    return id < 0 || !in ? "--" : editor_.text(*in, id);
+}
+
+std::string Host::cellText(const LcxCell &c) {
+    if (c.kind == 'e') return text(c.target);
+    if (c.kind == 'f') {
+        const int k = std::atoi(c.target);
+        if (!fx_.m.loaded() || k >= int(fx_.m.params().size())) return "--";
+        const auto &p = fx_.m.params()[size_t(k)];
+        if (!p.items.empty() && p.value - p.lo >= 0 && p.value - p.lo < int(p.items.size())) return p.items[size_t(p.value - p.lo)];
+        return std::to_string(p.value);
+    }
+    if (c.kind == 'c' && !std::strcmp(c.target, "alf")) return autoLoop_ ? "ON" : "OFF";
+    return "NOT YET";
+}
+
+namespace {
+struct Route { const char *src, *amt, *amt2; };
+Route route(int dest, int src) {
+    switch (dest) {
+        case 0: return src == kSrcLfo ? Route{nullptr, "w_plfo", nullptr}
+                     : src == kSrcEnv1 ? Route{nullptr, "w_penv", nullptr} : Route{"w_psrc", "w_pamt", nullptr};
+        case 1: return {"w_fsrc1", "w_famt1", "w_famt2"};
+        case 2: return {"w_asrc", "w_aamt", nullptr};
+        case 3: return {"w_pnsrc", "w_pnamt", nullptr};
+        default: return {"w_wmsrc", "w_wmamt", nullptr};
+    }
+}
+}  // namespace
+
+int Host::routeStep(int dest, int src, int d) {
+    const Route r = route(dest, src);
+    if (r.src) {                                     // the slot: the last control turned wins
+        set(r.src, src);
+        if (dest == 1) set("w_fsrc2", src);
+    }
+    if (d) {
+        const int v = get(r.amt) + amtStep(d);
+        set(r.amt, v);
+        if (r.amt2) set(r.amt2, v);
+    }
+    return get(r.amt);
+}
+
+int Host::velStep(int env, int d) {
+    const int was = editor_.env;
+    editor_.env = env;
+    int k = 0;
+    for (int i = 0; i < 5; ++i) k = std::max(k, get(kLh[i]) - get(kLs[i]));
+    if (d) {
+        k = std::clamp(k + amtStep(d), 0, 127);
+        for (int i = 0; i < 5; ++i) set(kLs[i], std::max(0, get(kLh[i]) - k));
+    }
+    editor_.env = was;
+    return k;
+}
+
+int Host::levelStep(int env, int d) {
+    const int was = editor_.env;
+    editor_.env = env;
+    int peak = 0;
+    for (int i = 0; i < 5; ++i) peak = std::max(peak, get(kLh[i]));
+    if (d && peak > 0) {
+        const int to = std::clamp(peak + amtStep(d), 1, 127);
+        for (int i = 0; i < 5; ++i) {
+            set(kLh[i], (get(kLh[i]) * to + peak / 2) / peak);
+            set(kLs[i], (get(kLs[i]) * to + peak / 2) / peak);
+        }
+        peak = to;
+    }
+    editor_.env = was;
+    return peak;
+}
+
+std::string Host::macro(const std::string &m, int d, std::string &name) {
+    Lcx3 &L = lcx_;
+    Sampler *s = tracks_[sel_].sampler.get();
+    if (!s) return "--";
+    if (m == "cut2res") {
+        const bool res = get("w_fmode") == 4;
+        const char *p = res ? "w_res" : "w_cut2";
+        name = res ? "RESONANCE" : "CUT 2";
+        set(p, get(p) + amtStep(d));
+        return text(p);
+    }
+    if (m == "mono") { set("l_glmode", get("l_glmode") + (d > 0 ? 1 : -1)); return text("l_glmode"); }
+    if (m == "fmsrc") {
+        L.fmSrc = std::clamp(L.fmSrc + (d > 0 ? 1 : -1), 0, kSrcCount - 1);
+        if (L.fmSrc != kSrcEnv2) { set("w_fsrc1", L.fmSrc); set("w_fsrc2", L.fmSrc); }
+        return modSourceName(L.fmSrc);
+    }
+    if (m == "fmamt") {
+        name = std::string("FILT ") + modSourceName(L.fmSrc);
+        if (L.fmSrc == kSrcEnv2) {
+            const int v = get("w_env1") + amtStep(d);
+            set("w_env1", v);
+            set("w_env2", v);
+            return text("w_env1");
+        }
+        routeStep(1, L.fmSrc, d);
+        return text("w_famt1");
+    }
+    if (m == "fkey") {
+        const int v = get("w_key1") + amtStep(d);
+        set("w_key1", v);
+        set("w_key2", v);
+        return text("w_key1");
+    }
+    if (m == "lfodest" || m == "envmoddest") {
+        int &dst = m == "lfodest" ? L.lfoDest : L.envDest;
+        dst = std::clamp(dst + (d > 0 ? 1 : -1), 0, 4);
+        return kDest[dst];
+    }
+    if (m == "lfodepth" || m == "envmodamt") {
+        const bool lfo = m == "lfodepth";
+        const int dst = lfo ? L.lfoDest : L.envDest;
+        const int src = lfo ? kSrcLfo : kSrcEnv1;
+        name = std::string(lfo ? "LFO>" : "ENV1>") + kDest[dst];
+        if (lfo && get("w_ldepth") == 0) set("w_ldepth", 127);   // an LFO that moves
+        routeStep(dst, src, d);
+        return text(route(dst, src).amt);
+    }
+    if (m == "keylevel" || m == "envvel") return std::to_string(velStep(m == "keylevel" ? 2 : L.env, d));
+    if (m == "envlevel") return std::to_string(levelStep(L.env, d));
+    if (m == "envview") {
+        L.envView = std::clamp(L.envView + (d > 0 ? 1 : -1), 0, 2);
+        static const char *const kV[3] = {"HARD", "SOFT", "BOTH"};
+        return kV[L.envView];
+    }
+    if (m.size() == 5 && m.compare(0, 4, "envl") == 0) {
+        const int i = std::clamp(m[4] - '0', 0, 4);
+        const int was = editor_.env;
+        editor_.env = L.env;
+        if (L.envView != 1) set(kLh[i], get(kLh[i]) + amtStep(d));
+        if (L.envView != 0) set(kLs[i], get(kLs[i]) + amtStep(d));
+        const int shown = get(L.envView == 1 ? kLs[i] : kLh[i]);
+        editor_.env = was;
+        name = "L" + std::to_string(i) + (L.envView == 1 ? " SOFT" : L.envView == 2 ? " BOTH" : " HARD");
+        return std::to_string(shown);
+    }
+    static const char *const kP[4] = {"00", "0*", "*0", "**"};
+    if (m == "patchview") {
+        L.patchView = std::clamp(L.patchView + (d > 0 ? 1 : -1), 0, 3);
+        return kP[L.patchView];
+    }
+    if (m == "inpatch") {
+        static const char *const kIn[4] = {"l_in00", "l_in0x", "l_inx0", "l_inxx"};
+        const char *p = kIn[std::clamp(L.patchView, 0, 3)];
+        set(p, d > 0 ? 1 : 0);
+        name = std::string("IN ") + kP[L.patchView];
+        return get(p) ? "ON" : "OFF";
+    }
+    if (m == "insttype") {
+        if (d > 0) set("w_wmtype", 7);
+        else {
+            const int was = editor_.ws;
+            for (const auto &w : s->editInstrument().waveSamples) {
+                editor_.ws = w.first;
+                if (get("w_wmtype") == 7) set("w_wmtype", 0);
+            }
+            editor_.ws = was;
+        }
+        fit();
+        return L.instType == Lcx3::Transwave ? "TRANSWAVE" : "STANDARD";
+    }
+    if (m == "engine") {
+        static const char *const kE[3] = {"EPS", "CLASSIC", "MIRAGE"};
+        const int e = std::clamp(s->engine() + (d > 0 ? 1 : -1), 0, 2);
+        s->setEngine(e);
+        return kE[e];
+    }
+    return "NOT YET";                                // ENV TYPE / SCALE: the morph comes next
+}
+
+void Host::cell(int row, int enc, int d) {
+    const LcxCell &c = lcx_.cell(row, enc);
+    Instrument *in = editInstrument();
+    std::string name = c.name, val;
+    if (c.kind == '-') val = "NOT YET";
+    else if (c.kind == 'm') val = macro(c.target, d, name);
+    else if (c.kind == 'e') {
+        const int id = Editor::find(c.target);
+        if (in && id >= 0) {
+            editor_.step(*in, id, d, std::abs(d) >= 3);
+            const std::string pn = c.target;
+            if (autoLoop_ && (pn == "w_lend" || pn == "w_lendf" || pn == "w_lst" || pn == "w_lstf"))
+                autoLoopSnap(*in, editor_.ws, pn == "w_lend" || pn == "w_lendf");
+        }
+        val = cellText(c);
+    } else if (c.kind == 'f') {
+        const int k = std::atoi(c.target);
+        if (fx_.m.loaded() && k < int(fx_.m.params().size())) {
+            const auto &p = fx_.m.params()[size_t(k)];
+            fx_.m.setParam(k, std::clamp(p.value + d, p.lo, p.hi));
+            name = p.name;
+        }
+        val = cellText(c);
+    } else if (c.kind == 'c' && !std::strcmp(c.target, "alf")) {
+        autoLoop_ = d > 0;
+        val = cellText(c);
+    } else val = "NOT YET";
+    pop(name, val);
+}
+
+void Host::mix(int row, int k, int d) {
+    const LcxCell &c = kLcxMixer[lcx_.mixPage].row[row];
+    if (!c.kind) return;
+    if (c.kind == '-') { pop(c.name, "NOT YET"); return; }
+    Track &T = tracks_[k];
+    const std::string n = c.target;
+    std::string val;
+    if (n.compare(0, 4, "send") == 0) {
+        int &v = T.send[n[4] - '1'];
+        v = std::clamp(v + amtStep(d), 0, 127);
+        val = std::to_string(v);
+    } else if (n == "pan") {
+        T.pan = std::clamp(T.pan + amtStep(d), -64, 63);
+        val = std::to_string(T.pan);
+    } else if (n == "ch") {
+        T.channel = std::clamp(T.channel + (d > 0 ? 1 : -1), 0, 16);
+        val = T.channel ? std::to_string(T.channel) : "SELECTED";
+    } else if (n == "mout") {
+        T.mout = std::clamp(T.mout + (d > 0 ? 1 : -1), 0, 16);
+        val = T.mout ? std::to_string(T.mout) : "OFF";
+    } else if (n == "out") {
+        T.out = std::clamp(T.out + (d > 0 ? 1 : -1), 0, 3);
+        static const char *const kO[4] = {"WS BUS", "FX1", "DRY", "AUX"};
+        val = kO[T.out];
+    } else if (n == "fx") {
+        T.fx = d > 0;
+        val = T.fx ? "ON" : "OFF";
+    }
+    pop("T" + std::to_string(k + 1) + " " + c.name, val);
+}
+
+// ---- the surface's messages ---------------------------------------------------------------
+
+void Host::lcxStart() {
+    std::lock_guard<std::mutex> g(mu_);
+    send(lcx_.start());
+    fit();
+    leds(true);
+    showMenu();
+}
+
+void Host::lcxIn(int status, int d1, int d2, double nowMs) {
+    Lcx3::Out o;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        o = lcx_.input(status, d1, d2, nowMs);
+    }
+    lcxDo(o);
+}
+
+void Host::lcxDo(const Lcx3::Out &o) {
+    send(o.midi);
+    for (const std::string &act : o.acts) {
+        const auto w = words(act);
+        const std::string &a = w[0];
+        const int n1 = w.size() > 1 ? std::atoi(w[1].c_str()) : 0;
+        const int n2 = w.size() > 2 ? std::atoi(w[2].c_str()) : 0;
+        const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
+        // what changes the selection or loads takes the lock itself
+        if (a == "@track") { select(n1); std::lock_guard<std::mutex> g(mu_); showMenu(); continue; }
+        if (a == "@trackstep") { select(std::clamp(sel_ + n1, 0, kTracks - 1)); std::lock_guard<std::mutex> g(mu_); lcx_.track = sel_; showMenu(); continue; }
+        if (a == "@open" || a == "@up") {
+            const std::string was = tracks_[sel_].file + tracks_[sel_].name;
+            if (a == "@open") browseOpen(); else browseUp();
+            std::lock_guard<std::mutex> g(mu_);
+            const bool loaded = tracks_[sel_].file + tracks_[sel_].name != was;
+            if (!loaded && pick_ >= 0 && pick_ < int(items_.size()))   // a folder opened: what is chosen in it
+                show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
+            else showMenu();
+            continue;
+        }
+        std::lock_guard<std::mutex> g(mu_);
+        if (a == "@cell") cell(n1, n2, n3);
+        else if (a == "@mix") mix(n1, n2, n3);
+        else if (a == "@vol") {
+            tracks_[size_t(n1)].vol = std::clamp(n2, 0, 127);
+            pop("T" + std::to_string(n1 + 1) + " VOLUME", std::to_string(n2));
+        } else if (a == "@fader") {
+            const LcxCell &c = lcx_.cell(0, n1);
+            Instrument *in = editInstrument();
+            const int id = c.kind == 'e' ? Editor::find(c.target) : -1;
+            if (in && id >= 0) { editor_.set127(*in, id, n2); pop(c.name, text(c.target)); }
+        } else if (a == "@ws" || a == "@layer") {
+            if (const Sampler *s = tracks_[sel_].sampler.get()) {
+                const Instrument &in = s->instrument();
+                if (a == "@ws") editor_.stepWs(in, n1);
+                else if (!in.layers.empty()) {
+                    const int nl = int(in.layers.size());
+                    editor_.layer = ((editor_.layer + n1) % nl + nl) % nl;
+                }
+                editor_.fit(in);
+            }
+            showMenu();
+        } else if (a == "@env") editor_.env = std::clamp(n1, 0, 2);
+        else if (a == "@patchsel") {
+            static const char *const kP[4] = {"00", "0*", "*0", "**"};
+            if (Sampler *s = tracks_[sel_].sampler.get()) {
+                s->setPatch(std::clamp(s->patch() + n1, 0, 3));
+                pop("PATCH SELECT", kP[s->patch()]);
+            }
+        } else if (a == "@browse") {
+            browseStep(n1);
+            if (pick_ >= 0 && pick_ < int(items_.size()))
+                show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
+        } else if (a == "@trigger") {
+            if (Sampler *s = tracks_[sel_].sampler.get()) { if (n1) s->noteOn(60, 100); else s->noteOff(60); }
+        } else if (a == "@menu" || a == "@mode" || a == "@mixpage") { fit(); showMenu(); }
+        else if (a == "@legend") showLegend(n1);
+        else if (a == "@sample" || a == "@recopt") {
+            lcx_.menu = Lcx3::findMenu(a == "@sample" ? "SAMPLE" : "SAMPLEOPT");
+            showMenu();
+        } else if (a == "@cmd") {
+            if (w.size() > 1 && w[1] == "open") pop(std::string("CMD ") + lcx_.current().title, "NOT YET");
+        } else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
+        else if (a == "@save" || a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
+    }
+    std::lock_guard<std::mutex> g(mu_);
+    leds(false);
+}
+
+}  // namespace eps
