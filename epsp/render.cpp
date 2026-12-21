@@ -15,7 +15,8 @@
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
 
 #include <Bela.h>
-#include <libraries/Midi/Midi.h>
+#include <libraries/Midi/Midi.h>   // not used itself: it links libasound for the ports below
+#include <alsa/asoundlib.h>
 
 #include <algorithm>
 #include <atomic>
@@ -120,8 +121,45 @@ struct Parser {
 
 Conf gConf;
 std::unique_ptr<eps::Host> gHost;
-std::vector<std::unique_ptr<Midi>> gKeys;
-std::unique_ptr<Midi> gLcx;
+// A MIDI port through ALSA rawmidi directly, used from the control thread. (Bela's Midi
+// class writes through a Xenomai pipe meant for the audio thread; from another thread its
+// bytes did not reach the LCXL3.)
+struct RawPort {
+    snd_rawmidi_t *in = nullptr, *out = nullptr;
+    std::string name;
+    bool open(const std::string &port, bool output) {
+        name = port;
+        if (snd_rawmidi_open(&in, output ? &out : nullptr, port.c_str(), SND_RAWMIDI_NONBLOCK) < 0) return false;
+        if (out) snd_rawmidi_nonblock(out, 0);       // writing waits until the bytes are out
+        return true;
+    }
+    // the next byte, -1 if none
+    int getInput() {
+        if (pos_ >= len_) {
+            const ssize_t n = snd_rawmidi_read(in, buf_, sizeof buf_);
+            if (n <= 0) return -1;
+            len_ = int(n);
+            pos_ = 0;
+        }
+        return buf_[pos_++];
+    }
+    int write(const std::vector<uint8_t> &b) {
+        if (!out) return 0;
+        const ssize_t n = snd_rawmidi_write(out, b.data(), b.size());
+        snd_rawmidi_drain(out);
+        return n == ssize_t(b.size()) ? 1 : int(n);
+    }
+    ~RawPort() {
+        if (in) snd_rawmidi_close(in);
+        if (out) snd_rawmidi_close(out);
+    }
+private:
+    uint8_t buf_[256];
+    int len_ = 0, pos_ = 0;
+};
+
+std::vector<std::unique_ptr<RawPort>> gKeys;
+std::unique_ptr<RawPort> gLcx;
 std::thread gControl;
 std::atomic<bool> gRun{false};
 
@@ -171,22 +209,19 @@ bool setup(BelaContext *context, void *) {
     gHost->log = [](const std::string &s) { std::printf("epsp: %s\n", s.c_str()); };
     std::printf("epsp: library %s, effects %s\n", gConf.library.c_str(), gHost->fxSystem() ? "on" : "off (no ROM / OS)");
     for (const std::string &p : gConf.keys) {
-        std::unique_ptr<Midi> m(new Midi());
-        if (m->readFrom(p.c_str()) > 0) {
-            m->enableParser(false);
+        std::unique_ptr<RawPort> m(new RawPort());
+        if (m->open(p, false)) {
             std::printf("epsp: keys on %s\n", p.c_str());
             gKeys.push_back(std::move(m));
         } else std::printf("epsp: no MIDI on %s\n", p.c_str());
     }
-    gLcx.reset(new Midi());
-    if (!gConf.lcxl3.empty() && gLcx->readFrom(gConf.lcxl3.c_str()) > 0 && gLcx->writeTo(gConf.lcxl3.c_str()) > 0) {
-        gLcx->enableParser(false);
+    gLcx.reset(new RawPort());
+    if (!gConf.lcxl3.empty() && gLcx->open(gConf.lcxl3, true)) {
         std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
         gHost->toSurface = [](const std::vector<uint8_t> &b) {
             static int shown = 0, failed = 0;
-            std::vector<midi_byte_t> v(b.begin(), b.end());
-            const int r = gLcx->writeOutput(v.data(), (unsigned int)v.size());
-            if (r < 0 && failed++ < 5) std::printf("epsp: writing to the LCXL3 failed (%d, %u bytes)\n", r, (unsigned)v.size());
+            const int r = gLcx->write(b);
+            if (r != 1 && failed++ < 5) std::printf("epsp: writing to the LCXL3 failed (%d, %u bytes)\n", r, (unsigned)b.size());
             if (gConf.debug && shown++ < 200) {
                 std::printf("epsp: -> LCXL3 (%d)", r);
                 for (size_t i = 0; i < b.size() && i < 24; ++i) std::printf(" %02X", b[i]);
