@@ -124,6 +124,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
         if (k == sel_) {
             editor_.fit(tracks_[k].sampler->instrument());
             fit();
+            for (int e = 0; e < 3; ++e) { envPos_[e] = -1; envScale_[e] = 0; }
             showMenu();
         }
     }
@@ -140,6 +141,7 @@ void Host::select(int k) {
         std::lock_guard<std::mutex> g(mu_);
         sel_ = k;
         lcx_.track = k;
+        for (int e = 0; e < 3; ++e) { envPos_[e] = -1; envScale_[e] = 0; }
         if (Sampler *s = tracks_[k].sampler.get()) editor_.fit(s->instrument());
         fit();
     }

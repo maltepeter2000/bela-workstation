@@ -157,6 +157,12 @@ private:
     void saveSession();
     void loadSession();                      // at the start: the tracks of the last run back
   private:
+    // ENV TYPE / SCALE (eps_host_env.cpp): the morph position (-1 EIGENE) and scale per envelope
+    int envPos_[3] = {-1, -1, -1}, envScale_[3] = {0, 0, 0};
+    static int envFormCount();
+    void envWrite(int env, int pos, int s);
+    std::string envType(int env, int d, std::string &name);
+    std::string envScaleStep(int env, int d, std::string &name);
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);

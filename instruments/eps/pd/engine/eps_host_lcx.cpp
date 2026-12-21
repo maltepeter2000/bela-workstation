@@ -353,7 +353,12 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
         changed();
         return kE[e];
     }
-    return "NOT YET";                                // ENV TYPE / SCALE: the morph comes next
+    // ENV TYPE / SCALE: env1type .. env3scale, envtype / envscale (the ENV menu: the envelope shown)
+    if (m.size() >= 7 && m.compare(0, 3, "env") == 0 && (m.find("type") != std::string::npos || m.find("scale") != std::string::npos)) {
+        const int env = std::isdigit(static_cast<unsigned char>(m[3])) ? std::clamp(m[3] - '1', 0, 2) : L.env;
+        return m.find("type") != std::string::npos ? envType(env, d, name) : envScaleStep(env, d, name);
+    }
+    return "NOT YET";
 }
 
 void Host::cell(int row, int enc, int d) {

@@ -7,7 +7,7 @@
 # Needs no data files to build. To play, put Ensoniq instruments (EFE) or disk images
 # (IMG, EDE, EDA, GKH) into a folder eps/ beside your patch (or beside the external).
 
-ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
+ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/eps_host_env.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
 # the 68000 of the effect machine (Musashi, MIT; C): compiled as C, linked in
 MUSASHI = ../third_party/musashi/m68kcpu.c ../third_party/musashi/m68kops.c
 MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
