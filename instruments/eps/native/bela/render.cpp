@@ -257,9 +257,14 @@ bool setup(BelaContext *context, void *) {
 
 void render(BelaContext *context, void *) {
     const int n = int(context->audioFrames);
-    static std::vector<float> l, r;
-    if (int(l.size()) < n) { l.assign(size_t(n), 0.f); r.assign(size_t(n), 0.f); }
-    gHost->render(l.data(), r.data(), n);
+    static std::vector<float> l, r, il, ir;
+    if (int(l.size()) < n) { l.assign(size_t(n), 0.f); r.assign(size_t(n), 0.f); il = l; ir = l; }
+    const unsigned ins = context->audioInChannels;   // SAMPLE: audio inputs 1-2
+    for (int i = 0; i < n; ++i) {
+        il[size_t(i)] = ins > 0 ? audioRead(context, i, 0) : 0.f;
+        ir[size_t(i)] = ins > 1 ? audioRead(context, i, 1) : il[size_t(i)];
+    }
+    gHost->render(l.data(), r.data(), n, il.data(), ir.data());
     for (int i = 0; i < n; ++i) {
         audioWrite(context, i, 0, l[size_t(i)] * gConf.gain);
         if (context->audioOutChannels > 1) audioWrite(context, i, 1, r[size_t(i)] * gConf.gain);

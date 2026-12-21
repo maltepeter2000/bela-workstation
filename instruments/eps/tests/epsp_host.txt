@@ -154,3 +154,23 @@ midi 144 62 100
 wait 400
 midi 128 62 0
 wait 100
+# SAMPLE (EDIT, Record): level, arm (threshold off: records at once), stop, PLAY ROOT KEY (C3), new WS
+lcx 182 30 2
+lcx 176 118 127
+expect title SAMPLE LEVEL
+input 440 0.5
+lcx 176 118 127
+wait 300
+expect title RECORDING
+input 0 0
+lcx 176 118 127
+expect title PLAY ROOT KEY
+lcx 176 116 127
+lcx 176 116 0
+wait 50
+expect title SAMPLE DONE
+expect shown WS 1
+# the new wavesample plays the sine
+midi 144 60 100
+wait 200
+midi 128 60 0

@@ -9,9 +9,10 @@
 //   lcx <status> <d1> <d2>                      the Launch Control XL 3 (its DAW port)
 //   lcxstart                                    switch the surface on
 //   wait <ms>                                   render this long (the host ticks every block)
+//   input <hz> <amp>                            a sine at the audio inputs (0 0: silence)
 //   session save|load                           the session file ($EPSP_SESSION)
 //   show                                        print the display (stationary and overlay)
-//   expect <shown|value|pop> <text>             fails unless the display's name / its value line /
+//   expect <title|shown|value|pop> <text>             fails unless the display's name / its value line /
 //                                               the value of the control turned last is text
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 // $LIB in a line: the library folder.
@@ -61,15 +62,16 @@ int main(int argc, char **argv) {
     long surfaceMsgs = 0;
     host.toSurface = [&](const std::vector<uint8_t> &) { ++surfaceMsgs; };
 
-    std::ifstream in(argv[1]);
-    if (!in) { std::fprintf(stderr, "epsp_script: %s: cannot read\n", argv[1]); return 1; }
+    std::ifstream script(argv[1]);
+    if (!script) { std::fprintf(stderr, "epsp_script: %s: cannot read\n", argv[1]); return 1; }
     std::vector<float> outL, outR;
-    std::vector<float> bl(128), br(128);
+    std::vector<float> bl(128), br(128), in(128, 0.f);
+    double inFreq = 0, inAmp = 0, inPhase = 0;
     double nowMs = 0;
     const int block = 128;
     std::string line;
     int ln = 0, bad = 0;
-    while (std::getline(in, line)) {
+    while (std::getline(script, line)) {
         ++ln;
         for (size_t at; (at = line.find("$LIB")) != std::string::npos;) line.replace(at, 4, cfg.library);
         std::istringstream s(line);
@@ -92,12 +94,18 @@ int main(int argc, char **argv) {
             s >> ms;
             const long blocks = long(ms * cfg.sampleRate / 1000.0 / block + 0.5);
             for (long k = 0; k < blocks; ++k) {
-                host.render(bl.data(), br.data(), block);
+                for (int i = 0; i < block; ++i) {
+                    in[size_t(i)] = float(inAmp * std::sin(inPhase));
+                    inPhase += 2 * M_PI * inFreq / cfg.sampleRate;
+                }
+                host.render(bl.data(), br.data(), block, in.data(), in.data());
                 outL.insert(outL.end(), bl.begin(), bl.end());
                 outR.insert(outR.end(), br.begin(), br.end());
                 nowMs += 1000.0 * block / cfg.sampleRate;
                 host.tick(nowMs);
             }
+        } else if (cmd == "input") {
+            s >> inFreq >> inAmp;
         } else if (cmd == "session") {
             std::string w;
             s >> w;
@@ -110,7 +118,8 @@ int main(int argc, char **argv) {
             s >> what;
             std::getline(s, rest);
             t = rest.empty() ? "" : rest.substr(1);
-            const std::string &got = what == "pop" ? host.popValue : what == "value" ? host.shownValue : host.shownName;
+            const std::string &got = what == "pop" ? host.popValue : what == "value" ? host.shownValue :
+                                     what == "title" ? host.shownTitle : host.shownName;
             if (got != t) { std::printf("line %d: expected %s '%s', got '%s'\n", ln, what.c_str(), t.c_str(), got.c_str()); ++bad; }
         } else if (cmd == "expectpeak") {
             float lo = 0, hi = 0, pk = 0;

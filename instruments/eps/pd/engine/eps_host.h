@@ -13,6 +13,7 @@
 // of the program.
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -94,7 +95,8 @@ public:
     const FxMachine &fx() const { return fx_.m; }
 
     // ---- audio thread ----
-    void render(float *left, float *right, int n);
+    // inL / inR: the audio inputs (SAMPLE), may be null
+    void render(float *left, float *right, int n, const float *inL = nullptr, const float *inR = nullptr);
     long missed() const { return missed_; }   // blocks left silent (lock held by the control thread)
 
     // What the display shows (tests): the stationary title, name, value and the overlay.
@@ -157,6 +159,30 @@ private:
     void saveSession();
     void loadSession();                      // at the start: the tracks of the last run back
   private:
+    // SAMPLE (eps_host_rec.cpp)
+    enum { kRecOff = 0, kRecLevel = 1, kRecArmed = 2, kRecRecording = 3, kRecRootKey = 4, kRecPlacing = 5 };
+    static constexpr double kRecSeconds = 60.0;      // the longest take
+    struct Rec {
+        std::atomic<int> state{0};
+        std::vector<float> buf, pre;             // made once (the audio thread never allocates)
+        std::atomic<size_t> len{0};
+        size_t preW = 0;
+        std::atomic<float> peak{0.f};
+        float shownPeak = 0;
+        int rate = 1, thresh = 0, preMs = 10, input = 2, chopSens = 5, chopLimit = 16, dest = 0, root = 60;
+        bool monitor = true, filter = true;
+        double shownMs = 0;
+    } rec_;
+    std::vector<float> recIn_;
+    void recInit();
+    void recBlock(const float *in, int n);
+    void recPress();
+    void recOff();
+    void recShow(bool force);
+    bool recRootKey(int note);
+    void recPlace();
+    std::string recText(const char *n);
+    void recStep(const char *n, int d);
     // ENV TYPE / SCALE (eps_host_env.cpp): the morph position (-1 EIGENE) and scale per envelope
     int envPos_[3] = {-1, -1, -1}, envScale_[3] = {0, 0, 0};
     static int envFormCount();
