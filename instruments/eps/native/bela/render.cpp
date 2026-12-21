@@ -199,6 +199,14 @@ void control() {
                 });
         }
         gHost->tick(nowMs());
+        static double lastReport = 0;
+        static long lastMissed = 0;
+        if (nowMs() - lastReport > 2000) {           // blocks left silent because the lock was held
+            lastReport = nowMs();
+            const long m = gHost->missed();
+            if (m != lastMissed) std::printf("epsp: %ld audio blocks skipped (lock held by the control thread)\n", m - lastMissed);
+            lastMissed = m;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
 }
