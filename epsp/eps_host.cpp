@@ -327,8 +327,10 @@ void Host::tick(double nowMs) {
         // the effect as native code once compiled (in the background, cached); install takes
         // the lock: the chip runs on the audio thread
         std::lock_guard<std::mutex> g(mu_);
-        if (fx_.m.loaded() && !espc_->install(fx_.m.esp()) && !espTold_ &&
-            espc_->status(fx_.m.esp().program().key) == 3) {
+        if (!fx_.m.loaded()) {
+        } else if (espc_->install(fx_.m.esp())) {
+            say("effect " + fx_.m.name() + ": native code");
+        } else if (!espTold_ && espc_->status(fx_.m.esp().program().key) == 3) {
             espTold_ = true;
             say("effect not compiled (the interpreter runs): " + espc_->lastError());
         }
