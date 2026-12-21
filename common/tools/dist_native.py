@@ -43,6 +43,7 @@ def epsp_project(dst):
     shutil.copy2(os.path.join(EPS, "native", "bela", "render.cpp"), dst)
     for f in engine_sources():
         shutil.copy2(f, dst)
+    shutil.copy2(os.path.join(REPO, "common", "gfx", "lkgfx.h"), dst)   # the display pictures
     mus = os.path.join(EPS, "third_party", "musashi")
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)
