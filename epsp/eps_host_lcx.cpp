@@ -51,6 +51,8 @@ void Host::show(const std::string &title, const std::string &name, const std::st
     shownName = up(name, 20);
     shownValue = up(value, 20);
     popShown_ = false;
+    gfxShowing_ = false;
+    gfxPending_ = false;
     send(Lcx3::layout(Lcx3::kStationary, 2));
     send(Lcx3::text(Lcx3::kStationary, 0, shownTitle));
     send(Lcx3::text(Lcx3::kStationary, 1, shownName));
@@ -417,6 +419,7 @@ void Host::cell(int row, int enc, int d) {
         val = cellText(c);
     } else val = "NOT YET";
     pop(name, val);
+    gfxCell(c, name, val);
 }
 
 void Host::mix(int row, int k, int d) {

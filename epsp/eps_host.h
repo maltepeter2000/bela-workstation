@@ -210,6 +210,16 @@ private:
     std::mutex outMu_;
     std::vector<Lcx3::Bytes> outbox_;   // MIDI for the LCXL3, written by flush() outside the lock
     void flush();
+    // pictures (eps_host_gfx.cpp)
+    bool gfxPending_ = false, gfxShowing_ = false;
+    int gfxKind_ = 0, gfxEnvNow_ = 2;
+    std::string gfxTitle_;
+    double gfxSentMs_ = 0;
+    int gfxKind(const LcxCell &c) const;
+    int gfxEnv(const LcxCell &c) const;
+    void gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out);
+    void gfxCell(const LcxCell &c, const std::string &name, const std::string &value);
+    void gfxTick(double nowMs);
     // the effect's worker thread (its own core)
     struct FxWorker {
         std::thread th;
