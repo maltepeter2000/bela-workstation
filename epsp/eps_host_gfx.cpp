@@ -5,7 +5,11 @@
 // F0 00 20 29 02 15 09 35 <64 rows x 19 bytes, 7 pixels a byte, bit 6 the leftmost> F7.
 // The device answers each picture; the next is sent at most every 60 ms (only the newest).
 #include "eps_host.h"
+#if __has_include("lkgfx.h")                         // the flat Bela project (dist_native copies it)
+#include "lkgfx.h"
+#else
 #include "../../../../common/gfx/lkgfx.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
