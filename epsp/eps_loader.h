@@ -33,7 +33,9 @@ enum class ImageFormat { Raw, Gkh, Efe, Ede, Eda, Hfe, Mirage };  // Hfe: HxC fl
                                                                   // Mirage: a Mirage disk (eps_mirage), read only
 
 // An HxC floppy image (HFE v1, MFM): its sectors as a raw image (tracks, sides, sectors in
-// order). False if it is no HFE or no sector was found.
+// order); a disk with sectors other than 512 bytes is taken as a Mirage disk (side 0, five
+// 1024-byte sectors and one of 512 a track: 450 560 bytes). False if it is no HFE or no sector
+// was found.
 bool decodeHfe(const std::vector<uint8_t> &hfe, std::vector<uint8_t> &raw, std::string &err);
 const char *imageFormatName(ImageFormat f);
 

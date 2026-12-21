@@ -574,7 +574,7 @@ bool Disk::openMemory(std::vector<uint8_t> d, const std::string &nameHint, std::
         if (!decodeHfe(data_, raw, err)) return false;
         data_ = std::move(raw);
         format_ = ImageFormat::Hfe;
-        return parseRaw(err);
+        if (!isMirageImage(data_)) return parseRaw(err);   // a Mirage disk: below
     }
     (void)nameHint;
     if (isMirageImage(data_)) {                       // a Mirage disk: its sound halves
@@ -666,9 +666,10 @@ bool decodeHfe(const std::vector<uint8_t> &hfe, std::vector<uint8_t> &raw, std::
     if (hfe[11] != 0 && hfe[11] != 2) { err = "HFE: only MFM tracks are read"; return false; }
     const size_t list = size_t(le16(hfe.data() + 18)) * 512;
     if (tracks == 0 || sides == 0 || sides > 2 || list + 4 * tracks > hfe.size()) { err = "HFE header invalid"; return false; }
-    // sectors found: (track, side, sector) -> 512 bytes
+    // sectors found: (track, side, sector) -> its bytes (128 << size code)
     std::vector<std::vector<uint8_t>> sec(size_t(tracks) * 2 * 32);
     unsigned maxSector = 0;
+    bool big = false;                                // sectors other than 512 bytes (Mirage)
     std::vector<uint8_t> bits;
     for (unsigned t = 0; t < tracks; ++t) {
         const size_t off = size_t(le16(hfe.data() + list + 4 * t)) * 512, len = le16(hfe.data() + list + 4 * t + 2);
@@ -705,27 +706,41 @@ bool decodeHfe(const std::vector<uint8_t> &hfe, std::vector<uint8_t> &raw, std::
                 if (mark == 0xFE) {                      // ID: cylinder, head, sector, size
                     c = int(byteAt(i + 16)); h = int(byteAt(i + 32)); r = int(byteAt(i + 48)); sz = int(byteAt(i + 64));
                     i += 16 * 7;
-                } else if ((mark == 0xFB || mark == 0xF8) && r >= 0 && sz == 2) {
-                    if (i + 16 * 513 > n) break;
+                } else if ((mark == 0xFB || mark == 0xF8) && r >= 0 && sz >= 0 && sz <= 3) {
+                    const size_t bytes = size_t(128) << sz;
+                    if (i + 16 * (bytes + 1) > n) break;
                     if (c == int(t) && h >= 0 && h < 2 && r < 32) {
                         std::vector<uint8_t> &d = sec[(size_t(t) * 2 + size_t(h)) * 32 + size_t(r)];
-                        d.resize(512);
-                        for (size_t j = 0; j < 512; ++j) d[j] = uint8_t(byteAt(i + 16 * (1 + j)));
+                        d.resize(bytes);
+                        for (size_t j = 0; j < bytes; ++j) d[j] = uint8_t(byteAt(i + 16 * (1 + j)));
                         maxSector = std::max(maxSector, unsigned(r));
+                        if (bytes != 512) big = true;
                     }
-                    i += 16 * 513;
+                    i += 16 * (bytes + 1);
                     r = -1;
                 }
             }
         }
     }
-    // the EPS numbers its sectors from 0
     bool any = false;
+    if (big) {
+        // a Mirage disk: one side, sectors 0-4 of 1024 bytes and sector 5 of 512 (eps_mirage)
+        for (unsigned t = 0; t < 80; ++t)
+            for (unsigned r = 0; r <= 5; ++r) {
+                const size_t want = r < 5 ? 1024 : 512;
+                const std::vector<uint8_t> *d = t < tracks ? &sec[(size_t(t) * 2) * 32 + r] : nullptr;
+                if (!d || d->size() != want) raw.insert(raw.end(), want, 0);
+                else { raw.insert(raw.end(), d->begin(), d->end()); any = true; }
+            }
+        if (!any) { err = "HFE: no sectors found"; return false; }
+        return true;
+    }
+    // the EPS numbers its sectors from 0
     for (unsigned t = 0; t < tracks; ++t)
         for (unsigned h = 0; h < sides; ++h)
             for (unsigned r = 0; r <= maxSector; ++r) {
                 const std::vector<uint8_t> &d = sec[(size_t(t) * 2 + h) * 32 + r];
-                if (d.empty()) raw.insert(raw.end(), 512, 0);
+                if (d.size() != 512) raw.insert(raw.end(), 512, 0);
                 else { raw.insert(raw.end(), d.begin(), d.end()); any = true; }
             }
     if (!any) { err = "HFE: no sectors found"; return false; }

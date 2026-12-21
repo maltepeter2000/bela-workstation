@@ -41,7 +41,7 @@ bool epsFile(const std::string &n) {
     if (d == std::string::npos) return false;
     std::string e = n.substr(d + 1);
     for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso" || e == "edm";
+    return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso" || e == "edm" || e == "hfe";
 }
 std::string baseName(const std::string &p) {
     const size_t s = p.find_last_of('/');
