@@ -154,6 +154,7 @@ private:
     PitchTable ptPrev_[8];
     int ptPrevLayer_ = 0;
     bool ptPrevSet_ = false;
+    int snapWhich_ = 2;                      // SNAP TO ZERO: 0 start 1 end 2 both
     bool ptKeyNew_ = false;                  // a key played on the PITCH page: show it
     static std::string ptNoteName(int n);
     PitchTable *ptTable(bool make = false);
