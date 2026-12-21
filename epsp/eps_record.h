@@ -26,6 +26,15 @@ enum class RecordDest { NewWaveSample = 0, Replace = 1, NewLayer = 2, NewInstrum
 // no band limit (the input filter off), linear interpolation: what lies above half the new
 // rate folds back (aliasing, on purpose).
 std::vector<int16_t> resampleRecording(const std::vector<float> &in, double fromHz, double toHz, bool filter = true);
+// The sampling input of the EPS classic (engine CLASSIC), after rommix0/Ensoniq-EPS-Emulator
+// (GPL-3.0): the input filter (XR-1008 switched capacitor low pass, 4th order Butterworth at
+// fclk / 50 = 100 kHz / (17 - code), a pole at 28 kHz, a high pass at 1.6 Hz), sampled and held
+// at the EPS rate (what passes the filter above half the rate folds back), companded into the
+// DOC II's 13-bit converter and expanded again. Assumptions: the filter code is the highest
+// whose corner stays under 0.45 x the rate (the OS's choice is not known here); the expansion
+// curve is a power law through the one known point (half scale in -> ~1680 of 4096 out) and
+// straight above, the ROM's table is not used.
+std::vector<int16_t> classicSampling(const std::vector<float> &in, double fromHz, double toHz);
 
 // Put a recording (at the rate of rateIndex, see kRecordRateIndex) into the instrument.
 // layer: position in Instrument::layers, ws: the wavesample to replace. Returns the

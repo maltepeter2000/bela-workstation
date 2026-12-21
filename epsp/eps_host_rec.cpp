@@ -177,7 +177,9 @@ void Host::recPlace() {
     std::vector<uint8_t> file;
     Instrument out;
     if (ok) {
-        const std::vector<int16_t> pcm = resampleRecording(take, cfg_.sampleRate, sampleRateOfIndex(rateIdx), rec_.filter);
+        const std::vector<int16_t> pcm = engine == Sampler::kEngineClassic   // the classic's input and converter
+            ? classicSampling(take, cfg_.sampleRate, sampleRateOfIndex(rateIdx))
+            : resampleRecording(take, cfg_.sampleRate, sampleRateOfIndex(rateIdx), rec_.filter);
         if (dest == int(RecordDest::NewInstrument)) newInstrument(base);
         if (dest == int(RecordDest::NewChop) || dest == int(RecordDest::ReplaceChop))
             wsOut = placeChop(base, dest == int(RecordDest::NewChop) ? -1 : layer, dest == int(RecordDest::ReplaceChop),

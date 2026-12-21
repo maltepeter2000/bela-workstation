@@ -199,7 +199,10 @@ void Sampler::setEngine(int engine) {
     engine = engine == kEngineClassic || engine == kEngineMirage ? engine : kEngineEps;
     if (engine == engine_) return;
     engine_ = engine;
-    chip_.setSampleBits(engine_ == kEngineClassic ? 13 : engine_ == kEngineMirage ? 8 : 16);
+    // CLASSIC: 16-bit words in memory, the 13 bits at the DOC II's output (after the filter,
+    // with its linear volume and the ladders' errors: ES5505::setClassicDac)
+    chip_.setSampleBits(engine_ == kEngineMirage ? 8 : 16);
+    chip_.setClassicDac(engine_ == kEngineClassic);
     chip_.setInterpolation(engine_ != kEngineMirage);
     chip_.setLadder(engine_ == kEngineMirage);
     if (s_.maxVoices > maxVoicesOf(engine_)) setVoices(maxVoicesOf(engine_));
@@ -692,6 +695,20 @@ void Sampler::updateControl(int v, float dt) {
     };
     chip_.writeReg(v, otis::LVOL, volReg(base + float(kPanLeft[pi])));
     chip_.writeReg(v, otis::RVOL, volReg(base + float(kPanRight[pi])));
+    if (engine_ == kEngineClassic) {
+        // DOC II: one linear 12-bit volume (the level), the pan analog after the chip. The
+        // level comes from the same code domain (the envelopes measured on the 16+).
+        auto lin = [](float code) {                  // volume code 0..0xfff -> linear (0xfff ~ 1)
+            code = clampf(code, 0.f, 4095.f);
+            const int e = int(code) >> 8;
+            return (16.f + std::fmod(code, 256.f) / 16.f) * std::ldexp(1.f, e - 20);
+        };
+        const float g = mute ? 0.f : lin(base);
+        const int vol12 = clampi(int(std::lround(g * 4096.f)), 0, 4095);
+        const float pl = g > 0.f ? lin(base + float(kPanLeft[pi])) / g : 0.f;
+        const float pr = g > 0.f ? lin(base + float(kPanRight[pi])) / g : 0.f;
+        chip_.setVoiceClassic(v, vol12, pl, pr);
+    }
 
     // Filters, in cutoff units: cutoff + key tracking (set at note on), the
     // envelope (level * amount / 128) and the modulation (amount * source),

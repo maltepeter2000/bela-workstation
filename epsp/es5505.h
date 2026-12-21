@@ -54,6 +54,9 @@ struct Voice {
     int32_t fbPrev = 0;                // last stage one sample earlier (feedback average)
     int drive = 1024;                  // input gain into the filters, 1/1024 (setVoiceDrive)
     int makeup = 1024;                 // output gain after them, 1/1024
+    // DOC II output (setClassicDac): 12-bit linear volume and the pan after the chip
+    uint16_t cvol = 0;
+    float cpanL = 0.f, cpanR = 0.f;
 };
 
 class ES5505 {
@@ -109,6 +112,20 @@ public:
         v.drive = int(gain * 1024.f + 0.5f);
         v.makeup = int(1024.f / std::sqrt(gain) + 0.5f);
     }
+    // DOC II (ES5504, EPS classic) output stage in place of the ES5505's, after
+    // rommix0/Ensoniq-EPS-Emulator (GPL-3.0, es5504.cpp, from the ICS1399 data sheet): the
+    // filtered sample's upper 13 bits drive the waveform ladder, whose reference is the
+    // 12-bit linear volume ladder (an analog multiplication); both ladders have small fixed
+    // bit weight errors (same on every run). The pan is analog, after the chip.
+    void setClassicDac(bool on) { classic_ = on; if (on) makeLadders(); }
+    bool classicDac() const { return classic_; }
+    // volume 0..4095 (linear), pan gains (linear, 1 = full)
+    void setVoiceClassic(int voice, int vol12, float panL, float panR) {
+        Voice &v = voices_[voice & (kVoices - 1)];
+        v.cvol = uint16_t(vol12 < 0 ? 0 : (vol12 > 4095 ? 4095 : vol12));
+        v.cpanL = panL;
+        v.cpanR = panR;
+    }
     const Voice &voice(int v) const { return voices_[v]; }
     bool stopped(int v) const { return voices_[v].control & kStopMask; }
 
@@ -140,6 +157,10 @@ private:
     uint16_t sampleMask_ = 0xffff;
     bool interp_ = true;
     bool ladder_ = false;
+    bool classic_ = false;
+    static float sigLevel_[8192], volLevel_[4096];   // DOC II ladders (makeLadders)
+    static bool laddersReady_;
+    static void makeLadders();
     const int16_t *mem_[2] = {nullptr, nullptr};
     uint32_t memSize_[2] = {0, 0};
     static uint32_t volumeLookup_[256];
