@@ -167,7 +167,7 @@ Sampler::Sampler(const Settings &s) : s_(s) {
     hostRate_ = s_.sampleRate > 0.f ? s_.sampleRate : 44100.f;
     s_.sampleRate = hostRate_;
     chip_.writeReg(0, otis::ACT, uint16_t(s_.maxVoices - 1));
-    rs_.assign(size_t(8 * kChipMax), 0.f);
+    rs_.assign(size_t(8 * (kSincTaps + kChipMax)), 0.f);
     buildFilterTables();
 }
 
@@ -192,7 +192,38 @@ void Sampler::updateRate() {
     s_.sampleRate = r;
     rsPhase_ = 0.0;
     for (float &p : rsPrev_) p = 0.f;
+    std::fill(rs_.begin(), rs_.end(), 0.f);
+    for (int c = 0; c < 8; ++c) { rsLive_[c] = false; dcX_[c] = dcY_[c] = 0.f; }
+    buildSinc();
     buildFilterTables();
+}
+
+// Windowed sinc (Kaiser, beta 8) from the chip rate to the host rate: cutoff 0.45 of the lower
+// of the two rates, kSincTaps taps, a table of phases read with linear interpolation.
+void Sampler::buildSinc() {
+    sinc_.assign(size_t((kSincPhases + 1) * kSincTaps), 0.f);
+    if (engine_ == kEngineEps || s_.sampleRate <= 0.f) return;
+    const double fc = 0.45 * std::min(1.0, double(hostRate_) / double(s_.sampleRate));  // cycles per chip sample
+    auto i0 = [](double x) {
+        double sum = 1, t = 1;
+        for (int k = 1; k < 40; ++k) { t *= (x / (2 * k)) * (x / (2 * k)); sum += t; }
+        return sum;
+    };
+    const double beta = 8.0, half = kSincTaps / 2;
+    for (int p = 0; p <= kSincPhases; ++p) {
+        const double frac = double(p) / kSincPhases;
+        double norm = 0;
+        float *h = &sinc_[size_t(p * kSincTaps)];
+        for (int j = 0; j < kSincTaps; ++j) {
+            const double t = double(j) - (half - 1) - frac;          // tap j lies at t from the read point
+            const double x = 2.0 * fc * t;
+            const double sn = std::fabs(x) < 1e-9 ? 1.0 : std::sin(M_PI * x) / (M_PI * x);
+            const double w = std::fabs(t) >= half ? 0.0 : i0(beta * std::sqrt(1.0 - (t / half) * (t / half))) / i0(beta);
+            h[j] = float(sn * w);
+            norm += h[j];
+        }
+        for (int j = 0; j < kSincTaps; ++j) h[j] = float(h[j] / norm);
+    }
 }
 
 void Sampler::setEngine(int engine) {
@@ -887,9 +918,11 @@ void Sampler::processChannels(float *ch[8], int frames) {
     if (engine_ == kEngineEps) {
         renderChip(ch, frames);
     } else {
-        // classic, mirage. Linear resampling: y[0] = the last chip sample of the step before, y[k+1] = new
-        // chip sample k; host frame i lies at chip position rsPhase_ + i * step.
+        // classic, mirage: windowed sinc. Per channel the last kSincTaps chip samples, then the
+        // new ones: z[T - 1 + pos] is chip position pos (pos 0 = the last sample of the step
+        // before); host frame i reads around pos = rsPhase_ + i * step, half the kernel late.
         const double step = double(s_.sampleRate) / double(hostRate_);
+        const int T = kSincTaps;
         int chunk = int(double(kChipMax - 4) / (step > 1.0 ? step : 1.0));
         if (chunk > kChunk) chunk = kChunk;
         if (chunk < 1) chunk = 1;
@@ -897,27 +930,49 @@ void Sampler::processChannels(float *ch[8], int frames) {
             const int n = frames - done < chunk ? frames - done : chunk;
             int m = int(rsPhase_ + double(n - 1) * step) + 1;   // new chip samples needed
             if (m > kChipMax) m = kChipMax;
-            float *x[8];
+            float *z[8], *x[8];
             for (int c = 0; c < 8; ++c) {
-                x[c] = rs_.data() + size_t(c) * kChipMax;
+                z[c] = rs_.data() + size_t(c) * size_t(T + kChipMax);
+                x[c] = z[c] + T;
                 std::memset(x[c], 0, sizeof(float) * size_t(m));
             }
             if (m > 0) renderChip(x, m);
-            for (int i = 0; i < n; ++i) {
-                const double pos = rsPhase_ + double(i) * step;
-                int k = int(pos);
-                if (k > m - 1) k = m - 1;
-                const float f = float(pos - double(k));
-                for (int c = 0; c < 8; ++c) {
-                    const float a = k == 0 ? rsPrev_[c] : x[c][k - 1];
-                    const float b = k < m ? x[c][k] : a;
-                    ch[c][done + i] = a + f * (b - a);
+            for (int c = 0; c < 8; ++c) {
+                bool any = false;
+                for (int k = 0; k < m && !any; ++k) any = x[c][k] != 0.f;
+                if (any) rsLive_[c] = true;
+                if (!rsLive_[c]) { std::memset(ch[c] + done, 0, sizeof(float) * size_t(n)); continue; }
+                bool hist = any;
+                for (int k = 0; k < T && !hist; ++k) hist = z[c][k] != 0.f;
+                if (!hist) { rsLive_[c] = false; std::memset(ch[c] + done, 0, sizeof(float) * size_t(n)); continue; }
+                for (int i = 0; i < n; ++i) {
+                    const double pos = rsPhase_ + double(i) * step;
+                    const int k0 = int(pos);
+                    const float fp = float(pos - double(k0)) * float(kSincPhases);
+                    const int p = int(fp);
+                    const float pf = fp - float(p);
+                    const float *h0 = &sinc_[size_t(p * T)], *h1 = h0 + T;
+                    const float *src = z[c] + k0;               // taps k0 .. k0 + T - 1
+                    float acc = 0.f;
+                    for (int j = 0; j < T; ++j) acc += src[j] * (h0[j] + pf * (h1[j] - h0[j]));
+                    ch[c][done + i] = acc;
                 }
             }
-            if (m > 0) for (int c = 0; c < 8; ++c) rsPrev_[c] = x[c][m - 1];
+            // keep the last T samples (history) for the next chunk
+            for (int c = 0; c < 8; ++c) std::memmove(z[c], z[c] + m, sizeof(float) * size_t(T));
             rsPhase_ += double(n) * step - double(m);
             if (rsPhase_ < 0.0) rsPhase_ = 0.0;
             done += n;
+        }
+        if (engine_ == kEngineMirage) {                 // the output's DC blocker, 5 Hz
+            const float R = 1.f - 2.f * float(M_PI) * 5.f / float(hostRate_);
+            for (int c = 0; c < 8; ++c)
+                for (int i = 0; i < frames; ++i) {
+                    const float xin = ch[c][i];
+                    dcY_[c] = xin - dcX_[c] + R * dcY_[c];
+                    dcX_[c] = xin;
+                    ch[c][i] = dcY_[c];
+                }
         }
     }
     if (volume_ != 1.f)
