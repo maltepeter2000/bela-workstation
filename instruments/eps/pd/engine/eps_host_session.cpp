@@ -4,7 +4,7 @@
 // itself about a second after a change (an instrument loaded or saved, the mixer, MIDI channels,
 // the engine) and read at the start: every track gets its instrument and settings back. One line
 // per track, tab-separated:
-//   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <file>
+//   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
 // plus "selected <n>". The instruments themselves are not in it: edits are lost unless saved.
 //
 // SAVE (Record in TRACK MODE, pressed twice within 3 s): the selected track's instrument as it
@@ -13,6 +13,7 @@
 #include "eps_host.h"
 #include "eps_fs.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <fstream>
@@ -45,11 +46,12 @@ void Host::saveSession() {
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.sampler && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
-                !T.send[2] && T.out == kOutWs && T.fx && !T.mout)
+                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 60)
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
               << '\t' << T.send[1] << '\t' << T.send[2] << '\t' << T.out << '\t' << (T.fx ? 1 : 0) << '\t' << T.mout
-              << '\t' << (T.sampler ? T.sampler->engine() : 0) << '\t' << T.index << '\t' << (T.sampler ? T.file : "")
+              << '\t' << (T.sampler ? T.sampler->engine() : 0) << '\t' << T.index << '\t' << T.trigger << '\t'
+              << (T.sampler ? T.file : "")
               << '\n';
         }
         o << "selected\t" << sel_ + 1 << '\n';
@@ -85,8 +87,8 @@ void Host::loadSession() {
             continue;
         }
         if (what != "track") continue;
-        int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0;
-        s >> n >> ch >> vol >> pan >> s1 >> s2 >> s3 >> out >> fx >> mout >> engine >> index;
+        int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0, trig = 60;
+        s >> n >> ch >> vol >> pan >> s1 >> s2 >> s3 >> out >> fx >> mout >> engine >> index >> trig;
         std::string file;
         std::getline(s >> std::ws, file);            // the rest: the path (may hold spaces)
         if (n < 1 || n > kTracks) continue;
@@ -98,7 +100,7 @@ void Host::loadSession() {
         std::lock_guard<std::mutex> g(mu_);
         Track &T = tracks_[k];
         T.channel = ch; T.vol = vol; T.pan = pan; T.send[0] = s1; T.send[1] = s2; T.send[2] = s3;
-        T.out = out; T.fx = fx != 0; T.mout = mout;
+        T.out = out; T.fx = fx != 0; T.mout = mout; T.trigger = std::clamp(trig, 21, 108);
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);

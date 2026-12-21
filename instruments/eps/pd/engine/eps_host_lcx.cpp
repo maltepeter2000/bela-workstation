@@ -73,6 +73,7 @@ void Host::labelControls() {
         send(Lcx3::text(t, 2, up(value, 16)));
     };
     if (!track && lcx_.cmdOpen) cmdLabels(label);
+    else if (track && tsTrack_ >= 0) tsLabels(label);
     else for (int r = 0; r < 3; ++r)
         for (int e = 0; e < 8; ++e) {
             const int t = Lcx3::kEncoderTarget + r * 8 + e;
@@ -484,6 +485,21 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if ((a == "@track" || a == "@trackstep") && cmdOld_) { std::lock_guard<std::mutex> g(mu_); cmdEnd(false); }
         if (a == "@track") { select(n1); std::lock_guard<std::mutex> g(mu_); showMenu(); continue; }
         if (a == "@trackstep") { select(std::clamp(sel_ + n1, 0, kTracks - 1)); std::lock_guard<std::mutex> g(mu_); lcx_.track = sel_; showMenu(); continue; }
+        // TRACK MODE: settings open / a track command waiting
+        if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
+            std::lock_guard<std::mutex> g(mu_);
+            bool used = true;
+            if (a == "@mix" && tsTrack_ >= 0 && n1 == 0) { ctlTarget_ = Lcx3::kEncoderTarget + n2 % 8; tsStep(n2 % 8, n3); ctlTarget_ = -1; }
+            else if (a == "@mix" && tcOpen_ && n1 == 0 && n2 % 8 == 0) tcTarget(n3);
+            else if (a == "@mix") {}
+            else if (a == "@open" && tcOpen_) tcRun();
+            else if (a == "@trkcmd") tcNext();
+            else if (a == "@tracksettings") { tcOpen_ = false; tsOpen(n1); }
+            else used = false;
+            if (used) continue;
+            tsTrack_ = -1;                           // anything else closes them
+            tcOpen_ = false;
+        }
         if (a == "@open" || a == "@up") {
             const std::string was = tracks_[sel_].file + tracks_[sel_].name;
             if (a == "@open") browseOpen(); else browseUp();
@@ -533,7 +549,10 @@ void Host::lcxDo(const Lcx3::Out &o) {
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
-            else if (Sampler *s = tracks_[sel_].sampler.get()) { if (n1) s->noteOn(60, 100); else s->noteOff(60); }
+            else if (Sampler *s = tracks_[sel_].sampler.get()) {
+                const int note = tracks_[sel_].trigger;
+                if (n1) s->noteOn(note, 100); else s->noteOff(note);
+            }
         } else if (a == "@menu" || a == "@mode" || a == "@mixpage") {
             fit();
             showMenu();
@@ -549,7 +568,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
             else if (rec_.state.load() == kRecOff) { rec_.state.store(kRecLevel); recShow(true); }
         } else if (a == "@cmd") cmd(w); else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
         else if (a == "@save") saveAsk(nowMs_);
-        else if (a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
+        else if (a == "@trkcmd") tcNext();
+        else if (a == "@tracksettings") tsOpen(n1);
         ctlTarget_ = -1;
     }
     if (fxAfter_) {                                  // a new effect mode / ROM effect / file: into the ESP
