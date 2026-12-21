@@ -135,7 +135,7 @@ void ES5505::applyFilters(Voice &v, int32_t &s) {
         const int ki = kk >= 10.f ? 9 : int(kk);
         const float lim = kLimit[ki] + (kLimit[ki + 1] - kLimit[ki]) * (kk - float(ki));
         const int res = std::min(v.res, int(0.92f * lim * 1024.f));
-        const int32_t in = int32_t((int64_t(s) * (1024 + res / 2)) >> 10);
+        const int32_t in = int32_t((((int64_t(s) * v.drive) >> 10) * (1024 + res / 2)) >> 10);
         const int32_t fb = (v.o4n1 + v.fbPrev) >> 1;
         v.fbPrev = v.o4n1;
         float x = float(in - int32_t((int64_t(fb) * res) >> 10)) * (1.f / 32768.f);
@@ -147,7 +147,15 @@ void ES5505::applyFilters(Voice &v, int32_t &s) {
         s = lowpass(s, int32_t(v.k1), v.o2n1); v.o2n2 = v.o2n1; v.o2n1 = s;
         s = lowpass(s, int32_t(v.k1), v.o3n1); v.o3n2 = v.o3n1; v.o3n1 = s;
         s = lowpass(s, int32_t(v.k1), v.o4n1); v.o4n1 = s;
+        if (v.drive != 1024) s = int32_t((int64_t(s) * v.makeup) >> 10);
         return;
+    }
+    if (v.drive != 1024) {   // drive: the same soft clip as the ladder, then the EPS filters
+        float x = float((int64_t(s) * v.drive) >> 10) * (1.f / 32768.f);
+        if (x > 3.f) x = 3.f;
+        if (x < -3.f) x = -3.f;
+        x = x * (27.f + x * x) / (27.f + 9.f * x * x);
+        s = int32_t(x * 32767.f * float(v.makeup) * (1.f / 1024.f));
     }
     s = lowpass(s, int32_t(v.k1), v.o1n1);
     v.o1n1 = s;

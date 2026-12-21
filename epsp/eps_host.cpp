@@ -2,6 +2,8 @@
 // plugins and the FX track (not yet native); the surface as eps_lcx.inc, now here.
 #include "eps_host.h"
 
+#include <sstream>
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -9,6 +11,7 @@
 #include <dirent.h>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <sys/stat.h>
 #include <chrono>
 #include <pthread.h>
@@ -163,6 +166,14 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     }
     Instrument inst;
     if (!disk.loadInstrument(*list[size_t(index)], inst, err)) return false;
+    {   // what the EPS file cannot hold (LP RES, resonance, its modulation, drive)
+        std::ifstream x(path + ".epsx");
+        if (x) {
+            std::stringstream b;
+            b << x.rdbuf();
+            applyExtensionText(inst, b.str());
+        }
+    }
     Sampler::Settings set;
     set.sampleRate = cfg_.sampleRate;
     set.maxVoices = 20;

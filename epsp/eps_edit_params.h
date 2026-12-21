@@ -110,8 +110,13 @@ static const EditParam kEditParams[] = {
     {"e_t4", "Time 4", 'e', 0, 99, "n", -1},
     {"e_t5", "T5 release", 'e', 0, 99, "n", -1},
     {"e_t6", "T6 release", 'e', 0, 99, "n", -1},
+    {"w_renv", "Res env2", 'w', -127, 127, "s", -1},
+    {"w_rkey", "Res key", 'w', -127, 127, "s", -1},
+    {"w_rsrc", "Res mod", 'w', 0, 15, "src", -1},
+    {"w_ramt", "Res mod amt", 'w', -127, 127, "s", -1},
+    {"w_drive", "Drive", 'w', 0, 127, "n", -1},
 };
-constexpr int kEditParamCount = 104;
+constexpr int kEditParamCount = 109;
 
 // The field of an i, l, w or e parameter (nullptr for the others); defined where
 // EPS_EDIT_FIELDS is set (eps_edit.cpp).
@@ -208,6 +213,11 @@ int *editField(int id, Instrument &I, Layer *Lp, WaveSample *Wp, Envelope *Ep) {
         case 101: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[4]; }
         case 102: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[5]; }
         case 103: if (!Ep) return nullptr; { Envelope &E = *Ep; return &E.time[6]; }
+        case 104: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.resEnvAmount; }
+        case 105: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.resKeyAmount; }
+        case 106: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.resModSource; }
+        case 107: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.resModAmount; }
+        case 108: if (!Wp) return nullptr; { WaveSample &W = *Wp; return &W.drive; }
         default: return nullptr;
     }
 }

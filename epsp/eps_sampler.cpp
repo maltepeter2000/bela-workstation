@@ -436,6 +436,7 @@ void Sampler::startVoice(const WaveSample &ws, int note, int velocity, bool held
     sl.cutoff = clampi(ws.filterCutoff[0] + ws.filterKeyAmount[0] * (key - ws.rootNote) / 64, 0, 150);
     sl.cutoff2 = clampi(ws.filterCutoff[1] + ws.filterKeyAmount[1] * (key - ws.rootNote) / 64, 0, 150);
     sl.filterEnvAmount = ws.filterEnvAmount[0];
+    sl.resKey = float(ws.resKeyAmount * (key - ws.rootNote)) / 64.f;
 
     // Pan: EPS uses 8 positions, EPS-16 PLUS / ASR a signed value (-128..127).
     if (inst_.instrumentId == kIdEps) {
@@ -701,10 +702,16 @@ void Sampler::updateControl(int v, float dt) {
     float c2 = float(sl.cutoff2 + off_.cutoff2) + float(ws.filterEnvAmount[1]) * sl.filt.lin / 128.f;
     c2 += float(ws.filterModAmount[1]) * source(sl, ws.filterModSource[1]);
     chip_.writeReg(v, otis::K1, cutoffToK(c));
-    {   // the ladder (LP RES, or every voice in MIRAGE): resonance 0..127 -> feedback 0..3.9
+    {   // the ladder (LP RES, or every voice in MIRAGE): resonance 0..127 -> feedback 0..3.9,
+        // modulated like the cutoff: ENV2 (level * amount / 128), key, mod source.
         const bool ladder = ws.filterMode == 4 || engine_ == kEngineMirage;
-        const int r = clampi(ws.resonance + resonance_, 0, 127);
+        float rf = float(ws.resonance + resonance_) + sl.resKey +
+                   float(ws.resEnvAmount) * sl.filt.lin / 128.f;
+        if (ws.resModAmount && ws.resModSource != 15) rf += float(ws.resModAmount) * source(sl, ws.resModSource);
+        const int r = clampi(int(std::lround(rf)), 0, 127);
         chip_.setVoiceLadder(v, ladder, r * 4000 / 127);
+        // drive 0..127: gain 2^(drive/32) = up to +24 dB
+        chip_.setVoiceDrive(v, ws.drive ? std::exp2(float(ws.drive) / 32.f) : 1.f);
     }
     const bool k2Highpass = (ws.filterMode & 2) == 0;
     chip_.writeReg(v, otis::K2, k2Highpass ? cutoffToKHighpass(c2) : cutoffToK(c2));

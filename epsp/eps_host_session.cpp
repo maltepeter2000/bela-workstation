@@ -129,6 +129,11 @@ void Host::saveAsk(double nowMs) {
         path = (sl == std::string::npos ? cfg_.library : T.file.substr(0, sl)) + "/" + fileSafe(in.name) + ".efe";
     }
     if (!writeEfe(path, in.name, kInstrument, data, err)) { show("SAVE " + T.name, "FAILED", err); return; }
+    {   // beside the file: what the EPS file cannot hold
+        const std::string ext = extensionText(in);
+        if (ext.empty()) std::remove((path + ".epsx").c_str());
+        else std::ofstream(path + ".epsx") << ext;
+    }
     T.file = path;
     T.index = 0;
     changed();
