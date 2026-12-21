@@ -44,9 +44,50 @@ void Host::show(const std::string &title, const std::string &name, const std::st
     send(Lcx3::layout(Lcx3::kStationary, 31));
 }
 
+// The device's own display of each fader and encoder: title, name and value, shown by the
+// device while that control moves (it would else show its bare number). Filled for the page
+// under the fingers; turning a control sends its new value (pop).
+void Host::labelControls() {
+    const bool track = lcx_.mode == Lcx3::Track;
+    const std::string title = track ? "TRACK " + std::to_string(sel_ + 1)
+                                    : std::string(lcx_.cmdOpen ? "CMD " : "") + lcx_.current().title;
+    auto label = [&](int t, const std::string &name, const std::string &value) {
+        ctlName_[t] = up(name, 16);
+        send(Lcx3::layout(t, Lcx3::kControlShow));
+        send(Lcx3::text(t, 0, up(title, 16)));
+        send(Lcx3::text(t, 1, ctlName_[t]));
+        send(Lcx3::text(t, 2, up(value, 16)));
+    };
+    for (int r = 0; r < 3; ++r)
+        for (int e = 0; e < 8; ++e) {
+            const int t = Lcx3::kEncoderTarget + r * 8 + e;
+            if (track) {
+                const LcxCell &c = kLcxMixer[lcx_.mixPage].row[r];
+                const int k = lcx_.group() * 8 + e;
+                label(t, c.kind ? "T" + std::to_string(k + 1) + " " + c.name : "-", "");
+            } else {
+                const LcxCell &c = lcx_.cell(r, e);
+                label(t, c.kind ? c.name : "-", c.kind == 'e' || c.kind == 'f' ? cellText(c) : "");
+            }
+        }
+    for (int k = 0; k < 8; ++k) {
+        const int tr = lcx_.group() * 8 + k;
+        label(Lcx3::kFaderTarget + k, "T" + std::to_string(tr + 1) + " VOLUME", std::to_string(tracks_[tr].vol));
+    }
+}
+
 // The overlay: name and value. Turning the same control again sends only the new value (setting
 // the arrangement again clears the fields: the name line would blink away while turning).
 void Host::pop(const std::string &name, const std::string &value) {
+    if (ctlTarget_ >= 0) {                           // a control moved: its own display
+        const int t = ctlTarget_;
+        popName = up(name, 20);
+        popValue = up(value, 20);
+        const std::string n = up(name, 16);
+        if (n != ctlName_[t]) { ctlName_[t] = n; send(Lcx3::text(t, 1, n)); }
+        send(Lcx3::text(t, 2, up(value, 16)));
+        return;
+    }
     const std::string n = up(name, 20), v = up(value, 20);
     const bool same = n == popName && popShown_;
     popName = n;
@@ -67,6 +108,7 @@ void Host::showMenu() {
         static const char *const kPage[4] = {"SENDS", "INSERTS", "PAN MIDI", "OUTPUT FX"};
         show("TRACK " + std::to_string(sel_ + 1) + (lcx_.group() ? "  9-16" : "  1-8"), inst,
              kPage[std::clamp(lcx_.mixPage, 0, 3)]);
+        labelControls();
         return;
     }
     std::string ctx = "T" + std::to_string(sel_ + 1);
@@ -75,6 +117,7 @@ void Host::showMenu() {
     std::string title = lcx_.current().title;
     if (!std::strcmp(lcx_.current().id, "ENV")) title = "ENV" + std::to_string(lcx_.env + 1);
     show(ctx, title, inst);
+    labelControls();
 }
 
 void Host::showLegend(int row) {
@@ -399,6 +442,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
             continue;
         }
         std::lock_guard<std::mutex> g(mu_);
+        ctlTarget_ = a == "@cell" || a == "@mix" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
+                   : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
         if (a == "@cell") cell(n1, n2, n3);
         else if (a == "@mix") mix(n1, n2, n3);
         else if (a == "@vol") {
@@ -442,6 +487,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (w.size() > 1 && w[1] == "open") pop(std::string("CMD ") + lcx_.current().title, "NOT YET");
         } else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
         else if (a == "@save" || a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
+        ctlTarget_ = -1;
     }
     std::lock_guard<std::mutex> g(mu_);
     leds(false);
