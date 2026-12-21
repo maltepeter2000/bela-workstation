@@ -110,6 +110,37 @@ void Host::recShow(bool force) {
     show(kSt[st], st == kRecRootKey ? "PLAY ROOT KEY" : lvl, sec);
 }
 
+// RESAMPLE WITH EFFECT (as the EPS-16 PLUS, COMMAND/Wave): the selected wavesample plays on one
+// key, the main out (L+R, L or R, with the effect) is recorded for the time set, then it
+// replaces that wavesample (root key = the key played). Everything that sounds meanwhile is in it.
+void Host::rsStart(int key, int tenths, int out) {
+    rs_.on = true;
+    rs_.key = key;
+    rs_.endMs = nowMs_ + tenths * 100.0;
+    rs_.saved[0] = rec_.input; rs_.saved[1] = rec_.dest; rs_.saved[2] = rec_.thresh; rs_.saved[3] = rec_.rsOut;
+    rec_.input = 3;
+    rec_.rsOut = out;
+    rec_.dest = int(RecordDest::Replace);
+    rec_.len.store(0);
+    rec_.state.store(kRecRecording);
+    if (Sampler *s = tracks_[sel_].sampler.get()) s->noteOn(key, 100);
+}
+
+// From tick: the time is over: the key up, the take placed.
+void Host::rsTick(double nowMs) {
+    if (!rs_.on || nowMs < rs_.endMs) return;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (Sampler *s = tracks_[sel_].sampler.get()) s->noteOff(rs_.key);
+        rec_.root = rs_.key;
+        rec_.state.store(kRecPlacing);
+    }
+    recPlace();
+    std::lock_guard<std::mutex> g(mu_);
+    rec_.input = rs_.saved[0]; rec_.dest = rs_.saved[1]; rec_.thresh = rs_.saved[2]; rec_.rsOut = rs_.saved[3];
+    rs_.on = false;
+}
+
 // A key played while waiting for the root key (from midi(), under the lock): placed in tick.
 bool Host::recRootKey(int note) {
     if (rec_.state.load() != kRecRootKey) return false;

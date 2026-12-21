@@ -178,6 +178,8 @@ private:
     void tcNext();
     void tcShow();
     void tcTarget(int d);
+    std::string tcName_;                     // RENAME: the name being edited
+    void tcChar(int k, int d);
     void tcRun();
     // Play in EDIT (eps_host_track.cpp): the trigger of the track; ARP runs from tick
     int trigTrack_ = -1, trigStep_ = 0;
@@ -258,12 +260,15 @@ private:
         size_t preW = 0;
         std::atomic<float> peak{0.f};
         float shownPeak = 0;
-        int rate = 1, thresh = 0, preMs = 10, input = 2, chopSens = 5, chopLimit = 16, dest = 0, root = 60;
+        int rate = 1, thresh = 0, preMs = 10, input = 2, chopSens = 5, chopLimit = 16, dest = 0, root = 60, rsOut = 0;
         bool monitor = true, filter = true;
         double shownMs = 0;
     } rec_;
     std::vector<float> recIn_;
     void recInit();
+    struct Resample { bool on = false; int key = 60; double endMs = 0; int saved[4] = {}; } rs_;
+    void rsStart(int key, int tenths, int out);
+    void rsTick(double nowMs);
     void recBlock(const float *in, int n);
     void recPress();
     void recOff();

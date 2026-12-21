@@ -26,12 +26,12 @@ namespace {
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
                  ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
-                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, ChopSens, ChopLimit, SnapWhich };
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
                kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore,
-               kChop, kSnapZero, kCopyLayerParams };
+               kChop, kSnapZero, kCopyLayerParams, kResample };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -73,7 +73,7 @@ const std::vector<CmdDef> &waveCmds() {
         {"COMBINE", "MERGE WS", int(W::Merge), {Arg::ToWs, Arg::Zone}},
         {"COMBINE", "SPLICE WS", int(W::Splice), {Arg::ToWs}},
         {"CONVERT", "CONVERT RATE", int(W::ConvertRate), {Arg::Rate}},
-        {"CONVERT", "RESAMPLE W EFFECT", -1, {}},
+        {"CONVERT", "RESAMPLE W EFFECT", sp(kResample), {Arg::RsKey, Arg::RsTime, Arg::RsOut}},
         {"CREATE", "MAKE TRANSWAVE", int(W::Transwave), {Arg::TwMode, Arg::TwFrames, Arg::TwCycle}},
     };
     return k;
@@ -156,6 +156,9 @@ const char *argName(Arg a) {
         case Arg::ChopSens: return "SENS";
         case Arg::ChopLimit: return "LIMIT";
         case Arg::SnapWhich: return "POINTS";
+        case Arg::RsKey: return "KEY";
+        case Arg::RsTime: return "TIME";
+        case Arg::RsOut: return "OUTPUT";
     }
     return "?";
 }
@@ -227,6 +230,12 @@ std::string Host::cmdArgText(int k) {
             static const char *const kSn[3] = {"START", "END", "START+END"};
             return kSn[std::clamp(snapWhich_, 0, 2)];
         }
+        case Arg::RsKey: return a.rsKey <= 20 ? "ROOT KEY" : ptNoteName(a.rsKey);
+        case Arg::RsTime: { char tb[16]; std::snprintf(tb, sizeof tb, "%.1f S", a.rsTime / 10.0); return tb; }
+        case Arg::RsOut: {
+            static const char *const kO[3] = {"L+R", "LEFT", "RIGHT"};
+            return kO[std::clamp(a.rsOut, 0, 2)];
+        }
     }
     return "";
 }
@@ -290,6 +299,9 @@ void Host::cmdArgStep(int k0, int d) {
         case Arg::ChopSens: rec_.chopSens = std::clamp(rec_.chopSens + s, 1, 10); break;
         case Arg::ChopLimit: rec_.chopLimit = std::clamp(rec_.chopLimit + s, 2, 32); break;
         case Arg::SnapWhich: snapWhich_ = std::clamp(snapWhich_ + s, 0, 2); break;
+        case Arg::RsKey: a.rsKey = std::clamp(a.rsKey + s, 20, 108); break;
+        case Arg::RsTime: a.rsTime = std::clamp(a.rsTime + d, 1, 300); break;
+        case Arg::RsOut: a.rsOut = std::clamp(a.rsOut + s, 0, 2); break;
     }
 }
 
@@ -578,6 +590,15 @@ void Host::cmdSpecial(int id, const char *name) {
             return;
         }
         case kChop: return;                          // runs through cmdRun (OLD / NEW)
+        case kResample: {                            // played and recorded in real time (eps_host_rec)
+            if (!s) { pop(name, "NO INSTRUMENT"); return; }
+            const Instrument &in = s->instrument();
+            auto it = in.waveSamples.find(editor_.ws);
+            if (it == in.waveSamples.end()) { pop(name, "NO WS"); return; }
+            rsStart(wargs_.rsKey <= 20 ? it->second.rootNote : wargs_.rsKey, wargs_.rsTime, wargs_.rsOut);
+            show(name, "RECORDING", cmdArgText(1));
+            return;
+        }
         case kSnapZero: {
             Instrument *in = editInstrument();
             if (!in || !in->waveSamples.count(editor_.ws)) { pop(name, "NO WS"); return; }
