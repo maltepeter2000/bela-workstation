@@ -58,7 +58,8 @@ void Host::labelControls() {
         send(Lcx3::text(t, 1, ctlName_[t]));
         send(Lcx3::text(t, 2, up(value, 16)));
     };
-    for (int r = 0; r < 3; ++r)
+    if (!track && lcx_.cmdOpen) cmdLabels(label);
+    else for (int r = 0; r < 3; ++r)
         for (int e = 0; e < 8; ++e) {
             const int t = Lcx3::kEncoderTarget + r * 8 + e;
             if (track) {
@@ -429,6 +430,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         const int n2 = w.size() > 2 ? std::atoi(w[2].c_str()) : 0;
         const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
         // what changes the selection or loads takes the lock itself
+        if ((a == "@track" || a == "@trackstep") && cmdOld_) { std::lock_guard<std::mutex> g(mu_); cmdEnd(false); }
         if (a == "@track") { select(n1); std::lock_guard<std::mutex> g(mu_); showMenu(); continue; }
         if (a == "@trackstep") { select(std::clamp(sel_ + n1, 0, kTracks - 1)); std::lock_guard<std::mutex> g(mu_); lcx_.track = sel_; showMenu(); continue; }
         if (a == "@open" || a == "@up") {
@@ -441,6 +443,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             else showMenu();
             continue;
         }
+        if (a == "@cmd" && w.size() > 1 && w[1] == "run") { cmdRun(); continue; }
         std::lock_guard<std::mutex> g(mu_);
         ctlTarget_ = a == "@cell" || a == "@mix" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
                    : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
@@ -483,9 +486,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         else if (a == "@sample" || a == "@recopt") {
             lcx_.menu = Lcx3::findMenu(a == "@sample" ? "SAMPLE" : "SAMPLEOPT");
             showMenu();
-        } else if (a == "@cmd") {
-            if (w.size() > 1 && w[1] == "open") pop(std::string("CMD ") + lcx_.current().title, "NOT YET");
-        } else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
+        } else if (a == "@cmd") cmd(w); else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
         else if (a == "@save" || a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
         ctlTarget_ = -1;
     }

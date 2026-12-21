@@ -10,7 +10,8 @@
 //   lcxstart                                    switch the surface on
 //   wait <ms>                                   render this long (the host ticks every block)
 //   show                                        print the display (stationary and overlay)
-//   expect <shown|pop> <text>                   fails unless the display's name / overlay value is text
+//   expect <shown|value|pop> <text>             fails unless the display's name / its value line /
+//                                               the value of the control turned last is text
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 // $LIB in a line: the library folder.
 #include <cmath>
@@ -103,7 +104,7 @@ int main(int argc, char **argv) {
             s >> what;
             std::getline(s, rest);
             t = rest.empty() ? "" : rest.substr(1);
-            const std::string &got = what == "pop" ? host.popValue : host.shownName;
+            const std::string &got = what == "pop" ? host.popValue : what == "value" ? host.shownValue : host.shownName;
             if (got != t) { std::printf("line %d: expected %s '%s', got '%s'\n", ln, what.c_str(), t.c_str(), got.c_str()); ++bad; }
         } else if (cmd == "expectpeak") {
             float lo = 0, hi = 0, pk = 0;

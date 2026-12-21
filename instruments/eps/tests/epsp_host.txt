@@ -36,3 +36,39 @@ lcx 191 13 0
 expect pop 0
 midi 144 60 100
 wait 200
+# EDIT, command page of WAVE (Shift + pad 3): Page Down to LEVEL, NORMALIZE, run, OLD / NEW, KEEP
+lcx 182 30 2
+lcx 182 63 127
+lcx 176 39 127
+lcx 182 63 0
+expect shown NEW WS
+lcx 176 107 127
+lcx 176 107 127
+lcx 176 107 127
+expect shown NORMALIZE
+lcx 191 78 65
+expect pop LOOP
+lcx 176 116 127
+expect value NEW  PLAY=KEEP
+lcx 176 103 127
+expect value OLD  PLAY=KEEP
+lcx 176 102 127
+lcx 176 116 127
+expect value PLAY=RUN
+midi 144 60 100
+wait 200
+midi 128 60 0
+# a command not native yet: Page Up twice (LOOP, CUT)
+lcx 176 106 127
+expect shown CROSSFADE LOOP
+lcx 176 106 127
+expect shown TRUNCATE
+lcx 191 77 65
+expect shown CHOP
+lcx 176 116 127
+expect pop NOT YET
+# Shift + Play leaves
+lcx 182 63 127
+lcx 176 116 127
+lcx 182 63 0
+expect shown WAVE

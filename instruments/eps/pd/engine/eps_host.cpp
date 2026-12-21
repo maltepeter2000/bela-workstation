@@ -85,6 +85,7 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     if (!rom.empty() && !os.empty() && !fx_.m.setSystem(rom, os, err)) say("effects: " + err);
     dir_ = c.library;
     listDir();
+    if (!c.library.empty() && c.compileEffects) espc_.reset(new EspCompiler(c.library + "/esp-cache"));
 }
 
 Host::~Host() = default;
@@ -150,6 +151,7 @@ void Host::fxFollow() {
     fx_.m.unload();
     fx_.reset();
     fxLoaded_ = block;
+    espTold_ = false;
     if (block.empty() || !fx_.m.hasSystem()) return;
     std::string err;
     if (!fx_.m.load(block.data(), block.size(), err)) say("effect: " + err);
@@ -315,6 +317,22 @@ void Host::render(float *l, float *r, int n) {
 
 void Host::tick(double nowMs) {
     send(lcx_.poll(nowMs));
+    std::vector<std::unique_ptr<Sampler>> trash;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        trash.swap(trash_);
+    }
+    trash.clear();                                   // freed here, not under the lock
+    if (espc_ && fx_.m.loaded() && !fx_.m.esp().usingCompiled()) {
+        // the effect as native code once compiled (in the background, cached); install takes
+        // the lock: the chip runs on the audio thread
+        std::lock_guard<std::mutex> g(mu_);
+        if (fx_.m.loaded() && !espc_->install(fx_.m.esp()) && !espTold_ &&
+            espc_->status(fx_.m.esp().program().key) == 3) {
+            espTold_ = true;
+            say("effect not compiled (the interpreter runs): " + espc_->lastError());
+        }
+    }
     if (nowMs - fxTickMs_ >= 13.0) {                 // the effect's real-time routine, ~77 Hz
         fxTickMs_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
