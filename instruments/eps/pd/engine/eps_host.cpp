@@ -265,6 +265,10 @@ void Host::midi(int status, int d1, int d2) {
             continue;
         }
         if (type == 0x90 && d2 > 0 && k == sel_ && recRootKey(d1)) continue;
+        if (type == 0x90 && d2 > 0 && k == sel_ && lcx_.cmdOpen && cmdMenu_ == "PITCH") {
+            pt_.key = d1;                            // EDIT PITCH TABLE: the key played is the one edited
+            ptKeyNew_ = true;
+        }
         if (type == 0x90 && d2 > 0) {
             s->noteOn(d1, d2);
             if (k == sel_ && editor_.follow && editor_.followKey(s->instrument(), d1, 1)) {}
@@ -374,6 +378,10 @@ void Host::tick(double nowMs) {
     flush();
     trash.clear();                                   // freed here, not under the lock
     nowMs_ = nowMs;
+    if (ptKeyNew_) {
+        { std::lock_guard<std::mutex> g(mu_); ptKeyNew_ = false; cmdShow(); }
+        flush();
+    }
     const int recSt = rec_.state.load();
     if (recSt == kRecPlacing) { recPlace(); flush(); }
     else if (recSt != kRecOff && nowMs - rec_.shownMs >= 100.0) {   // the level, 10 times a second

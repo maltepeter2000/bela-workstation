@@ -251,3 +251,23 @@ expect shown DUPLICATE
 lcx 176 116 127
 expect shown DUPLICATE DONE
 expect value TRACK 3
+# PITCH (Shift + pad 4): MAKE EQUAL 12 steps over the first interval of the list, then RESTORE
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 182 63 127
+lcx 176 40 127
+lcx 182 63 0
+expect shown EDIT PITCH TABLE
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+expect shown MAKE EQUAL
+lcx 176 116 127
+expect pop 12 STEPS
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+expect shown RESTORE TABLE
+lcx 176 116 127
+expect pop RESTORED
