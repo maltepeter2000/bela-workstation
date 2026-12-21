@@ -473,6 +473,19 @@ int main(int argc, char **argv) {
             CHECK(rms(x, 30000, 4096) > 1e-3);
         }
     }
+    // CLASSIC's DOC II output (13 bits after the filter, linear volume, ladder errors): about as
+    // loud as the EPS engine (within 1.5 dB), and not the same signal (the ladders' errors)
+    {
+        eps::Sampler a(set), b(set);
+        CHECK(a.load(inst, err) && b.load(inst, err));
+        b.setEngine(eps::Sampler::kEngineClassic);
+        a.noteOn(cases[0].note, 100);
+        b.noteOn(cases[0].note, 100);
+        auto xa = render(a, int(SR)), xb = render(b, int(SR));
+        const double ra = rms(xa, 30000, 4096), rb = rms(xb, 30000, 4096);
+        printf("  classic DAC: rms %.4f vs eps %.4f (%+.2f dB)\n", rb, ra, 20 * std::log10(rb / ra));
+        CHECK(std::fabs(20 * std::log10(rb / ra)) < 1.5);
+    }
     // Engine MIRAGE: 8 bit, no interpolation, 29.4 kHz, ladder filter: same pitches; with
     // full resonance still bounded (soft clip), and it changes the sound.
     for (const Case &c : cases) {

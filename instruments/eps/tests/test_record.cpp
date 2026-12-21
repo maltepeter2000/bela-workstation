@@ -6,6 +6,7 @@
 #include "../pd/engine/eps_record.h"
 #include "../pd/engine/eps_sampler.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -83,6 +84,27 @@ int main(int argc, char **argv) {
         };
         CHECK(mag(2.0 * lo - 17000.0) > 20.0 * mag(3000.0));
         CHECK(std::labs(long(al.size()) - lo / 2) <= 1);
+    }
+    // the classic's sampling input: 1 kHz keeps its pitch and level; a quiet tone keeps more
+    // resolution than plain 13 bits (companded); 17 kHz at 11.2 kHz is damped by the input filter (corner 5.9 kHz)
+    {
+        const int to = sampleRateOfIndex(kRecordRateIndex[1]);
+        const auto pcm = classicSampling(sine(1000, 48000, 1.0, 0.5f), 48000, to);
+        CHECK(std::labs(long(pcm.size()) - to) <= 1);
+        CHECK(std::fabs(freqOf(pcm, to) - 1000.0) < 0.5);
+        long peak = 0;
+        for (size_t i = 1000; i + 100 < pcm.size(); ++i) peak = std::max(peak, std::labs(pcm[i]));
+        CHECK(peak > 15500 && peak < 17300);
+        const auto quiet = classicSampling(sine(1000, 48000, 1.0, 0.002f), 48000, to);
+        std::vector<int16_t> levels;
+        for (size_t i = 1000; i < quiet.size(); ++i)
+            if (std::find(levels.begin(), levels.end(), quiet[i]) == levels.end()) levels.push_back(quiet[i]);
+        CHECK(levels.size() > 2 * 17);                 // plain 13 bits: about 2 x 0.002 x 4096 = 16 steps
+        const int slow = sampleRateOfIndex(kRecordRateIndex[6]);
+        const auto hi = classicSampling(sine(17000, 48000, 1.0, 0.5f), 48000, slow);
+        long hp = 0;
+        for (size_t i = 1000; i + 100 < hi.size(); ++i) hp = std::max(hp, std::labs(hi[i]));
+        CHECK(hp < 2000);
     }
     // new instrument, then multisampling as on the EPS
     Instrument in;

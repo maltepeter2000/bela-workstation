@@ -37,6 +37,74 @@ void setPoints(WaveSample &w, uint32_t n, bool keepLoop) {
 
 } // namespace
 
+namespace {
+struct Biquad {
+    double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+    double run(double x) {
+        const double y = b0 * x + z1;
+        z1 = b1 * x - a1 * y + z2;
+        z2 = b2 * x - a2 * y;
+        return y;
+    }
+};
+void lowpass2(Biquad &q, double f0, double Q, double fs) {   // bilinear, prewarped
+    f0 = std::min(f0, fs * 0.49);
+    const double k = std::tan(M_PI * f0 / fs), n = 1.0 / (1.0 + k / Q + k * k);
+    q.b0 = k * k * n; q.b1 = 2 * q.b0; q.b2 = q.b0;
+    q.a1 = 2 * (k * k - 1) * n; q.a2 = (1 - k / Q + k * k) * n;
+}
+void onePole(Biquad &q, double f0, double fs, bool high) {
+    const double k = std::tan(M_PI * std::min(f0, fs * 0.49) / fs);
+    if (high) { q.b0 = 1 / (1 + k); q.b1 = -q.b0; }
+    else { q.b0 = k / (1 + k); q.b1 = q.b0; }
+    q.b2 = 0; q.a1 = (k - 1) / (k + 1); q.a2 = 0;
+}
+// the expansion (13-bit magnitudes, 0..4096): power law up to half scale, then straight to full
+double expand(double m) {
+    constexpr double kHalf = 1680.0, kSlope = (4095.0 - kHalf) / 2047.0;
+    constexpr double kGamma = kSlope * 2048.0 / kHalf;      // the same slope at half scale
+    return m <= 2048.0 ? kHalf * std::pow(m / 2048.0, kGamma) : kHalf + (m - 2048.0) * kSlope;
+}
+double compress(double y) {                                 // its inverse
+    constexpr double kHalf = 1680.0, kSlope = (4095.0 - kHalf) / 2047.0;
+    constexpr double kGamma = kSlope * 2048.0 / kHalf;
+    return y <= kHalf ? 2048.0 * std::pow(y / kHalf, 1.0 / kGamma) : 2048.0 + (y - kHalf) / kSlope;
+}
+} // namespace
+
+std::vector<int16_t> classicSampling(const std::vector<float> &in, double from, double to) {
+    std::vector<int16_t> out;
+    if (in.empty() || from <= 0 || to <= 0) return out;
+    const int code = std::clamp(17 - int(std::ceil(100000.0 / (0.45 * to))), 0, 15);
+    const double fc = 100000.0 / double(17 - code);
+    Biquad q[4];
+    lowpass2(q[0], fc, 0.5412, from);                        // 4th order Butterworth
+    lowpass2(q[1], fc, 1.3066, from);
+    onePole(q[2], 1.0 / (2 * M_PI * 2550.0 * 2200e-12), from, false);   // ~28 kHz
+    onePole(q[3], 1.0 / (2 * M_PI * 1e-6 * 100e3), from, true);         // 1.6 Hz
+    std::vector<float> f(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        double y = q[3].run(in[i]);
+        for (int k = 0; k < 3; ++k) y = q[k].run(y);
+        f[i] = float(y);
+    }
+    // sample and hold at the EPS rate (no band limit), then the companded 13-bit converter
+    const double ratio = from / to;
+    const size_t n = size_t(std::floor(double(f.size() - 1) / ratio)) + 1;
+    out.resize(n);
+    for (size_t j = 0; j < n; ++j) {
+        const double c = double(j) * ratio;
+        const size_t k = size_t(c);
+        const double t = c - double(k);
+        double v = k + 1 < f.size() ? f[k] * (1.0 - t) + f[k + 1] * t : f[k];
+        v = std::clamp(v, -1.0, 1.0);
+        const double m = std::min(4095.0, std::round(compress(std::fabs(v) * 4096.0)));   // 12 bits + sign
+        const double e = expand(m) / 4096.0;
+        out[j] = int16_t(std::lround(std::clamp(v < 0 ? -e : e, -1.0, 32767.0 / 32768.0) * 32768.0));
+    }
+    return out;
+}
+
 std::vector<int16_t> resampleRecording(const std::vector<float> &in, double from, double to, bool filter) {
     std::vector<int16_t> out;
     if (in.empty() || from <= 0 || to <= 0) return out;

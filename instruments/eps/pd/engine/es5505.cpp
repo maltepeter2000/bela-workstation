@@ -32,6 +32,48 @@ inline int32_t highpass(int32_t out, int32_t cutoff, int32_t in, int32_t prev) {
 
 uint32_t ES5505::volumeLookup_[256];
 bool ES5505::tablesReady_ = false;
+float ES5505::sigLevel_[8192];
+float ES5505::volLevel_[4096];
+bool ES5505::laddersReady_ = false;
+
+// The two ladders of the DOC II with their bit weight errors, as in rommix0/Ensoniq-EPS-Emulator
+// (GPL-3.0, es5504.cpp make_ladders, seed 1399): waveform ladder 13 bits, its worst step between
+// 0.3 and 0.8 LSB, the MSB trimmed (MSB Adjust); volume ladder 12 bits.
+void ES5505::makeLadders() {
+    if (laddersReady_) return;
+    uint64_t st = 1399ull * 0x9E3779B97F4A7C15ull + 0x632BE59BD9B4E019ull;
+    auto next = [&]() { st ^= st << 13; st ^= st >> 7; st ^= st << 17; return st; };
+    auto uniform = [&]() { return double(next() >> 11) * (1.0 / 9007199254740992.0); };
+    auto normal = [&]() {
+        double u = uniform(), v = uniform();
+        if (u < 1e-300) u = 1e-300;
+        return std::sqrt(-2 * std::log(u)) * std::cos(2 * M_PI * v);
+    };
+    double es[13], ev[12];
+    for (int attempt = 0; attempt < 2000; ++attempt) {
+        for (int j = 0; j < 13; ++j) es[j] = 0.12 * std::sqrt(std::ldexp(1.0, j - 5)) * normal();
+        double sum = 0;
+        for (int j = 0; j < 12; ++j) sum += es[j];
+        es[12] = sum + 0.05 * normal();
+        double worst = 0;
+        sum = 0;
+        for (int k = 1; k < 13; ++k) { sum += es[k - 1]; worst = std::max(worst, std::fabs(es[k] - sum)); }
+        if (worst >= 0.3 && worst <= 0.8) break;
+    }
+    for (int j = 0; j < 12; ++j) ev[j] = 0.12 * std::sqrt(std::ldexp(1.0, j - 5)) * normal();
+    const double mid = 4096 + es[12];
+    for (int c = 0; c < 8192; ++c) {                 // offset binary, 0x1000 = 0
+        double v = 0;
+        for (int j = 0; j < 13; ++j) if (c & (1 << j)) v += std::ldexp(1.0, j) + es[j];
+        sigLevel_[c] = float((v - mid) * 8.0);       // 16-bit units
+    }
+    for (int c = 0; c < 4096; ++c) {
+        double v = 0;
+        for (int j = 0; j < 12; ++j) if (c & (1 << j)) v += std::ldexp(1.0, j) + ev[j];
+        volLevel_[c] = float(std::max(v, 0.0) / 4096.0);
+    }
+    laddersReady_ = true;
+}
 
 ES5505::ES5505() {
     if (!tablesReady_) {
@@ -237,8 +279,17 @@ void ES5505::generate(Voice &v, int32_t *dest) {
     if (v.control & kDir) accum = (accum - v.freqcount) & kAccMask;
     else accum = (accum + v.freqcount) & kAccMask;
     applyFilters(v, s);
-    dest[0] += int32_t((int64_t(s) * volumeLookup_[v.lvol & 0xff]) >> kVolumeAccShift);
-    dest[1] += int32_t((int64_t(s) * volumeLookup_[v.rvol & 0xff]) >> kVolumeAccShift);
+    if (classic_) {
+        // DOC II: the upper 13 bits of the filtered sample times the linear volume (both
+        // ladders), then the analog pan; scaled like the ES5505 path (gain 1 = x16)
+        const int32_t c = s > 32767 ? 32767 : (s < -32768 ? -32768 : s);
+        const float a = sigLevel_[((c >> 3) + 4096) & 8191] * volLevel_[v.cvol] * 16.f;
+        dest[0] += int32_t(std::lrintf(a * v.cpanL));
+        dest[1] += int32_t(std::lrintf(a * v.cpanR));
+    } else {
+        dest[0] += int32_t((int64_t(s) * volumeLookup_[v.lvol & 0xff]) >> kVolumeAccShift);
+        dest[1] += int32_t((int64_t(s) * volumeLookup_[v.rvol & 0xff]) >> kVolumeAccShift);
+    }
     if (v.control & kDir) checkEndReverse(v, accum);
     else checkEndForward(v, accum);
     v.accum = accum;
