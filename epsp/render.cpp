@@ -207,6 +207,10 @@ void control() {
             const long m = gHost->missed();
             if (m != lastMissed) std::printf("epsp: %ld audio blocks skipped (lock held by the control thread)\n", m - lastMissed);
             lastMissed = m;
+            static long lastOver = 0;
+            const long o = gHost->fxOverruns();
+            if (o != lastOver) std::printf("epsp: %ld effect blocks late (its core too slow)\n", o - lastOver);
+            lastOver = o;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }

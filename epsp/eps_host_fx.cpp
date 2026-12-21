@@ -65,6 +65,7 @@ void Host::fxScanFiles() {
 
 // Edits of the INST effect into the instrument before it is left (called with the lock).
 void Host::fxPark() {
+    fxSync();
     if (!fxEdited_ || !fx_.m.loaded()) return;
     if (fxMode_ == 1) {
         if (Sampler *s = tracks_[sel_].sampler.get()) {

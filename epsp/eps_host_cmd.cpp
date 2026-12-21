@@ -461,6 +461,7 @@ const std::vector<EnvTemplate> &Host::envTemplates() {
 
 // The commands the host does itself (called with the lock held, as cmdRun takes it).
 void Host::cmdSpecial(int id, const char *name) {
+    fxSync();
     Track &T = tracks_[sel_];
     Sampler *s = T.sampler.get();
     auto envOf = [&](Instrument &in, int e) -> Envelope * {
