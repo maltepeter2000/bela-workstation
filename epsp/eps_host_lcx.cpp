@@ -82,7 +82,7 @@ void Host::labelControls() {
                 label(t, c.kind ? "T" + std::to_string(k + 1) + " " + c.name : "-", "");
             } else {
                 const LcxCell &c = lcx_.cell(r, e);
-                label(t, c.kind ? c.name : "-", c.kind == 'e' || c.kind == 'f' ? cellText(c) : "");
+                label(t, c.kind ? c.name : "-", c.kind == 'e' || c.kind == 'f' || c.kind == 'r' ? cellText(c) : "");
             }
         }
     for (int k = 0; k < 8; ++k) {
@@ -194,6 +194,7 @@ std::string Host::cellText(const LcxCell &c) {
         return std::to_string(p.value);
     }
     if (c.kind == 'c' && !std::strcmp(c.target, "alf")) return autoLoop_ ? "ON" : "OFF";
+    if (c.kind == 'r') return recText(c.target);
     return "NOT YET";
 }
 
@@ -384,6 +385,9 @@ void Host::cell(int row, int enc, int d) {
             name = p.name;
         }
         val = cellText(c);
+    } else if (c.kind == 'r') {
+        recStep(c.target, d);
+        val = recText(c.target);
     } else if (c.kind == 'c' && !std::strcmp(c.target, "alf")) {
         autoLoop_ = d > 0;
         val = cellText(c);
@@ -506,12 +510,21 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (pick_ >= 0 && pick_ < int(items_.size()))
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
         } else if (a == "@trigger") {
-            if (Sampler *s = tracks_[sel_].sampler.get()) { if (n1) s->noteOn(60, 100); else s->noteOff(60); }
-        } else if (a == "@menu" || a == "@mode" || a == "@mixpage") { fit(); showMenu(); }
+            if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
+            else if (Sampler *s = tracks_[sel_].sampler.get()) { if (n1) s->noteOn(60, 100); else s->noteOff(60); }
+        } else if (a == "@menu" || a == "@mode" || a == "@mixpage") {
+            fit();
+            showMenu();
+            const char *id = lcx_.current().id;          // sampling ends with another menu
+            if (lcx_.mode != Lcx3::Edit || (std::strcmp(id, "SAMPLE") && std::strcmp(id, "SAMPLEOPT"))) recOff();
+        }
         else if (a == "@legend") showLegend(n1);
         else if (a == "@sample" || a == "@recopt") {
             lcx_.menu = Lcx3::findMenu(a == "@sample" ? "SAMPLE" : "SAMPLEOPT");
+            lcx_.legend = 0;
             showMenu();
+            if (a == "@sample") recPress();
+            else if (rec_.state.load() == kRecOff) { rec_.state.store(kRecLevel); recShow(true); }
         } else if (a == "@cmd") cmd(w); else if (a == "@dawlost") show("", "DAW MODE?", "MIXER OR CONTROL");
         else if (a == "@save") saveAsk(nowMs_);
         else if (a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");

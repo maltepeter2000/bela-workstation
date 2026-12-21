@@ -77,6 +77,8 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     for (auto &v : tmp_) v.assign(n, 0.f);
     for (auto &v : wet_) v.assign(n, 0.f);
     for (auto &v : s3_) v.assign(n, 0.f);
+    recIn_.assign(n, 0.f);
+    recInit();
     std::vector<uint8_t> rom, os;
     if (!c.rom.empty()) readAll(c.rom, rom);
     if (!c.os.empty()) readAll(c.os, os);
@@ -237,8 +239,12 @@ void Host::midi(int status, int d1, int d2) {
     for (int k = 0; k < kTracks; ++k) {
         Track &T = tracks_[k];
         Sampler *s = T.sampler.get();
-        if (!s) continue;
         if (!(T.channel == ch || (k == sel_ && T.channel == 0))) continue;
+        if (!s) {                                    // an empty track can still take a root key
+            if (type == 0x90 && d2 > 0 && k == sel_) recRootKey(d1);
+            continue;
+        }
+        if (type == 0x90 && d2 > 0 && k == sel_ && recRootKey(d1)) continue;
         if (type == 0x90 && d2 > 0) {
             s->noteOn(d1, d2);
             if (k == sel_ && editor_.follow && editor_.followKey(s->instrument(), d1, 1)) {}
@@ -256,10 +262,21 @@ void Host::midi(int status, int d1, int d2) {
 
 // ---- audio --------------------------------------------------------------------------------
 
-void Host::render(float *l, float *r, int n) {
+void Host::render(float *l, float *r, int n, const float *inL, const float *inR) {
     std::fill(l, l + n, 0.f);
     std::fill(r, r + n, 0.f);
     if (n > int(ch_[0].size())) return;
+    // SAMPLE: the input (atomics only, before the lock: never misses a block)
+    const int recSt = rec_.state.load(std::memory_order_acquire);
+    const bool sampling = recSt >= kRecLevel && recSt <= kRecRecording;
+    float *rin = recIn_.data();
+    if (sampling && rec_.input < 3 && (inL || inR)) {
+        for (int i = 0; i < n; ++i) {
+            const float a = inL ? inL[i] : 0.f, b = inR ? inR[i] : a;
+            rin[i] = rec_.input == 0 ? a : rec_.input == 1 ? b : 0.5f * (a + b);
+        }
+        recBlock(rin, n);
+    }
     // never wait on the audio thread: if the control thread holds the lock (a few
     // microseconds for an edit, a swap after a load), this block stays silent
     std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
@@ -319,6 +336,12 @@ void Host::render(float *l, float *r, int n) {
             r[i] = ch[1][i] + ch[3][i] + ch[5][i] + ch[7][i];
         }
     }
+    if (sampling && rec_.input == 3) {               // RESAMPLE: the main out
+        for (int i = 0; i < n; ++i) rin[i] = 0.5f * (l[i] + r[i]);
+        recBlock(rin, n);
+    } else if (sampling && rec_.monitor && (inL || inR)) {
+        for (int i = 0; i < n; ++i) { l[i] += rin[i]; r[i] += rin[i]; }
+    }
 }
 
 void Host::tick(double nowMs) {
@@ -331,6 +354,13 @@ void Host::tick(double nowMs) {
     flush();
     trash.clear();                                   // freed here, not under the lock
     nowMs_ = nowMs;
+    const int recSt = rec_.state.load();
+    if (recSt == kRecPlacing) { recPlace(); flush(); }
+    else if (recSt != kRecOff && nowMs - rec_.shownMs >= 100.0) {   // the level, 10 times a second
+        rec_.shownMs = nowMs;
+        { std::lock_guard<std::mutex> g(mu_); recShow(false); }
+        flush();
+    }
     if (sessionDirty_) {                             // written a second after the last change
         if (dirtyMs_ < 0) dirtyMs_ = nowMs;
         else if (nowMs - dirtyMs_ >= 1000.0) { sessionDirty_ = false; dirtyMs_ = -1; saveSession(); }
