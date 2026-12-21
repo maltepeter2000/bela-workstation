@@ -302,3 +302,14 @@ lcx 191 77 65
 expect shown SNAP TO ZERO
 lcx 176 116 127
 expect pop DONE
+# pictures: FILTER CUT 1 and ENV3 (ENV menu) draw their curves
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 176 41 127
+lcx 191 78 63
+wait 100
+picture ../build/epsp-filter.pbm
+lcx 176 46 127
+lcx 191 85 65
+wait 100
+picture ../build/epsp-env.pbm

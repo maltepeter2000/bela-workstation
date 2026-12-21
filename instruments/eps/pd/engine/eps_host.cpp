@@ -452,6 +452,7 @@ void Host::tick(double nowMs) {
     flush();
     trash.clear();                                   // freed here, not under the lock
     nowMs_ = nowMs;
+    gfxTick(nowMs);
     if (ptKeyNew_) {
         { std::lock_guard<std::mutex> g(mu_); ptKeyNew_ = false; cmdShow(); }
         flush();

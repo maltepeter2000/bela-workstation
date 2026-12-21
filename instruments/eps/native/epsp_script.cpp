@@ -10,6 +10,7 @@
 //   lcxstart                                    switch the surface on
 //   wait <ms>                                   render this long (the host ticks every block)
 //   input <hz> <amp>                            a sine at the audio inputs (0 0: silence)
+//   picture <file.pbm>                          the last picture sent to the display
 //   session save|load                           the session file ($EPSP_SESSION)
 //   show                                        print the display (stationary and overlay)
 //   expect <title|shown|value|pop> <text>             fails unless the display's name / its value line /
@@ -62,7 +63,11 @@ int main(int argc, char **argv) {
     eps::Host host(cfg);
     host.log = [](const std::string &s) { std::printf("LOG %s\n", s.c_str()); };
     long surfaceMsgs = 0;
-    host.toSurface = [&](const std::vector<uint8_t> &) { ++surfaceMsgs; };
+    std::vector<uint8_t> lastPicture;
+    host.toSurface = [&](const std::vector<uint8_t> &b) {
+        ++surfaceMsgs;
+        if (b.size() == 8 + 64 * 19 + 1 && b[6] == 0x09) lastPicture = b;
+    };
 
     std::ifstream script(argv[1]);
     if (!script) { std::fprintf(stderr, "epsp_script: %s: cannot read\n", argv[1]); return 1; }
@@ -112,6 +117,19 @@ int main(int argc, char **argv) {
             std::string w;
             s >> w;
             if (w == "save") host.saveSession(); else host.loadSession();
+        } else if (cmd == "picture") {             // picture <file.pbm>: the last display picture
+            std::string f;
+            s >> f;
+            if (lastPicture.empty()) { std::printf("line %d: no picture\n", ln); ++bad; continue; }
+            if (FILE *pf = std::fopen(f.c_str(), "w")) {
+                std::fprintf(pf, "P1\n133 64\n");
+                for (int r = 0; r < 64; ++r) {
+                    for (int b = 0; b < 19; ++b)
+                        for (int k = 0; k < 7; ++k) std::fputs(lastPicture[size_t(8 + r * 19 + b)] & (0x40 >> k) ? "1 " : "0 ", pf);
+                    std::fputs("\n", pf);
+                }
+                std::fclose(pf);
+            }
         } else if (cmd == "show") {
             std::printf("SHOW [%s | %s | %s] POP [%s %s]\n", host.shownTitle.c_str(), host.shownName.c_str(),
                         host.shownValue.c_str(), host.popName.c_str(), host.popValue.c_str());
