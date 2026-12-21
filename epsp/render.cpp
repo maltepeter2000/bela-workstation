@@ -11,6 +11,7 @@
 // auto (or no line): the ports from `amidi -l`, by name: the LCXL3's port with DAW in its name
 // (else its second port), the keyboard every other port that is not a DAW port.
 //   gain <factor>         output gain                                     [1]
+// The session (instruments of the tracks, mixer) is kept in /root/eps-native/epsp-session.txt.
 //   debug 1               print the MIDI from and to the LCXL3 (first 200 messages each)
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
 
@@ -220,8 +221,10 @@ bool setup(BelaContext *context, void *) {
     cfg.sampleRate = context->audioSampleRate;
     cfg.maxBlock = int(context->audioFrames);
     cfg.library = gConf.library;
+    cfg.session = "/root/eps-native/epsp-session.txt";
     gHost.reset(new eps::Host(cfg));
     gHost->log = [](const std::string &s) { std::printf("epsp: %s\n", s.c_str()); };
+    gHost->loadSession();                            // the tracks of the last run
     std::printf("epsp: library %s, effects %s\n", gConf.library.c_str(), gHost->fxSystem() ? "on" : "off (no ROM / OS)");
     for (const std::string &p : gConf.keys) {
         std::unique_ptr<RawPort> m(new RawPort());

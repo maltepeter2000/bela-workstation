@@ -34,6 +34,7 @@ struct HostConfig {
     int maxBlock = 1024;
     std::string library;          // the library folder (browser root)
     std::string rom, os;          // EPS-16 PLUS ROM and OS files (effects), optional
+    std::string session;          // the session file (written by itself, read by loadSession)
     bool compileEffects = true;   // the effect's ESP program as native code (<library>/esp-cache)
 };
 
@@ -45,6 +46,7 @@ public:
     struct Track {
         std::unique_ptr<Sampler> sampler;   // nullptr: empty
         std::string name, file;             // the instrument, the file it came from
+        int index = 0;                      // which instrument of the file
         int channel = 0;                    // MIDI IN 1-16, 0: plays when selected
         int vol = 127, pan = 0;             // 0..127, -64..63
         int send[3] = {0, 0, 0};            // 1 / 2: the FX track (not yet), 3: bus 1 of the EPS effect
@@ -146,6 +148,15 @@ private:
     std::mutex outMu_;
     std::vector<Lcx3::Bytes> outbox_;   // MIDI for the LCXL3, written by flush() outside the lock
     void flush();
+    // session and SAVE (eps_host_session.cpp)
+    bool sessionDirty_ = false;
+    double dirtyMs_ = -1, saveArmMs_ = -1e9, nowMs_ = 0;
+    void changed();
+    void saveAsk(double nowMs);
+  public:
+    void saveSession();
+    void loadSession();                      // at the start: the tracks of the last run back
+  private:
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);
