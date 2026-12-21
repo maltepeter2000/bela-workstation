@@ -6,8 +6,8 @@
 //   lcx faderedit 0/1     EDIT: faders = the R1 parameters (only if pickup works in DAW Control)
 //   lcx status            -> lcx <track|edit> <menu id> <on>
 // Out: lcxmidi <bytes>    MIDI for the device (to its DAW port)
-// The cells of kind m (macros: ENV TYPE / SCALE, KEY LEVEL, FILTER MOD SOURCE ...) come in the
-// next step; until then they show NOT YET. The command lists are the Launchkey's (WAVE: its
+// The cells of kind m are macros over the EPS's parameters (lcx_macro); ENV TYPE / SCALE (the
+// morph through the envelope forms) come in the next step and show NOT YET until then. The command lists are the Launchkey's (WAVE: its
 // WAVE, AMP and LFO lists as groups, Page Up / Down).
 
 void lcx_bytes(t_eps* x, const eps::Lcx3::Bytes& b) {
@@ -157,10 +157,216 @@ void lcx_step127(t_eps* x, const eps::PageCell& c, int d) {
     lk_cell_set(x, c, v);
 }
 
+
+// ---- macros (cells of kind m) ------------------------------------------------------------
+// They write the EPS's own parameters: the instrument stays an EPS instrument.
+
+int lcx_get(t_eps* x, const char* name) {
+    const int id = eps::Editor::find(name);
+    return id < 0 || !x->sampler ? 0 : x->editor->value(x->sampler->editInstrument(), id);
+}
+void lcx_set(t_eps* x, const char* name, int v) {
+    const int id = eps::Editor::find(name);
+    if (id < 0 || !x->sampler) return;
+    const eps::EditParam& p = eps::kEditParams[id];
+    x->editor->setValue(x->sampler->editInstrument(), id, std::clamp(v, p.lo, p.hi));
+    out_einfo(x, id);
+}
+std::string lcx_text(t_eps* x, const char* name) {
+    const int id = eps::Editor::find(name);
+    return id < 0 || !x->sampler ? "--" : x->editor->text(x->sampler->editInstrument(), id);
+}
+int lcx_amt_step(int d) { return d * (std::abs(d) >= 3 ? 4 : 1); }
+
+// A modulation route: the source and amount parameters of a destination.
+struct LcxRoute { const char *src, *amt, *amt2; };
+// 0 PITCH 1 FILTER 2 AMP 3 PAN 4 LOOP; PITCH has fixed amounts for LFO and ENV1
+LcxRoute lcx_route(int dest, int src) {
+    switch (dest) {
+        case 0: return src == eps::kSrcLfo ? LcxRoute{nullptr, "w_plfo", nullptr}
+                     : src == eps::kSrcEnv1 ? LcxRoute{nullptr, "w_penv", nullptr}
+                                            : LcxRoute{"w_psrc", "w_pamt", nullptr};
+        case 1: return {"w_fsrc1", "w_famt1", "w_famt2"};
+        case 2: return {"w_asrc", "w_aamt", nullptr};
+        case 3: return {"w_pnsrc", "w_pnamt", nullptr};
+        default: return {"w_wmsrc", "w_wmamt", nullptr};
+    }
+}
+const char* const kLcxDest[5] = {"PITCH", "FILTER", "AMP", "PAN", "LOOP"};
+
+// The amount of source src at destination dest, stepped by d (d 0: only read).
+int lcx_route_step(t_eps* x, int dest, int src, int d) {
+    const LcxRoute r = lcx_route(dest, src);
+    if (r.src) {                                     // the slot: the last control turned wins
+        lcx_set(x, r.src, src);
+        if (dest == 1) lcx_set(x, "w_fsrc2", src);
+    }
+    const int v = lcx_get(x, r.amt) + lcx_amt_step(d);
+    if (d) {
+        lcx_set(x, r.amt, v);
+        if (r.amt2) lcx_set(x, r.amt2, v);
+    }
+    return lcx_get(x, r.amt);
+}
+
+// The level parameters of ENV n (0-2) as the editor shows them: switch, run, switch back.
+template <class F> void lcx_with_env(t_eps* x, int env, F f) {
+    const int was = x->editor->env;
+    x->editor->env = env;
+    f();
+    x->editor->env = was;
+}
+const char* const kLcxLh[5] = {"e_l0h", "e_l1h", "e_l2h", "e_l3h", "e_l4h"};
+const char* const kLcxLs[5] = {"e_l0s", "e_l1s", "e_l2s", "e_l3s", "e_l4s"};
+
+// VEL LEVEL / KEY LEVEL: soft levels = hard levels minus k; k read as the largest distance.
+int lcx_vel_step(t_eps* x, int env, int d) {
+    int k = 0;
+    lcx_with_env(x, env, [&] {
+        for (int i = 0; i < 5; ++i) k = std::max(k, lcx_get(x, kLcxLh[i]) - lcx_get(x, kLcxLs[i]));
+        if (!d) return;
+        k = std::clamp(k + lcx_amt_step(d), 0, 127);
+        for (int i = 0; i < 5; ++i) lcx_set(x, kLcxLs[i], std::max(0, lcx_get(x, kLcxLh[i]) - k));
+    });
+    return k;
+}
+
+// LEVEL: all hard (and soft) levels by a factor, shown as the peak.
+int lcx_level_step(t_eps* x, int env, int d) {
+    int peak = 0;
+    lcx_with_env(x, env, [&] {
+        for (int i = 0; i < 5; ++i) peak = std::max(peak, lcx_get(x, kLcxLh[i]));
+        if (!d || peak == 0) return;
+        const int to = std::clamp(peak + lcx_amt_step(d), 1, 127);
+        for (int i = 0; i < 5; ++i) {
+            lcx_set(x, kLcxLh[i], (lcx_get(x, kLcxLh[i]) * to + peak / 2) / peak);
+            lcx_set(x, kLcxLs[i], (lcx_get(x, kLcxLs[i]) * to + peak / 2) / peak);
+        }
+        peak = to;
+    });
+    return peak;
+}
+
+// Turn macro `m` by d; returns the text to show (and the name, if it differs from the cell's).
+std::string lcx_macro(t_eps* x, const std::string& m, int d, std::string& name) {
+    eps::Lcx3& L = *x->lcx;
+    if (!x->sampler && m != "engine") return "--";
+    if (m == "cut2res") {                            // CUT 2, or RESONANCE in LP RES
+        const bool res = lcx_get(x, "w_fmode") == 4;
+        const char* p = res ? "w_res" : "w_cut2";
+        name = res ? "RESONANCE" : "CUT 2";
+        lcx_set(x, p, lcx_get(x, p) + lcx_amt_step(d));
+        return lcx_text(x, p);
+    }
+    if (m == "mono") {
+        lcx_set(x, "l_glmode", lcx_get(x, "l_glmode") + (d > 0 ? 1 : -1));
+        return lcx_text(x, "l_glmode");
+    }
+    if (m == "fmsrc") {                              // ENV2 (the filters' own ENV2 amounts) or a slot source
+        L.fmSrc = std::clamp(L.fmSrc + (d > 0 ? 1 : -1), 0, eps::kSrcCount - 1);
+        if (L.fmSrc != eps::kSrcEnv2) { lcx_set(x, "w_fsrc1", L.fmSrc); lcx_set(x, "w_fsrc2", L.fmSrc); }
+        return eps::modSourceName(L.fmSrc);
+    }
+    if (m == "fmamt") {
+        name = std::string("FILT ") + eps::modSourceName(L.fmSrc);
+        if (L.fmSrc == eps::kSrcEnv2) {
+            const int v = lcx_get(x, "w_env1") + lcx_amt_step(d);
+            lcx_set(x, "w_env1", v);
+            lcx_set(x, "w_env2", v);
+            return lcx_text(x, "w_env1");
+        }
+        lcx_route_step(x, 1, L.fmSrc, d);
+        return lcx_text(x, "w_famt1");
+    }
+    if (m == "fkey") {
+        const int v = lcx_get(x, "w_key1") + lcx_amt_step(d);
+        lcx_set(x, "w_key1", v);
+        lcx_set(x, "w_key2", v);
+        return lcx_text(x, "w_key1");
+    }
+    if (m == "lfodest" || m == "envmoddest") {
+        int& dst = m == "lfodest" ? L.lfoDest : L.envDest;
+        dst = std::clamp(dst + (d > 0 ? 1 : -1), 0, 4);
+        return kLcxDest[dst];
+    }
+    if (m == "lfodepth" || m == "envmodamt") {
+        const bool lfo = m == "lfodepth";
+        const int dst = lfo ? L.lfoDest : L.envDest;
+        name = std::string(lfo ? "LFO>" : "ENV1>") + kLcxDest[dst];
+        if (lfo && lcx_get(x, "w_ldepth") == 0) lcx_set(x, "w_ldepth", 127);   // an LFO that moves
+        const int src = lfo ? eps::kSrcLfo : eps::kSrcEnv1;
+        lcx_route_step(x, dst, src, d);
+        return lcx_text(x, lcx_route(dst, src).amt);
+    }
+    if (m == "keylevel" || m == "envvel") {
+        const int env = m == "keylevel" ? 2 : L.env;
+        return std::to_string(lcx_vel_step(x, env, d));
+    }
+    if (m == "envlevel") return std::to_string(lcx_level_step(x, L.env, d));
+    if (m == "envview") {
+        L.envView = std::clamp(L.envView + (d > 0 ? 1 : -1), 0, 2);
+        static const char* const kV[3] = {"HARD", "SOFT", "BOTH"};
+        return kV[L.envView];
+    }
+    if (m.size() == 5 && m.compare(0, 4, "envl") == 0) {   // envl0 .. envl4: the levels of the view
+        const int i = std::clamp(m[4] - '0', 0, 4);
+        int shown = 0;
+        lcx_with_env(x, L.env, [&] {
+            if (L.envView != 1) lcx_set(x, kLcxLh[i], lcx_get(x, kLcxLh[i]) + lcx_amt_step(d));
+            if (L.envView != 0) lcx_set(x, kLcxLs[i], lcx_get(x, kLcxLs[i]) + lcx_amt_step(d));
+            shown = lcx_get(x, L.envView == 1 ? kLcxLs[i] : kLcxLh[i]);
+        });
+        name = "L" + std::to_string(i) + (L.envView == 1 ? " SOFT" : L.envView == 2 ? " BOTH" : " HARD");
+        return std::to_string(shown);
+    }
+    if (m == "patchview") {
+        L.patchView = std::clamp(L.patchView + (d > 0 ? 1 : -1), 0, 3);
+        static const char* const kP[4] = {"00", "0*", "*0", "**"};
+        return kP[L.patchView];
+    }
+    if (m == "inpatch") {
+        static const char* const kIn[4] = {"l_in00", "l_in0x", "l_inx0", "l_inxx"};
+        static const char* const kP[4] = {"00", "0*", "*0", "**"};
+        const char* p = kIn[std::clamp(L.patchView, 0, 3)];
+        lcx_set(x, p, d > 0 ? 1 : 0);
+        apply(x);
+        name = std::string("IN ") + kP[L.patchView];
+        return lcx_get(x, p) ? "ON" : "OFF";
+    }
+    if (m == "insttype") {                           // TRANSWAVE: the wavesample's loop mod type
+        if (d > 0) lcx_set(x, "w_wmtype", 7);         // the wavesample shown becomes a transwave
+        else {                                       // STANDARD: no wavesample stays a transwave
+            const int was = x->editor->ws;
+            for (const auto& w : x->sampler->editInstrument().waveSamples) {
+                x->editor->ws = w.first;
+                if (lcx_get(x, "w_wmtype") == 7) lcx_set(x, "w_wmtype", 0);
+            }
+            x->editor->ws = was;
+        }
+        lcx_fit(x);
+        return L.instType == eps::Lcx3::Transwave ? "TRANSWAVE" : "STANDARD";
+    }
+    if (m == "engine") {
+        static const char* const kE[3] = {"eps", "classic", "mirage"};
+        const int e = x->sampler ? std::clamp(x->sampler->engine() + (d > 0 ? 1 : -1), 0, 2) : 0;
+        lk_send(x, std::string("engine ") + kE[e]);
+        return lk_up(kE[e], 10);
+    }
+    return "NOT YET";                                // ENV TYPE / SCALE: next step
+}
+
 void lcx_cell(t_eps* x, int row, int enc, int d) {
     const eps::LcxCell& c = x->lcx->cell(row, enc);
     const eps::PageCell pc = lcx_page_cell(c);
-    if (c.kind == 'm' || c.kind == '-') { lcx_pop(x, c.name, "NOT YET"); return; }
+    if (c.kind == '-') { lcx_pop(x, c.name, "NOT YET"); return; }
+    if (c.kind == 'm') {
+        wave_settle(x);
+        std::string name = c.name;
+        const std::string t = lcx_macro(x, c.target, d, name);
+        if (x->sampler) out_edump(x, "lmwe");
+        lcx_pop(x, name, t);
+        return;
+    }
     if (c.kind == 'e') lcx_estep(x, c.target, d);
     else if (c.kind == 'c') lcx_cstep(x, c.target, d);
     else lcx_step127(x, pc, d);

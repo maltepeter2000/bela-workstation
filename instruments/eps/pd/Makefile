@@ -37,7 +37,7 @@ endif
 PDLIBBUILDER_DIR = ../pd-lib-builder
 include $(PDLIBBUILDER_DIR)/Makefile.pdlibbuilder
 
-SOURCES = eps~.cpp eps_params.h eps_lk.inc $(ENGINE) $(wildcard engine/*.h) engine/es5510_frame_src.inc
+SOURCES = eps~.cpp eps_params.h eps_lk.inc eps_lcx.inc $(ENGINE) $(wildcard engine/*.h) engine/es5510_frame_src.inc
 
 # ---- macOS package, cross-built from Linux -----------------------------------
 #   make mac-zig    universal binary (arm64 + x86_64) and the patches into ../bin/macos

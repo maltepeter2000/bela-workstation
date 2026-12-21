@@ -43,9 +43,10 @@ public:
     // The selection as text: "A0-A3 root B2 25000Hz 51208" (spaces as '_').
     std::string selectionInfo(const Instrument &in) const;
 
-private:
     int value(Instrument &in, int id) const;      // in the parameter's own units
     void setValue(Instrument &in, int id, int v);
+
+private:
     Layer *layerP(Instrument &in) const;
     WaveSample *wsP(Instrument &in) const;
     Envelope *envP(Instrument &in) const;

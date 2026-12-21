@@ -71,6 +71,11 @@ public:
     bool cmdOpen = false;      // a command page is open
     bool faderEdit = false;    // faders = R1 parameters in EDIT (pickup confirmed)
     Status status;             // eps~ keeps it up to date
+    // What the macros remember (eps~ uses them, eps_lcx.inc): the filter mod source
+    // (a source of the EPS, 3 = ENV2: the filters' ENV2 amounts), the LFO's and ENV1's
+    // destination (0 PITCH 1 FILTER 2 AMP 3 PAN 4 LOOP), the ENV levels shown in R3
+    // (0 HARD 1 SOFT 2 BOTH), the patch whose layers INST shows (0 00, 1 0*, 2 *0, 3 **).
+    int fmSrc = 3, lfoDest = 0, envDest = 0, envView = 0, patchView = 0;
 
     // Device setup: DAW mode on, the three rows relative, the mode (Mixer / Control).
     static Bytes dawOn();
