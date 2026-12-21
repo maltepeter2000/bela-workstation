@@ -17,6 +17,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,8 @@ struct HostConfig {
     std::string library;          // the library folder (browser root)
     std::string rom, os;          // EPS-16 PLUS ROM and OS files (effects), optional
     std::string session;          // the session file (written by itself, read by loadSession)
+    bool fxThread = true;         // the effect on its own core (one block later)
+    bool fxWait = false;          // render waits for it (offline runs: no block dropped)
     bool compileEffects = true;   // the effect's ESP program as native code (<library>/esp-cache)
 };
 
@@ -102,6 +105,7 @@ public:
     // inL / inR: the audio inputs (SAMPLE), may be null
     void render(float *left, float *right, int n, const float *inL = nullptr, const float *inR = nullptr);
     long missed() const { return missed_; }   // blocks left silent (lock held by the control thread)
+    long fxOverruns() const { return fxw_ ? fxw_->overruns : 0; }   // effect blocks not done in time
 
     // What the display shows (tests): the stationary title, name, value and the overlay.
     std::string shownTitle, shownName, shownValue, popName, popValue;
@@ -206,6 +210,19 @@ private:
     std::mutex outMu_;
     std::vector<Lcx3::Bytes> outbox_;   // MIDI for the LCXL3, written by flush() outside the lock
     void flush();
+    // the effect's worker thread (its own core)
+    struct FxWorker {
+        std::thread th;
+        std::atomic<int> state{0};               // 0 idle, 1 a block to do, 2 done
+        std::atomic<bool> quit{false};
+        std::vector<float> in[6], out[2];
+        bool pending = false;                    // in[] holds a block to do
+        int n = 0;
+        long overruns = 0;
+    };
+    std::unique_ptr<FxWorker> fxw_;
+    void fxWorkerLoop();
+    void fxSync();
     // session and SAVE (eps_host_session.cpp)
     bool sessionDirty_ = false;
     double dirtyMs_ = -1, saveArmMs_ = -1e9, nowMs_ = 0;

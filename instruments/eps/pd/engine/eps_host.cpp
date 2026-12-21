@@ -10,6 +10,10 @@
 #include <fstream>
 #include <iterator>
 #include <sys/stat.h>
+#include <chrono>
+#include <pthread.h>
+#include <sched.h>
+#include <time.h>
 
 namespace eps {
 
@@ -91,9 +95,45 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     listDir();
     if (!c.library.empty() && c.compileEffects) espc_.reset(new EspCompiler(c.library + "/esp-cache"));
     fxScanFiles();
+    if (c.fxThread) {
+        fxw_.reset(new FxWorker());
+        for (auto &v : fxw_->in) v.assign(n, 0.f);
+        for (auto &v : fxw_->out) v.assign(n, 0.f);
+        fxw_->th = std::thread(&Host::fxWorkerLoop, this);
+    }
 }
 
-Host::~Host() = default;
+Host::~Host() {
+    if (fxw_) {
+        fxw_->quit.store(true);
+        if (fxw_->th.joinable()) fxw_->th.join();
+    }
+}
+
+// The effect's worker: a block when render asks (state 1), on any core but the audio thread's.
+void Host::fxWorkerLoop() {
+    sched_param sp{};
+    sp.sched_priority = 50;
+    pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // if allowed; else a normal thread
+    FxWorker &W = *fxw_;
+    while (!W.quit.load(std::memory_order_acquire)) {
+        if (W.state.load(std::memory_order_acquire) == 1) {
+            const float *in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
+            fx_.process(cfg_.sampleRate, in, W.n, W.out[0].data(), W.out[1].data());
+            W.state.store(2, std::memory_order_release);
+            continue;
+        }
+        timespec ts{0, 100000};                      // 0.1 ms
+        nanosleep(&ts, nullptr);
+    }
+}
+
+// Before the control thread touches the effect (with the lock held): the worker's block done.
+void Host::fxSync() {
+    if (!fxw_) return;
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(50);
+    while (fxw_->state.load(std::memory_order_acquire) == 1 && std::chrono::steady_clock::now() < until) {}
+}
 
 Instrument *Host::editInstrument() {
     Sampler *s = tracks_[sel_].sampler.get();
@@ -175,6 +215,8 @@ void Host::fxFollow() {
     }
     if (block == fxLoaded_) return;
     std::lock_guard<std::mutex> g(mu_);
+    fxSync();
+    if (fxw_) fxw_->pending = false;
     fx_.m.unload();
     fx_.reset();
     fxLoaded_ = block;
@@ -305,6 +347,15 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     // microseconds for an edit, a swap after a load), this block stays silent
     std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
     if (!g.owns_lock()) { ++missed_; return; }
+    bool fxStarted = false;
+    if (fxw_) {
+        if (fxw_->state.load(std::memory_order_acquire) == 2) fxw_->state.store(0, std::memory_order_release);   // late one: dropped
+        if (fxw_->state.load(std::memory_order_acquire) == 0 && fxw_->pending && fx_.m.loaded()) {
+            fxw_->pending = false;
+            fxw_->state.store(1, std::memory_order_release);
+            fxStarted = true;
+        }
+    }
     float *ch[8], *tc[8];
     for (int c = 0; c < 8; ++c) {
         ch[c] = ch_[c].data();
@@ -339,20 +390,43 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         }
     }
     const bool esp = any && fx_.m.loaded();
-    if (esp) {
-        static const int kIn[6] = {0, 1, 4, 5, 6, 7};
-        const float *in6[6];
-        for (int k = 0; k < 6; ++k) in6[k] = ch[kIn[k]];
-        if (send3) {
-            for (int i = 0; i < n; ++i) { tmp_[0][size_t(i)] = ch[0][i] + s3l[i]; tmp_[1][size_t(i)] = ch[1][i] + s3r[i]; }
-            in6[0] = tmp_[0].data();
-            in6[1] = tmp_[1].data();
+    float *el = wet_[0].data(), *er = wet_[1].data();
+    bool wetHere = false;                            // el, er hold the effect's output
+    static const int kIn[6] = {0, 1, 4, 5, 6, 7};
+    const float *in6[6];
+    for (int k = 0; k < 6; ++k) in6[k] = ch[kIn[k]];
+    if (esp && send3) {
+        for (int i = 0; i < n; ++i) { tmp_[0][size_t(i)] = ch[0][i] + s3l[i]; tmp_[1][size_t(i)] = ch[1][i] + s3r[i]; }
+        in6[0] = tmp_[0].data();
+        in6[1] = tmp_[1].data();
+    }
+    if (fxw_) {
+        // the effect on its own core, one block late: it did the last block while the voices
+        // of this one were made (started at the top of render); wait a fifth of a block for it
+        if (fxStarted) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(0.2e6 * n / cfg_.sampleRate));
+            while (fxw_->state.load(std::memory_order_acquire) == 1 && (cfg_.fxWait || std::chrono::steady_clock::now() < until)) {}
+            if (fxw_->state.load(std::memory_order_acquire) == 2) {
+                std::copy(fxw_->out[0].begin(), fxw_->out[0].begin() + n, el);
+                std::copy(fxw_->out[1].begin(), fxw_->out[1].begin() + n, er);
+                wetHere = true;
+                fxw_->state.store(0, std::memory_order_release);
+            } else ++fxw_->overruns;                 // late: its output is lost
         }
-        float *el = wet_[0].data(), *er = wet_[1].data();
+        if (esp && fxw_->state.load(std::memory_order_acquire) == 0) {   // this block for the next render
+            for (int k = 0; k < 6; ++k) std::copy(in6[k], in6[k] + n, fxw_->in[k].begin());
+            fxw_->n = n;
+            fxw_->pending = true;
+        }
+    } else if (esp) {
         fx_.process(cfg_.sampleRate, in6, n, el, er);
+        wetHere = true;
+    }
+    if (esp || wetHere) {
         for (int i = 0; i < n; ++i) {               // 0, 4, 6 went into the ESP, 2 (DRY, AUX) past it
-            l[i] = el[i] + ch[2][i];
-            r[i] = er[i] + ch[3][i];
+            const float wl = wetHere ? el[i] : 0.f, wr = wetHere ? er[i] : 0.f;
+            l[i] = (esp ? wl : wl + ch[0][i] + ch[4][i] + ch[6][i]) + ch[2][i];
+            r[i] = (esp ? wr : wr + ch[1][i] + ch[5][i] + ch[7][i]) + ch[3][i];
         }
     } else {
         for (int i = 0; i < n; ++i) {
@@ -399,6 +473,7 @@ void Host::tick(double nowMs) {
         // the effect as native code once compiled (in the background, cached); install takes
         // the lock: the chip runs on the audio thread
         std::lock_guard<std::mutex> g(mu_);
+        fxSync();
         if (!fx_.m.loaded()) {
         } else if (espc_->install(fx_.m.esp())) {
             say("effect " + fx_.m.name() + ": native code");
@@ -410,6 +485,7 @@ void Host::tick(double nowMs) {
     if (nowMs - fxTickMs_ >= 13.0) {                 // the effect's real-time routine, ~77 Hz
         fxTickMs_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
+        fxSync();
         if (fx_.m.loaded()) fx_.m.tick();
     }
 }

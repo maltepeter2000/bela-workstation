@@ -54,6 +54,8 @@ int main(int argc, char **argv) {
     eps::HostConfig cfg;
     cfg.sampleRate = 44100.f;
     cfg.maxBlock = 128;
+    cfg.fxThread = std::getenv("EPSP_FXTHREAD") != nullptr;   // offline: the effect in line (or on its thread, waited for)
+    cfg.fxWait = true;
     if (argc > 3) cfg.library = argv[3];
     if (argc > 5) { cfg.rom = argv[4]; cfg.os = argv[5]; }
     if (const char *ses = std::getenv("EPSP_SESSION")) cfg.session = ses;
