@@ -6,8 +6,10 @@
 //
 // Configuration: /root/eps-native/epsp.conf, one setting a line (defaults in brackets):
 //   library <folder>      the library, also ROM and OS for the effects   [/root/eps-lib]
-//   keys <port>           the keyboard's MIDI port, several lines allowed [hw:1,0,0]
-//   lcxl3 <port>          the LCXL3's DAW port                            [hw:2,0,1]
+//   keys <port>           the keyboard's MIDI port, several lines allowed [auto]
+//   lcxl3 <port>          the LCXL3's DAW port                            [auto]
+// auto (or no line): the ports from `amidi -l`, by name: the LCXL3's port with DAW in its name
+// (else its second port), the keyboard every other port that is not a DAW port.
 //   gain <factor>         output gain                                     [1]
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
 
@@ -31,7 +33,7 @@ namespace {
 struct Conf {
     std::string library = "/root/eps-lib";
     std::vector<std::string> keys;
-    std::string lcxl3 = "hw:2,0,1";
+    std::string lcxl3 = "auto";
     float gain = 1.f;
 };
 
@@ -44,12 +46,48 @@ Conf readConf(const std::string &path) {
         std::string k, v;
         if (!(s >> k >> v) || k[0] == '#') continue;
         if (k == "library") c.library = v;
-        else if (k == "keys") c.keys.push_back(v);
+        else if (k == "keys" && v != "auto") c.keys.push_back(v);
         else if (k == "lcxl3") c.lcxl3 = v;
         else if (k == "gain") c.gain = std::stof(v);
     }
-    if (c.keys.empty()) c.keys.push_back("hw:1,0,0");
     return c;
+}
+
+// The MIDI ports `amidi -l` lists: port and name ("hw:2,0,1", "LCXL3 1 DAW").
+std::vector<std::pair<std::string, std::string>> listPorts() {
+    std::vector<std::pair<std::string, std::string>> v;
+    FILE *p = popen("amidi -l 2>/dev/null", "r");
+    if (!p) return v;
+    char line[256];
+    while (std::fgets(line, sizeof line, p)) {
+        std::istringstream s(line);
+        std::string dir, port, name, w;
+        if (!(s >> dir >> port) || port.compare(0, 3, "hw:") != 0) continue;
+        while (s >> w) name += (name.empty() ? "" : " ") + w;
+        v.push_back({port, name});
+    }
+    pclose(p);
+    return v;
+}
+
+void autoPorts(Conf &c) {
+    const auto ports = listPorts();
+    for (const auto &p : ports) std::printf("epsp: MIDI port %s  %s\n", p.first.c_str(), p.second.c_str());
+    auto isLcx = [](const std::string &n) {
+        return n.find("LCXL3") != std::string::npos || n.find("Launch Control") != std::string::npos;
+    };
+    std::string lcxCard;
+    if (c.lcxl3 == "auto") {
+        c.lcxl3.clear();
+        for (const auto &p : ports)
+            if (isLcx(p.second) && p.second.find("DAW") != std::string::npos) c.lcxl3 = p.first;
+        if (c.lcxl3.empty())                              // no name with DAW: its second port
+            for (const auto &p : ports)
+                if (isLcx(p.second) && p.first.size() > 2 && p.first.compare(p.first.size() - 2, 2, ",1") == 0) c.lcxl3 = p.first;
+    }
+    if (c.keys.empty())
+        for (const auto &p : ports)
+            if (!isLcx(p.second) && p.second.find("DAW") == std::string::npos) c.keys.push_back(p.first);
 }
 
 // A running MIDI parser over the raw bytes of a port (running status; SysEx skipped).
@@ -111,6 +149,7 @@ void control() {
 
 bool setup(BelaContext *context, void *) {
     gConf = readConf("/root/eps-native/epsp.conf");
+    autoPorts(gConf);
     eps::HostConfig cfg;
     cfg.sampleRate = context->audioSampleRate;
     cfg.maxBlock = int(context->audioFrames);
@@ -127,7 +166,7 @@ bool setup(BelaContext *context, void *) {
         } else std::printf("epsp: no MIDI on %s\n", p.c_str());
     }
     gLcx.reset(new Midi());
-    if (gLcx->readFrom(gConf.lcxl3.c_str()) > 0 && gLcx->writeTo(gConf.lcxl3.c_str()) > 0) {
+    if (!gConf.lcxl3.empty() && gLcx->readFrom(gConf.lcxl3.c_str()) > 0 && gLcx->writeTo(gConf.lcxl3.c_str()) > 0) {
         gLcx->enableParser(false);
         std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
         gHost->toSurface = [](const std::vector<uint8_t> &b) {
@@ -135,7 +174,7 @@ bool setup(BelaContext *context, void *) {
             gLcx->writeOutput(v.data(), (unsigned int)v.size());
         };
     } else {
-        std::printf("epsp: no Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
+        std::printf("epsp: no Launch Control XL 3 (%s)\n", gConf.lcxl3.empty() ? "not found" : gConf.lcxl3.c_str());
         gLcx.reset();
     }
     gRun.store(true);

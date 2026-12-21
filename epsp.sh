@@ -2,7 +2,7 @@
 # usage: sh epsp.sh [build|run|stop]   (default: run)
 # The native EPSP: copies the project epsp to /root/Bela/projects/epsp, builds it there (C++17)
 # and runs it. The first build takes a few minutes. Settings: /root/eps-native/epsp.conf
-# (library, keys <port>, lcxl3 <port>, gain); ports: amidi -l.
+# (library, keys <port|auto>, lcxl3 <port|auto>, gain); auto: by name from amidi -l.
 D=$(cd "$(dirname "$0")" && pwd)
 P=/root/Bela/projects/epsp
 mkdir -p "$P"

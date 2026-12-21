@@ -43,8 +43,8 @@ Stop the running Bela project first. Then on the Bela:
 
 It plays the tracks of EPS instruments from `/root/eps-lib` with the EPS effect, notes from
 the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on outputs 1-2.
-`/root/eps-native/epsp.conf` (made on the first run) names the ports: `keys hw:1,0,0`,
-`lcxl3 hw:2,0,1`; `amidi -l` lists them. What it can do so far: the project doc
+`/root/eps-native/epsp.conf` (made on the first run) names the ports; `auto` finds them by name
+(`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
 lcxl3-surface.md; the command pages, SAMPLE, SAVE and the plugins are not native yet.
 
 Contents: `eps_bench`, `bench.sh`, `bela-sync.sh`, `epsp.sh`, `epsp/`
