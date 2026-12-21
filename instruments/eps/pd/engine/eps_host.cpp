@@ -116,7 +116,17 @@ void Host::fxWorkerLoop() {
     sp.sched_priority = 50;
     pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);   // if allowed; else a normal thread
     FxWorker &W = *fxw_;
+    int avoided = -1;
     while (!W.quit.load(std::memory_order_acquire)) {
+        const int ac = W.audioCpu.load(std::memory_order_relaxed);
+        if (ac >= 0 && ac != avoided) {              // every core but the audio thread's
+            avoided = ac;
+            cpu_set_t set;
+            CPU_ZERO(&set);
+            const int cores = int(std::thread::hardware_concurrency());
+            for (int c = 0; c < cores; ++c) if (c != ac) CPU_SET(c, &set);
+            if (cores > 1) pthread_setaffinity_np(pthread_self(), sizeof set, &set);
+        }
         if (W.state.load(std::memory_order_acquire) == 1) {
             const float *in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
             fx_.process(cfg_.sampleRate, in, W.n, W.out[0].data(), W.out[1].data());
@@ -216,7 +226,7 @@ void Host::fxFollow() {
     if (block == fxLoaded_) return;
     std::lock_guard<std::mutex> g(mu_);
     fxSync();
-    if (fxw_) fxw_->pending = false;
+    if (fxw_) fxw_->state.store(0, std::memory_order_release);   // its last block belongs to the old effect
     fx_.m.unload();
     fx_.reset();
     fxLoaded_ = block;
@@ -347,14 +357,19 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     // microseconds for an edit, a swap after a load), this block stays silent
     std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
     if (!g.owns_lock()) { ++missed_; return; }
-    bool fxStarted = false;
+    // the effect on its own core: the block it was given at the end of the last render is done
+    // by now (it had a whole block for it); taken here, never waited for
+    bool fxGot = false;
     if (fxw_) {
-        if (fxw_->state.load(std::memory_order_acquire) == 2) fxw_->state.store(0, std::memory_order_release);   // late one: dropped
-        if (fxw_->state.load(std::memory_order_acquire) == 0 && fxw_->pending && fx_.m.loaded()) {
-            fxw_->pending = false;
-            fxw_->state.store(1, std::memory_order_release);
-            fxStarted = true;
-        }
+        fxw_->audioCpu.store(sched_getcpu(), std::memory_order_relaxed);
+        const int st = fxw_->state.load(std::memory_order_acquire);
+        if (st == 2 && fxw_->n == n) {
+            std::copy(fxw_->out[0].begin(), fxw_->out[0].begin() + n, wet_[0].begin());
+            std::copy(fxw_->out[1].begin(), fxw_->out[1].begin() + n, wet_[1].begin());
+            fxw_->state.store(0, std::memory_order_release);
+            fxGot = true;
+        } else if (st == 2) fxw_->state.store(0, std::memory_order_release);
+        else if (st == 1) ++fxw_->overruns;          // still busy: this block without its output
     }
     float *ch[8], *tc[8];
     for (int c = 0; c < 8; ++c) {
@@ -401,22 +416,14 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         in6[1] = tmp_[1].data();
     }
     if (fxw_) {
-        // the effect on its own core, one block late: it did the last block while the voices
-        // of this one were made (started at the top of render); wait a fifth of a block for it
-        if (fxStarted) {
-            const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(long(0.2e6 * n / cfg_.sampleRate));
-            while (fxw_->state.load(std::memory_order_acquire) == 1 && (cfg_.fxWait || std::chrono::steady_clock::now() < until)) {}
-            if (fxw_->state.load(std::memory_order_acquire) == 2) {
-                std::copy(fxw_->out[0].begin(), fxw_->out[0].begin() + n, el);
-                std::copy(fxw_->out[1].begin(), fxw_->out[1].begin() + n, er);
-                wetHere = true;
-                fxw_->state.store(0, std::memory_order_release);
-            } else ++fxw_->overruns;                 // late: its output is lost
+        wetHere = fxGot;
+        if (cfg_.fxWait && !fxGot && fxw_->state.load(std::memory_order_acquire) == 1) {   // offline: wait for it
+            while (fxw_->state.load(std::memory_order_acquire) == 1) {}
         }
-        if (esp && fxw_->state.load(std::memory_order_acquire) == 0) {   // this block for the next render
+        if (esp && fxw_->state.load(std::memory_order_acquire) == 0) {   // this block: done by the next render
             for (int k = 0; k < 6; ++k) std::copy(in6[k], in6[k] + n, fxw_->in[k].begin());
             fxw_->n = n;
-            fxw_->pending = true;
+            fxw_->state.store(1, std::memory_order_release);
         }
     } else if (esp) {
         fx_.process(cfg_.sampleRate, in6, n, el, er);
@@ -476,8 +483,9 @@ void Host::tick(double nowMs) {
         // the effect as native code once compiled (in the background, cached); install takes
         // the lock: the chip runs on the audio thread
         std::lock_guard<std::mutex> g(mu_);
-        fxSync();
-        if (!fx_.m.loaded()) {
+        if (fxw_ && fxw_->state.load(std::memory_order_acquire) == 1) {
+            espAskMs_ = nowMs - 100.0;               // busy: again at the next tick
+        } else if (!fx_.m.loaded()) {
         } else if (espc_->install(fx_.m.esp())) {
             say("effect " + fx_.m.name() + ": native code");
         } else if (!espTold_ && espc_->status(fx_.m.esp().program().key) == 3) {
@@ -488,8 +496,8 @@ void Host::tick(double nowMs) {
     if (nowMs - fxTickMs_ >= 13.0) {                 // the effect's real-time routine, ~77 Hz
         fxTickMs_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
-        fxSync();
-        if (fx_.m.loaded()) fx_.m.tick();
+        if (fx_.m.loaded() && (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1)) fx_.m.tick();
+        else fxTickMs_ = nowMs - 13.0;               // busy: again at the next tick
     }
 }
 
