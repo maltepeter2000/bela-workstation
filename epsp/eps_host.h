@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "eps_edit.h"
+#include "eps_envtpl.h"
 #include "eps_fxrun.h"
 #include "eps_lcxl3.h"
 #include "eps_loader.h"
@@ -143,6 +144,14 @@ private:
     void cmdRun();
     void cmdEnd(bool keep);
     static std::string up20(const std::string &s);
+    void cmdSpecial(int id, const char *name);
+    std::vector<uint8_t> rom_;               // the EPS ROM (envelope templates), if in the library
+    std::vector<EnvTemplate> envTpls_;
+    const std::vector<EnvTemplate> &envTemplates();
+    int envTpl_ = 0, toTrack_ = 0, toEnv_ = 2;
+    uint32_t envSeed_ = 1;
+    Envelope envBuf_, envPrev_;
+    bool envBufSet_ = false, envPrevSet_ = false;
     // the ESP program as native code (es5510_compile), cache <library>/esp-cache
     std::unique_ptr<EspCompiler> espc_;
     bool espTold_ = false;

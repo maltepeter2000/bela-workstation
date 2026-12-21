@@ -6,6 +6,8 @@
 // EFFECT, COPY LAYER PARAMS, the INST, PITCH, ENV and FX commands.
 #include "eps_host.h"
 #include "eps_wave.h"
+#include "eps_envtpl.h"
+#include "eps_record.h"
 
 #include <algorithm>
 #include <cctype>
@@ -18,7 +20,10 @@ namespace {
 
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
-                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle };
+                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv };
+// commands the host does itself (not waveCommand): wave = -2 - Special
+enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave };
+constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
     const char *group, *name;
@@ -33,7 +38,7 @@ const std::vector<CmdDef> &waveCmds() {
         {"WAVESAMPLES", "COPY WS", int(W::CopyWs), {Arg::ToLayer, Arg::WithData}},
         {"WAVESAMPLES", "DELETE WS", int(W::DeleteWs), {}},
         {"WAVESAMPLES", "COPY PARAMETERS", int(W::CopyParams), {Arg::ToWs}},
-        {"WAVESAMPLES", "WS INFORMATION", -1, {}},
+        {"WAVESAMPLES", "WS INFORMATION", sp(kWsInfo), {}},
         {"CUT", "TRUNCATE", int(W::Truncate), {}},
         {"CUT", "CHOP", -1, {}},
         {"CUT", "SNAP TO ZERO", -1, {}},
@@ -74,15 +79,19 @@ const std::vector<CmdDef> &layerCmds() {
     return k;
 }
 const std::vector<CmdDef> &notYet(const char *menu) {
-    static std::vector<CmdDef> inst = {{"INST", "CREATE NEW INST", -1, {}}, {"INST", "COPY INSTRUMENT", -1, {}},
-                                       {"INST", "DELETE INSTRUMENT", -1, {}}, {"INST", "SAVE INSTRUMENT", -1, {}},
+    static std::vector<CmdDef> inst = {{"INST", "CREATE NEW INST", sp(kInstNew), {}},
+                                       {"INST", "COPY INSTRUMENT", sp(kInstCopy), {Arg::ToTrack}},
+                                       {"INST", "DELETE INSTRUMENT", sp(kInstDelete), {}},
+                                       {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}},
                                        {"INST", "REDUCE TO SIMPLE", -1, {}}};
     static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", -1, {}}, {"PITCH", "COPY PITCH TABLE", -1, {}},
                                         {"PITCH", "DELETE PITCH TABLE", -1, {}}, {"PITCH", "EXTRAPOLATE", -1, {}},
                                         {"PITCH", "MAKE EQUAL", -1, {}}, {"PITCH", "MAKE SCALE", -1, {}},
                                         {"PITCH", "LOAD SCALA", -1, {}}, {"PITCH", "RESTORE TABLE", -1, {}}};
-    static std::vector<CmdDef> env = {{"ENV", "TEMPLATE", -1, {}}, {"ENV", "COPY ENVELOPE", -1, {}},
-                                      {"ENV", "PASTE ENVELOPE", -1, {}}, {"ENV", "RESTORE", -1, {}}};
+    static std::vector<CmdDef> env = {{"ENV", "TEMPLATE", sp(kEnvTemplate), {Arg::Template}},
+                                      {"ENV", "COPY ENVELOPE", sp(kEnvCopy), {}},
+                                      {"ENV", "PASTE ENVELOPE", sp(kEnvPaste), {Arg::ToEnv}},
+                                      {"ENV", "RESTORE", sp(kEnvRestore), {}}};
     static std::vector<CmdDef> fx = {{"FX", "LOAD EFFECT", -1, {}}, {"FX", "COPY TO BANK", -1, {}},
                                      {"FX", "COPY TO INST", -1, {}}, {"FX", "SAVE BANK EFFECT", -1, {}},
                                      {"FX", "DELETE INST EFFECT", -1, {}}};
@@ -116,6 +125,9 @@ const char *argName(Arg a) {
         case Arg::TwMode: return "MODE";
         case Arg::TwFrames: return "WAVES";
         case Arg::TwCycle: return "LENGTH";
+        case Arg::Template: return "TEMPLATE";
+        case Arg::ToTrack: return "TO TRACK";
+        case Arg::ToEnv: return "TO ENV";
     }
     return "?";
 }
@@ -159,6 +171,12 @@ std::string Host::cmdArgText(int k) {
         }
         case Arg::TwFrames: return std::to_string(a.twFrames);
         case Arg::TwCycle: return std::to_string(128 << std::clamp(a.twCycle, 0, 2));
+        case Arg::Template: {
+            const auto &t = envTemplates();
+            return t.empty() ? "-" : t[size_t(std::clamp(envTpl_, 0, int(t.size()) - 1))].name;
+        }
+        case Arg::ToTrack: return "TRACK " + std::to_string(toTrack_ + 1);
+        case Arg::ToEnv: return "ENV" + std::to_string(toEnv_ + 1);
     }
     return "";
 }
@@ -199,6 +217,9 @@ void Host::cmdArgStep(int k, int d) {
         case Arg::TwMode: a.twMode = std::clamp(a.twMode + s, 0, 2); break;
         case Arg::TwFrames: a.twFrames = std::clamp(a.twFrames + s * 8, 8, 64); break;
         case Arg::TwCycle: a.twCycle = std::clamp(a.twCycle + s, 0, 2); break;
+        case Arg::Template: envTpl_ = std::clamp(envTpl_ + s, 0, std::max(0, int(envTemplates().size()) - 1)); break;
+        case Arg::ToTrack: toTrack_ = std::clamp(toTrack_ + s, 0, kTracks - 1); break;
+        case Arg::ToEnv: toEnv_ = std::clamp(toEnv_ + s, 0, 2); break;
     }
 }
 
@@ -210,7 +231,7 @@ std::string Host::cmdArgName(int k) {
 
 void Host::cmdShow() {
     const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
-    std::string state = !c ? "NO COMMANDS" : c->wave < 0 ? "NOT YET" : "PLAY=RUN";
+    std::string state = !c ? "NO COMMANDS" : c->wave == -1 ? "NOT YET" : "PLAY=RUN";
     if (cmdOld_) state = cmdShowingOld_ ? "OLD  PLAY=KEEP" : "NEW  PLAY=KEEP";
     show(std::string("CMD ") + (c ? c->group : cmdMenu_.c_str()), c ? c->name : "-", state);
     labelControls();
@@ -239,6 +260,8 @@ void Host::cmd(const std::vector<std::string> &w) {
             wargs_.toLayer = editor_.layer;
             wargs_.toWs = editor_.ws;
         }
+        toEnv_ = editor_.env;
+        toTrack_ = sel_;
         cmdShow();
     } else if (a == "pick" || a == "group") {
         if (cmdOld_) return;                          // first KEEP or CANCEL
@@ -281,7 +304,8 @@ void Host::cmdRun() {
     const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
     Sampler *s = tracks_[sel_].sampler.get();
     if (!c || cmdOld_) return;
-    if (c->wave < 0) { pop(c->name, "NOT YET"); return; }
+    if (c->wave == -1) { pop(c->name, "NOT YET"); return; }
+    if (c->wave <= -2) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
     // on a copy: the instrument as it plays stays until KEEP
@@ -333,6 +357,100 @@ void Host::cmdEnd(bool keep) {
     if (Sampler *s = tracks_[sel_].sampler.get()) editor_.fit(s->instrument());
     fit();
     if (keep) cmdShow();
+}
+
+// The envelope templates: the ROM's (when the ROM is there), then eps~'s own.
+const std::vector<EnvTemplate> &Host::envTemplates() {
+    if (envTpls_.empty()) {
+        envTpls_ = romEnvTemplates(rom_);
+        for (const EnvTemplate &t : ownEnvTemplates()) envTpls_.push_back(t);
+    }
+    return envTpls_;
+}
+
+// The commands the host does itself (called with the lock held, as cmdRun takes it).
+void Host::cmdSpecial(int id, const char *name) {
+    Track &T = tracks_[sel_];
+    Sampler *s = T.sampler.get();
+    auto envOf = [&](Instrument &in, int e) -> Envelope * {
+        auto it = in.waveSamples.find(editor_.ws);
+        if (it == in.waveSamples.end()) return nullptr;
+        return e == 0 ? &it->second.pitchEnv : e == 1 ? &it->second.filterEnv : &it->second.ampEnv;
+    };
+    const std::string env = "ENV" + std::to_string(editor_.env + 1);
+    switch (Special(id)) {
+        case kWsInfo: {
+            if (!s) { pop(name, "NO INSTRUMENT"); return; }
+            const Instrument &in = s->instrument();
+            auto it = in.waveSamples.find(editor_.ws);
+            if (it == in.waveSamples.end()) { pop(name, "NO WS"); return; }
+            const WaveSample &w = it->second;
+            char a[24], b[24];
+            std::snprintf(a, sizeof a, "%u SMP %.1fKHZ", w.sampleEnd - w.sampleStart, w.sampleRate / 1000.0);
+            std::snprintf(b, sizeof b, "FREE %.0f%%", 100.0 * double(freeWords(in)) / double(kSampleMemoryWords));
+            show(std::string("WS ") + std::to_string(editor_.wsPosition(in)) + " " + w.name, a, b);
+            return;
+        }
+        case kEnvTemplate: case kEnvPaste: case kEnvRestore: {
+            Instrument *in = editInstrument();
+            Envelope *e = in ? envOf(*in, id == kEnvPaste ? toEnv_ : editor_.env) : nullptr;
+            if (!e) { pop(name, "NO WS"); return; }
+            if (id == kEnvPaste && !envBufSet_) { pop(name, "NOTHING COPIED"); return; }
+            const auto &t = envTemplates();
+            if (id == kEnvTemplate && t.empty()) { pop(name, "NO TEMPLATES"); return; }
+            const Envelope before = *e;
+            if (id == kEnvTemplate) *e = envFromTemplate(t[size_t(std::clamp(envTpl_, 0, int(t.size()) - 1))], ++envSeed_);
+            else if (id == kEnvPaste) *e = envBuf_;
+            else if (envPrevSet_) *e = envPrev_;
+            else { pop(name, "NOTHING TO RESTORE"); return; }
+            envPrev_ = before;                       // RESTORE swaps back
+            envPrevSet_ = true;
+            changed();
+            pop(name, id == kEnvPaste ? "ENV" + std::to_string(toEnv_ + 1) : id == kEnvRestore ? "RESTORED" : cmdArgText(0));
+            return;
+        }
+        case kEnvCopy: {
+            Instrument *in = editInstrument();
+            Envelope *e = in ? envOf(*in, editor_.env) : nullptr;
+            if (!e) { pop(name, "NO WS"); return; }
+            envBuf_ = *e;
+            envBufSet_ = true;
+            pop(name, env + " COPIED");
+            return;
+        }
+        case kInstNew: case kInstCopy: {
+            Instrument in;
+            if (id == kInstNew) newInstrument(in);
+            else if (s) in = s->instrument();
+            else { pop(name, "TRACK EMPTY"); return; }
+            const int k = id == kInstNew ? sel_ : toTrack_;
+            std::string err;
+            Sampler::Settings set;
+            set.sampleRate = cfg_.sampleRate;
+            std::unique_ptr<Sampler> made(new Sampler(set));
+            if (!made->load(in, err)) { pop(name, up20(err)); return; }
+            if (tracks_[k].sampler) trash_.push_back(std::move(tracks_[k].sampler));
+            tracks_[k].sampler = std::move(made);
+            tracks_[k].name = in.name;
+            if (id == kInstNew) tracks_[k].file.clear();
+            else tracks_[k].file = T.file, tracks_[k].index = T.index;
+            if (k == sel_) { editor_.fit(tracks_[k].sampler->instrument()); fit(); }
+            changed();
+            show(name, in.name, "TRACK " + std::to_string(k + 1));
+            return;
+        }
+        case kInstDelete:
+            if (!s) { pop(name, "TRACK EMPTY"); return; }
+            trash_.push_back(std::move(T.sampler));
+            T.name.clear();
+            T.file.clear();
+            changed();
+            show(name, "TRACK " + std::to_string(sel_ + 1), "EMPTY");
+            return;
+        case kInstSave:
+            saveAsk(nowMs_);
+            return;
+    }
 }
 
 std::string Host::up20(const std::string &s) {
