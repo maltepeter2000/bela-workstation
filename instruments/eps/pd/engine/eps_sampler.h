@@ -49,10 +49,10 @@ public:
     // ES5504 (DOC-II) of the EPS Classic: 13-bit sample words and a playback rate that
     // depends on the number of voices (625 kHz / voices: 20 voices 31.25 kHz,
     // 12 voices 52.1 kHz, as the EPS manual and reviews give it; at most 52.1 kHz,
-    // at most 20 voices), resampled to the host rate (linear).
+    // at most 20 voices), resampled to the host rate (windowed sinc).
     // MIRAGE = an approximation of the Mirage (ES5503 DOC + analog CEM3328 filter):
     // 8-bit sample words, no interpolation, the voices at a fixed 29.4 kHz (DOC scan rate
-    // 1 MHz / (32 + 2)), at most 16 voices (8 voices of two oscillators), one 4-pole
+    // 1 MHz / (32 + 2)), at most 16 voices (the Mirage has 8; more allowed), one 4-pole
     // low-pass with resonance (setResonance) in place of the two EPS filters.
     enum Engine { kEngineEps = 0, kEngineClassic = 1, kEngineMirage = 2 };
     static float classicRate(int voices);
@@ -227,9 +227,16 @@ private:
     // classic: resampling from the chip rate to the host rate
     static constexpr int kChunk = 256;      // host frames per step
     static constexpr int kChipMax = 1024;   // chip frames per step (52.1k -> 22.05k: < 620)
-    std::vector<float> rs_;                 // 8 channels * kChipMax
-    float rsPrev_[8] = {};
+    std::vector<float> rs_;                 // 8 channels * (kSincTaps + kChipMax): history, new
+    float rsPrev_[8] = {};                  // (unused since the sinc)
     double rsPhase_ = 0.0;
+    // the sinc kernel (Kaiser window): kSincPhases + 1 phases of kSincTaps taps, for the
+    // ratio of updateRate()
+    static constexpr int kSincTaps = 24, kSincPhases = 256;
+    std::vector<float> sinc_;
+    void buildSinc();
+    bool rsLive_[8] = {};                   // a channel has sounded within the kernel's reach
+    float dcX_[8] = {}, dcY_[8] = {};       // MIRAGE: the DC blocker (5 Hz) of each channel
     std::vector<int16_t> ram_;
     std::vector<uint32_t> wsBase_;     // word address per wavesample slot
     Instrument inst_;
