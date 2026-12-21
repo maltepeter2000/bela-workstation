@@ -1,0 +1,325 @@
+// eps_host — see eps_host.h. The mixer and the effect as eps~ (eps_perform) without the
+// plugins and the FX track (not yet native); the surface as eps_lcx.inc, now here.
+#include "eps_host.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+#include <dirent.h>
+#include <fstream>
+#include <iterator>
+#include <sys/stat.h>
+
+namespace eps {
+
+namespace {
+float trackGain(int v) { const float g = std::clamp(v, 0, 127) / 127.f; return g * g; }
+std::string upper(std::string s, size_t n) {
+    for (char &c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s.size() > n ? s.substr(0, n) : s;
+}
+bool readAll(const std::string &p, std::vector<uint8_t> &out) {
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    return true;
+}
+bool isDir(const std::string &p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+bool epsFile(const std::string &n) {
+    const size_t d = n.rfind('.');
+    if (d == std::string::npos) return false;
+    std::string e = n.substr(d + 1);
+    for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso";
+}
+std::string baseName(const std::string &p) {
+    const size_t s = p.find_last_of('/');
+    return s == std::string::npos ? p : p.substr(s + 1);
+}
+std::string lowerOf(std::string s) {
+    for (char &c : s) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+// The ROM and OS in the library, as eps~ finds them: eps16plus-rom.bin or the two chip dumps
+// (*.u28 even bytes, *.u27 odd bytes), eps16plus-os.efe or any EFE of the OS (type 27).
+void findSystem(const std::string &dir, std::vector<uint8_t> &rom, std::vector<uint8_t> &os) {
+    readAll(dir + "/eps16plus-rom.bin", rom);
+    readAll(dir + "/eps16plus-os.efe", os);
+    std::vector<uint8_t> hi, lo;
+    if (DIR *d = opendir(dir.c_str())) {
+        while (dirent *e = readdir(d)) {
+            const std::string n = lowerOf(e->d_name);
+            auto ends = [&](const char *x) { return n.size() > std::strlen(x) && n.compare(n.size() - std::strlen(x), std::string::npos, x) == 0; };
+            if (rom.empty() && (ends(".u28") || (n.find("upper") != std::string::npos && n.find("eps") != std::string::npos))) readAll(dir + "/" + e->d_name, hi);
+            else if (rom.empty() && (ends(".u27") || (n.find("lower") != std::string::npos && n.find("eps") != std::string::npos))) readAll(dir + "/" + e->d_name, lo);
+            else if (os.empty() && ends(".efe")) {
+                std::vector<uint8_t> v;
+                if (readAll(dir + "/" + e->d_name, v) && v.size() > 0x10000 && v[0] == 0x0d && v[0x32] == 27) os = std::move(v);
+            }
+        }
+        closedir(d);
+    }
+    if (rom.empty() && hi.size() == 0x10000 && lo.size() == 0x10000) {
+        rom.resize(0x20000);
+        for (size_t i = 0; i < 0x10000; ++i) { rom[2 * i] = hi[i]; rom[2 * i + 1] = lo[i]; }
+    }
+}
+}  // namespace
+
+Host::Host(const HostConfig &c) : cfg_(c) {
+    for (int k = 0; k < kTracks; ++k) tracks_[k].channel = k + 1;
+    const size_t n = size_t(std::max(64, c.maxBlock));
+    for (auto *v : {ch_, tc_}) for (int i = 0; i < 8; ++i) v[i].assign(n, 0.f);
+    for (auto &v : tmp_) v.assign(n, 0.f);
+    for (auto &v : wet_) v.assign(n, 0.f);
+    for (auto &v : s3_) v.assign(n, 0.f);
+    std::vector<uint8_t> rom, os;
+    if (!c.rom.empty()) readAll(c.rom, rom);
+    if (!c.os.empty()) readAll(c.os, os);
+    if ((rom.empty() || os.empty()) && !c.library.empty()) findSystem(c.library, rom, os);
+    std::string err;
+    if (!rom.empty() && !os.empty() && !fx_.m.setSystem(rom, os, err)) say("effects: " + err);
+    dir_ = c.library;
+    listDir();
+}
+
+Host::~Host() = default;
+
+Instrument *Host::editInstrument() {
+    Sampler *s = tracks_[sel_].sampler.get();
+    return s ? &s->editInstrument() : nullptr;
+}
+
+// ---- loading, selection, browser ---------------------------------------------------------
+
+bool Host::load(int k, const std::string &path, int index, std::string &err) {
+    if (k < 0 || k >= kTracks) { err = "no track " + std::to_string(k + 1); return false; }
+    Disk disk;
+    if (!disk.open(path, err)) return false;
+    const auto list = disk.instruments();
+    if (index < 0 || index >= int(list.size())) {
+        err = list.empty() ? "no instrument in the file" : "no instrument " + std::to_string(index + 1);
+        return false;
+    }
+    Instrument inst;
+    if (!disk.loadInstrument(*list[size_t(index)], inst, err)) return false;
+    Sampler::Settings set;
+    set.sampleRate = cfg_.sampleRate;
+    set.maxVoices = 20;
+    std::unique_ptr<Sampler> s(new Sampler(set));
+    if (!s->load(inst, err)) return false;
+    std::unique_ptr<Sampler> old;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        old.swap(tracks_[k].sampler);
+        tracks_[k].sampler = std::move(s);
+        tracks_[k].name = inst.name;
+        tracks_[k].file = path;
+        if (k == sel_) {
+            editor_.fit(tracks_[k].sampler->instrument());
+            fit();
+            showMenu();
+        }
+    }
+    if (k == sel_) fxFollow();
+    say("T" + std::to_string(k + 1) + ": " + inst.name);
+    return true;
+}
+
+void Host::select(int k) {
+    if (k < 0 || k >= kTracks || k == sel_) return;
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        sel_ = k;
+        lcx_.track = k;
+        if (Sampler *s = tracks_[k].sampler.get()) editor_.fit(s->instrument());
+        fit();
+    }
+    fxFollow();
+}
+
+void Host::fxFollow() {
+    std::vector<uint8_t> block;
+    if (const Sampler *s = tracks_[sel_].sampler.get()) instrumentEffect(s->instrument(), block);
+    if (block == fxLoaded_) return;
+    std::lock_guard<std::mutex> g(mu_);
+    fx_.m.unload();
+    fx_.reset();
+    fxLoaded_ = block;
+    if (block.empty() || !fx_.m.hasSystem()) return;
+    std::string err;
+    if (!fx_.m.load(block.data(), block.size(), err)) say("effect: " + err);
+}
+
+void Host::listDir() {
+    items_.clear();
+    pick_ = 0;
+    if (dir_.empty()) return;
+    if (dir_ != cfg_.library) items_.push_back({"EXIT TO " + upper(baseName(dir_.substr(0, dir_.find_last_of('/'))), 20), "", 'U', -1});
+    if (!isDir(dir_)) {                              // a file with several instruments
+        Disk d;
+        std::string err;
+        if (d.open(dir_, err)) {
+            const auto l = d.instruments();
+            for (size_t i = 0; i < l.size(); ++i) items_.push_back({l[i]->name, dir_, 'I', int(i)});
+        }
+        return;
+    }
+    std::vector<Item> dirs, files;
+    if (DIR *d = opendir(dir_.c_str())) {
+        while (dirent *e = readdir(d)) {
+            const std::string n = e->d_name;
+            if (n.empty() || n[0] == '.' || n == "esp-cache") continue;
+            const std::string p = dir_ + "/" + n;
+            if (isDir(p)) dirs.push_back({n, p, 'D', -1});
+            else if (epsFile(n)) files.push_back({n, p, 'F', -1});
+        }
+        closedir(d);
+    }
+    auto byName = [](const Item &a, const Item &b) { return a.name < b.name; };
+    std::sort(dirs.begin(), dirs.end(), byName);
+    std::sort(files.begin(), files.end(), byName);
+    items_.insert(items_.end(), dirs.begin(), dirs.end());
+    items_.insert(items_.end(), files.begin(), files.end());
+    if (items_.size() > 1 && items_[0].kind == 'U') pick_ = 1;
+}
+
+void Host::browseStep(int d) {
+    if (items_.empty()) return;
+    const int n = int(items_.size());
+    pick_ = ((pick_ + d) % n + n) % n;
+}
+
+void Host::browseUp() {
+    if (dir_ == cfg_.library || dir_.empty()) return;
+    const std::string from = baseName(dir_);
+    dir_ = dir_.substr(0, dir_.find_last_of('/'));
+    listDir();
+    for (size_t i = 0; i < items_.size(); ++i)
+        if (items_[i].name == from) pick_ = int(i);
+}
+
+void Host::browseOpen() {
+    if (pick_ < 0 || pick_ >= int(items_.size())) return;
+    const Item it = items_[size_t(pick_)];
+    std::string err;
+    if (it.kind == 'U') { browseUp(); return; }
+    if (it.kind == 'D') { dir_ = it.path; listDir(); return; }
+    if (it.kind == 'I') {
+        if (!load(sel_, it.path, it.index, err)) say(err);
+        return;
+    }
+    Disk d;                                          // a file: one instrument loads, several open
+    if (!d.open(it.path, err)) { say(err); return; }
+    const auto l = d.instruments();
+    if (l.size() == 1) { if (!load(sel_, it.path, 0, err)) say(err); return; }
+    dir_ = it.path;
+    listDir();
+}
+
+// ---- keyboard MIDI ------------------------------------------------------------------------
+
+void Host::midi(int status, int d1, int d2) {
+    const int type = status & 0xF0, ch = (status & 0x0F) + 1;
+    std::lock_guard<std::mutex> g(mu_);
+    for (int k = 0; k < kTracks; ++k) {
+        Track &T = tracks_[k];
+        Sampler *s = T.sampler.get();
+        if (!s) continue;
+        if (!(T.channel == ch || (k == sel_ && T.channel == 0))) continue;
+        if (type == 0x90 && d2 > 0) {
+            s->noteOn(d1, d2);
+            if (k == sel_ && editor_.follow && editor_.followKey(s->instrument(), d1, 1)) {}
+        } else if (type == 0x80 || type == 0x90) s->noteOff(d1);
+        else if (type == 0xB0 && d1 == 1) s->setModWheel(d2 / 127.f);
+        else if (type == 0xB0 && d1 == 64) s->setSustain(d2 >= 64);
+        else if (type == 0xB0 && (d1 == 120 || d1 == 123)) s->allNotesOff();
+        else if (type == 0xD0) s->setPressure(d1 / 127.f);
+        else if (type == 0xE0) s->setBend(((d2 << 7 | d1) - 8192) / 8192.f);
+        else continue;
+        if (T.mout && toMidiOut && (type == 0x80 || type == 0x90))
+            toMidiOut({uint8_t(type | (T.mout - 1)), uint8_t(d1), uint8_t(d2)});
+    }
+}
+
+// ---- audio --------------------------------------------------------------------------------
+
+void Host::render(float *l, float *r, int n) {
+    std::fill(l, l + n, 0.f);
+    std::fill(r, r + n, 0.f);
+    if (n > int(ch_[0].size())) return;
+    // never wait on the audio thread: if the control thread holds the lock (a few
+    // microseconds for an edit, a swap after a load), this block stays silent
+    std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
+    if (!g.owns_lock()) { ++missed_; return; }
+    float *ch[8], *tc[8];
+    for (int c = 0; c < 8; ++c) {
+        ch[c] = ch_[c].data();
+        tc[c] = tc_[c].data();
+        std::fill(ch[c], ch[c] + n, 0.f);
+    }
+    float *s3l = s3_[0].data(), *s3r = s3_[1].data();
+    std::fill(s3l, s3l + n, 0.f);
+    std::fill(s3r, s3r + n, 0.f);
+    bool any = false, send3 = false;
+    for (int k = 0; k < kTracks; ++k) {
+        Track &T = tracks_[k];
+        Sampler *s = T.sampler.get();
+        if (!s) continue;
+        // the buses: 0 FX1 1 FX2 2 DRY 3 AUX, -1 as the wavesamples say
+        s->setBusOverride(!T.fx ? 3 : T.out == kOutFx1 ? 0 : T.out == kOutDry ? 2 : T.out == kOutAux ? 3 : -1);
+        s->processChannels(tc, n);
+        any = true;
+        const float gv = trackGain(T.vol);
+        const float gl = (T.pan > 0 ? 1.f - T.pan / 64.f : 1.f) * gv, gr = (T.pan < 0 ? 1.f + T.pan / 64.f : 1.f) * gv;
+        if (T.fx && T.send[2]) {                     // SEND 3: bus 1 of the EPS effect
+            send3 = true;
+            const float sg = T.send[2] / 127.f;
+            for (int i = 0; i < n; ++i) {
+                s3l[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * sg;
+                s3r[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * sg;
+            }
+        }
+        for (int c = 0; c < 8; ++c) {
+            const float gg = c & 1 ? gr : gl;
+            for (int i = 0; i < n; ++i) ch[c][i] += tc[c][i] * gg;
+        }
+    }
+    const bool esp = any && fx_.m.loaded();
+    if (esp) {
+        static const int kIn[6] = {0, 1, 4, 5, 6, 7};
+        const float *in6[6];
+        for (int k = 0; k < 6; ++k) in6[k] = ch[kIn[k]];
+        if (send3) {
+            for (int i = 0; i < n; ++i) { tmp_[0][size_t(i)] = ch[0][i] + s3l[i]; tmp_[1][size_t(i)] = ch[1][i] + s3r[i]; }
+            in6[0] = tmp_[0].data();
+            in6[1] = tmp_[1].data();
+        }
+        float *el = wet_[0].data(), *er = wet_[1].data();
+        fx_.process(cfg_.sampleRate, in6, n, el, er);
+        for (int i = 0; i < n; ++i) {               // 0, 4, 6 went into the ESP, 2 (DRY, AUX) past it
+            l[i] = el[i] + ch[2][i];
+            r[i] = er[i] + ch[3][i];
+        }
+    } else {
+        for (int i = 0; i < n; ++i) {
+            l[i] = ch[0][i] + ch[2][i] + ch[4][i] + ch[6][i];
+            r[i] = ch[1][i] + ch[3][i] + ch[5][i] + ch[7][i];
+        }
+    }
+}
+
+void Host::tick(double nowMs) {
+    send(lcx_.poll(nowMs));
+    if (nowMs - fxTickMs_ >= 13.0) {                 // the effect's real-time routine, ~77 Hz
+        fxTickMs_ = nowMs;
+        std::lock_guard<std::mutex> g(mu_);
+        if (fx_.m.loaded()) fx_.m.tick();
+    }
+}
+
+}  // namespace eps

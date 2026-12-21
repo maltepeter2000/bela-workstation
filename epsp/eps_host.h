@@ -1,0 +1,142 @@
+// eps_host — the EPS Performance System (EPSP) without Pd: 16 tracks of EPS instruments, the
+// library browser, the mixer, the EPS effect, the keyboard's MIDI and the Launch Control XL 3
+// surface (eps_lcxl3, menus eps_lcxl3_pages.h). The native programs (Bela Gem, Mac) run it;
+// later eps~ becomes a thin Pd shell over it.
+//
+// Threads: render() runs on the audio thread; everything else on one control thread (MIDI,
+// surface, loading). A mutex guards what both touch; heavy work (parsing a file, building a
+// sampler) is done outside it, only the swap happens under it. render() only tries the lock:
+// held, its block stays silent (missed()), it never waits.
+//
+// Library: a folder of EPS files (EFE, EDE, EDA, GKH, IMG); a file with several instruments
+// opens like a folder. The ROM and OS (for the effects) are the user's files and never part
+// of the program.
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "eps_edit.h"
+#include "eps_fxrun.h"
+#include "eps_lcxl3.h"
+#include "eps_loader.h"
+#include "eps_sampler.h"
+
+namespace eps {
+
+struct HostConfig {
+    float sampleRate = 44100.f;
+    int maxBlock = 1024;
+    std::string library;          // the library folder (browser root)
+    std::string rom, os;          // EPS-16 PLUS ROM and OS files (effects), optional
+};
+
+class Host {
+public:
+    static constexpr int kTracks = 16;
+    enum Out { kOutWs = 0, kOutFx1 = 1, kOutDry = 2, kOutAux = 3 };
+
+    struct Track {
+        std::unique_ptr<Sampler> sampler;   // nullptr: empty
+        std::string name, file;             // the instrument, the file it came from
+        int channel = 0;                    // MIDI IN 1-16, 0: plays when selected
+        int vol = 127, pan = 0;             // 0..127, -64..63
+        int send[3] = {0, 0, 0};            // 1 / 2: the FX track (not yet), 3: bus 1 of the EPS effect
+        int out = kOutWs;
+        bool fx = true;                     // off: past the effect (AUX)
+        int mout = 0;                       // MIDI OUT channel of its notes, 0 off
+    };
+
+    explicit Host(const HostConfig &c);
+    ~Host();
+
+    // ---- control thread ----
+    // An instrument from a file into a track: index = which instrument of the file (0 first).
+    bool load(int track, const std::string &path, int index, std::string &err);
+    void select(int track);
+    int selected() const { return sel_; }
+    const Track &track(int k) const { return tracks_[size_t(k)]; }
+    Editor &editor() { return editor_; }
+    Instrument *editInstrument();           // the selected track's, nullptr if empty
+
+    // The keyboard (Launchkey, Cirklon ...): note, CC 1 / 64, bend, by channel.
+    void midi(int status, int d1, int d2);
+    // The Launch Control XL 3 (its DAW port); nowMs: a steady clock in ms.
+    void lcxIn(int status, int d1, int d2, double nowMs);
+    void lcxStart();
+    // Regularly (every few ms): the surface's timers, the effect's real-time routine.
+    void tick(double nowMs);
+
+    // Out: MIDI for the LCXL3, MIDI out of the tracks, messages (errors, what loaded).
+    std::function<void(const std::vector<uint8_t> &)> toSurface;
+    std::function<void(const std::vector<uint8_t> &)> toMidiOut;
+    std::function<void(const std::string &)> log;
+
+    // The browser of the selected track: the folder shown and the item chosen in it.
+    struct Item { std::string name, path; char kind; int index; };   // kind 'D' folder, 'F' file of
+                                                                      // several, 'I' instrument, 'U' up
+    const std::vector<Item> &items() const { return items_; }
+    int itemPick() const { return pick_; }
+    void browseStep(int d);
+    void browseOpen();
+    void browseUp();
+
+    // The effect: the selected track's instrument effect (FX = INST).
+    bool fxSystem() const { return fx_.m.hasSystem(); }
+    const FxMachine &fx() const { return fx_.m; }
+
+    // ---- audio thread ----
+    void render(float *left, float *right, int n);
+    long missed() const { return missed_; }   // blocks left silent (lock held by the control thread)
+
+    // What the display shows (tests): the stationary title, name, value and the overlay.
+    std::string shownTitle, shownName, shownValue, popName, popValue;
+
+private:
+    HostConfig cfg_;
+    std::mutex mu_;
+    Track tracks_[kTracks];
+    int sel_ = 0;
+    long missed_ = 0;
+    Editor editor_;
+    FxRunner fx_;
+    std::vector<uint8_t> fxLoaded_;         // the block in the ESP now
+    double fxTickMs_ = 0;
+    std::vector<float> ch_[8], tc_[8], tmp_[6], wet_[2], s3_[2];
+    std::string dir_;                       // browser: the folder (or file) shown
+    std::vector<Item> items_;
+    int pick_ = 0;
+    bool autoLoop_ = true;                  // AUTO-LOOP FINDING when loop points move
+
+    // surface
+    Lcx3 lcx_;
+    std::vector<Lcx3::Bytes> leds_;
+    void send(const Lcx3::Bytes &b);
+    void send(const std::vector<Lcx3::Bytes> &v);
+    void lcxDo(const Lcx3::Out &o);
+    void show(const std::string &title, const std::string &name, const std::string &value);
+    void pop(const std::string &name, const std::string &value);
+    void showMenu();
+    void showLegend(int row);
+    void leds(bool force);
+    void fit();
+    void cell(int row, int enc, int d);
+    void mix(int row, int track, int d);
+    std::string macro(const std::string &m, int d, std::string &name);
+    std::string cellText(const LcxCell &c);
+    int get(const char *name);
+    void set(const char *name, int v);
+    std::string text(const char *name);
+    int routeStep(int dest, int src, int d);
+    int velStep(int env, int d);
+    int levelStep(int env, int d);
+
+    void listDir();
+    void fxFollow();                        // the effect of the selected instrument into the ESP
+    void say(const std::string &s) { if (log) log(s); }
+};
+
+}  // namespace eps
