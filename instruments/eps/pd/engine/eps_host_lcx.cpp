@@ -553,10 +553,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
-            else if (Sampler *s = tracks_[sel_].sampler.get()) {
-                const int note = tracks_[sel_].trigger;
-                if (n1) s->noteOn(note, 100); else s->noteOff(note);
-            }
+            else trigger(n1 != 0);
         } else if (a == "@menu" || a == "@mode" || a == "@mixpage") {
             fit();
             showMenu();

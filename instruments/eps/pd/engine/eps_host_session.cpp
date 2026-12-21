@@ -46,7 +46,7 @@ void Host::saveSession() {
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.sampler && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
-                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 60)
+                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1)
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
               << '\t' << T.send[1] << '\t' << T.send[2] << '\t' << T.out << '\t' << (T.fx ? 1 : 0) << '\t' << T.mout
@@ -87,7 +87,7 @@ void Host::loadSession() {
             continue;
         }
         if (what != "track") continue;
-        int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0, trig = 60;
+        int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0, trig = 1;
         s >> n >> ch >> vol >> pan >> s1 >> s2 >> s3 >> out >> fx >> mout >> engine >> index >> trig;
         std::string file;
         std::getline(s >> std::ws, file);            // the rest: the path (may hold spaces)
@@ -100,7 +100,7 @@ void Host::loadSession() {
         std::lock_guard<std::mutex> g(mu_);
         Track &T = tracks_[k];
         T.channel = ch; T.vol = vol; T.pan = pan; T.send[0] = s1; T.send[1] = s2; T.send[2] = s3;
-        T.out = out; T.fx = fx != 0; T.mout = mout; T.trigger = std::clamp(trig, 21, 108);
+        T.out = out; T.fx = fx != 0; T.mout = mout; T.trigger = trig > 4 ? (trig <= 54 ? 0 : trig >= 66 ? 2 : 1) : std::max(0, trig);   // (a note: older sessions)
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);

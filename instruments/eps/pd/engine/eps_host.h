@@ -58,7 +58,7 @@ public:
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
-        int trigger = 60;                   // the note Play sounds in EDIT (C3)
+        int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
     };
 
     struct FxFile { std::string name, path; };   // an effect file (EFE type 24) of the library
@@ -179,6 +179,12 @@ private:
     void tcShow();
     void tcTarget(int d);
     void tcRun();
+    // Play in EDIT (eps_host_track.cpp): the trigger of the track; ARP runs from tick
+    int trigTrack_ = -1, trigStep_ = 0;
+    double trigNextMs_ = 0;
+    int trigNote_ = -1;
+    void trigger(bool down);
+    void trigTick(double nowMs);
     // the effect modes, files, FX EDIT (eps_host_fx.cpp)
     int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
     std::vector<uint8_t> fxBank_;
