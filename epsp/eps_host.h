@@ -236,8 +236,8 @@ private:
         std::thread th;
         std::atomic<int> state{0};               // 0 idle, 1 a block to do, 2 done
         std::atomic<bool> quit{false};
+        std::atomic<int> audioCpu{-1};           // the audio thread's core (the worker avoids it)
         std::vector<float> in[6], out[2];
-        bool pending = false;                    // in[] holds a block to do
         int n = 0;
         long overruns = 0;
     };

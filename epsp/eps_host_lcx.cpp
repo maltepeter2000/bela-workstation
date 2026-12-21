@@ -374,8 +374,8 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
 }
 
 void Host::cell(int row, int enc, int d) {
-    fxSync();
     const LcxCell &c = lcx_.cell(row, enc);
+    if (c.kind == 'f' || c.kind == 'y' || (c.kind == 'm' && !std::strcmp(c.target, "fxmode"))) fxSync();   // the effect: its worker idle
     Instrument *in = editInstrument();
     std::string name = c.name, val;
     if (c.kind == '-') val = "NOT YET";
