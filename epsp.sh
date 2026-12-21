@@ -6,7 +6,7 @@
 D=$(cd "$(dirname "$0")" && pwd)
 P=/root/Bela/projects/epsp
 mkdir -p "$P"
-cp "$D"/epsp/* "$P"/
+cp -p "$D"/epsp/* "$P"/    # -p keeps the times: make rebuilds only what changed
 # the first version's default (fixed ports) becomes auto
 OLD=$(printf 'library /root/eps-lib\nkeys hw:1,0,0\nlcxl3 hw:2,0,1')
 [ -f "$D/epsp.conf" ] && [ "$(cat "$D/epsp.conf")" = "$OLD" ] && rm "$D/epsp.conf"
