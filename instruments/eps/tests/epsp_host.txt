@@ -386,3 +386,9 @@ lcx 176 39 127
 lcx 191 80 63
 wait 100
 picture ../build/epsp-wave.pbm
+# the names of row 1 (PERFORM pressed again): a picture, 2 columns of 4
+lcx 182 30 2
+lcx 176 49 127
+lcx 176 49 127
+wait 100
+picture ../build/epsp-legend.pbm

@@ -230,6 +230,8 @@ private:
     void gfxTick(double nowMs);
     void gfxMenu();
     float gfxLevelDb_ = -99.f;
+    int gfxLegendRow_ = 1;
+    double pulseMs_ = 0;
     std::string gfxLine2_;
     // the effect's worker thread (its own core)
     struct FxWorker {

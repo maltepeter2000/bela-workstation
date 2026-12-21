@@ -139,15 +139,15 @@ void Host::showMenu() {
     gfxMenu();
 }
 
+// The names of a row: a picture (title, then 2 columns of 4 names of up to 10 characters), as
+// the device's own arrangement of 8 names runs them into each other; its encoder rings pulse.
 void Host::showLegend(int row) {
     popShown_ = false;
-    send(Lcx3::layout(Lcx3::kStationary, 3));
-    send(Lcx3::text(Lcx3::kStationary, 0, up(std::string(lcx_.current().title) + " R" + std::to_string(row), 20)));
-    for (int e = 0; e < 8; ++e) {
-        const LcxCell &c = lcx_.cell(row - 1, e);
-        send(Lcx3::text(Lcx3::kStationary, 1 + e, c.kind ? up(c.name, 12) : "-"));
-    }
-    send(Lcx3::layout(Lcx3::kStationary, 31));
+    gfxKind_ = 6;
+    gfxLegendRow_ = row;
+    gfxTitle_ = up(std::string(lcx_.current().title) + "  ROW " + std::to_string(row), 21);
+    gfxPending_ = true;
+    gfxSentMs_ = 0;                                  // at once
 }
 
 void Host::leds(bool force) {
