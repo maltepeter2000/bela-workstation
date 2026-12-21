@@ -77,6 +77,70 @@ static void checkInstrument(const eps::Instrument &in) {
     CHECK(owner == &w1);
 }
 
+
+// An HFE v1 image (MFM) of a raw image: `tracks` x `sides` x sectors of the given sizes
+// (sector ids from 0), so decodeHfe can be tested (CRCs are not written: not checked).
+static std::vector<uint8_t> makeHfe(const std::vector<uint8_t> &raw, int tracks, int sides,
+                                    const std::vector<int> &sizes) {
+    std::vector<std::vector<uint8_t>> trk;            // per track: interleaved side data
+    size_t at = 0;
+    for (int t = 0; t < tracks; ++t) {
+        std::vector<uint8_t> side[2];
+        for (int h = 0; h < sides; ++h) {
+            std::vector<uint8_t> bits;
+            int prev = 0;
+            auto byte = [&](unsigned v) {
+                for (int k = 7; k >= 0; --k) {
+                    const int d = int(v >> k & 1);
+                    bits.push_back(uint8_t(!d && !prev));
+                    bits.push_back(uint8_t(d));
+                    prev = d;
+                }
+            };
+            auto sync = [&]() { for (int k = 15; k >= 0; --k) bits.push_back(uint8_t(0x4489 >> k & 1)); prev = 1; };
+            for (int i = 0; i < 40; ++i) byte(0x4E);
+            for (size_t r = 0; r < sizes.size(); ++r) {
+                const int sz = sizes[r] == 1024 ? 3 : sizes[r] == 512 ? 2 : sizes[r] == 256 ? 1 : 0;
+                for (int i = 0; i < 12; ++i) byte(0);
+                sync(); sync(); sync();
+                byte(0xFE); byte(unsigned(t)); byte(unsigned(h)); byte(unsigned(r)); byte(unsigned(sz));
+                byte(0); byte(0);
+                for (int i = 0; i < 22; ++i) byte(0x4E);
+                for (int i = 0; i < 12; ++i) byte(0);
+                sync(); sync(); sync();
+                byte(0xFB);
+                for (int j = 0; j < sizes[r]; ++j) byte(at < raw.size() ? raw[at++] : 0);
+                byte(0); byte(0);
+                for (int i = 0; i < 40; ++i) byte(0x4E);
+            }
+            while (bits.size() % 8) bits.push_back(0);
+            for (size_t i = 0; i < bits.size(); i += 8) {
+                uint8_t v = 0;
+                for (int k = 0; k < 8; ++k) v |= uint8_t(bits[i + size_t(k)] << k);   // LSB first
+                side[h].push_back(v);
+            }
+        }
+        const size_t len = std::max(side[0].size(), side[1].size());
+        std::vector<uint8_t> blk;
+        for (size_t b = 0; b < len; b += 256)
+            for (int h = 0; h < 2; ++h)
+                for (size_t i = 0; i < 256; ++i) blk.push_back(b + i < side[h].size() ? side[h][b + i] : 0x4E);
+        trk.push_back(blk);
+    }
+    std::vector<uint8_t> f(1024, 0xFF);
+    std::memcpy(f.data(), "HXCPICFE", 8);
+    f[8] = 0; f[9] = uint8_t(tracks); f[10] = uint8_t(sides); f[11] = 0;
+    f[18] = 1; f[19] = 0;                                // track list in block 1
+    for (int t = 0; t < tracks; ++t) {
+        const size_t off = f.size() / 512, len = trk[size_t(t)].size();
+        f[512 + 4 * t] = uint8_t(off); f[513 + 4 * t] = uint8_t(off >> 8);
+        f[514 + 4 * t] = uint8_t(len); f[515 + 4 * t] = uint8_t(len >> 8);
+        f.insert(f.end(), trk[size_t(t)].begin(), trk[size_t(t)].end());
+        while (f.size() % 512) f.push_back(0);
+    }
+    return f;
+}
+
 int main(int argc, char **argv) {
     std::string dir = argc > 1 ? argv[1] : ".";
     long sineSum = 0, sawSum = 0;
@@ -193,6 +257,30 @@ int main(int argc, char **argv) {
         CHECK(w.filterMode == 4 && w.loopMode == 2 && w.sampleEnd == 0x0FFF && w.loopStart == 0x800);
         CHECK(w.rootNote == 52 && std::abs(w.fineTune) < 64);
         CHECK(in.layers[0].waveSampleForNote(60) == in.waveSamples.begin()->first);
+        // the same disk as an HFE (Gotek): 80 tracks, one side, 5 x 1024 + 512
+        std::vector<uint8_t> raw;                      // the sectors in disk order (= the image)
+        raw = img;
+        const auto hfe = makeHfe(raw, 80, 1, {1024, 1024, 1024, 1024, 1024, 512});
+        std::vector<uint8_t> back;
+        CHECK(eps::decodeHfe(hfe, back, err) && back == img);
+        eps::Disk hd;
+        CHECK(hd.openMemory(hfe, "x.hfe", err) && hd.format() == eps::ImageFormat::Mirage &&
+              hd.instruments().size() == 1);
+    }
+    // an EPS floppy as an HFE (80 tracks, 2 sides, 10 x 512): the same instrument as the image
+    if (FILE *f = fopen((dir + "/test.img").c_str(), "rb")) {
+        std::vector<uint8_t> img(819200);
+        const size_t got = fread(img.data(), 1, img.size(), f);
+        fclose(f);
+        img.resize(got);
+        if (got == 819200) {
+            const auto hfe = makeHfe(img, 80, 2, std::vector<int>(10, 512));
+            std::vector<uint8_t> back;
+            std::string err;
+            CHECK(eps::decodeHfe(hfe, back, err) && back == img);
+            eps::Disk hd;
+            CHECK(hd.openMemory(hfe, "t.hfe", err) && hd.format() == eps::ImageFormat::Hfe && !hd.instruments().empty());
+        }
     }
 
     // Robustness: truncated and garbage inputs must fail cleanly.
