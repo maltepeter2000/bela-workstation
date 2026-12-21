@@ -36,7 +36,9 @@ from the cache.
 
 ## epsp: the native EPS Performance System (first version)
 
-Stop the running Bela project first. Then on the Bela:
+`bela-sync.sh` also puts the project into `/root/Bela/projects/epsp`: it runs from the Bela IDE
+(set its make parameters once to `CPPFLAGS=-std=c++17`). Or from a shell, after stopping the
+running project:
 
     sh /root/eps-native/epsp.sh          # build (first time: a few minutes) and run
     sh /root/eps-native/epsp.sh stop

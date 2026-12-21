@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: sh epsp.sh [build|run|stop]   (default: run)
+# usage: sh epsp.sh [install|build|run|stop]   (default: run; install: only copy, bela-sync.sh does it)
 # The native EPSP: copies the project epsp to /root/Bela/projects/epsp, builds it there (C++17)
 # and runs it. The first build takes a few minutes. Settings: /root/eps-native/epsp.conf
 # (library, keys <port|auto>, lcxl3 <port|auto>, gain); auto: by name from amidi -l.
@@ -12,6 +12,7 @@ OLD=$(printf 'library /root/eps-lib\nkeys hw:1,0,0\nlcxl3 hw:2,0,1')
 [ -f "$D/epsp.conf" ] && [ "$(cat "$D/epsp.conf")" = "$OLD" ] && rm "$D/epsp.conf"
 [ -f "$D/epsp.conf" ] || printf 'library /root/eps-lib\nkeys auto\nlcxl3 auto\n' > "$D/epsp.conf"
 case ${1:-run} in
+  install) echo "epsp: project in $P (run it from the Bela IDE, make parameters CPPFLAGS=-std=c++17)" ;;
   build) make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" ;;
   stop)  make -C /root/Bela stop ;;
   *)     make -C /root/Bela PROJECT=epsp CPPFLAGS="-std=c++17" run ;;
