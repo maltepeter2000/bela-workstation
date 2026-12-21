@@ -10,6 +10,7 @@
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
+#include <sstream>
 
 namespace eps {
 
@@ -362,8 +363,71 @@ double Instrument::pitchOfKey(const Layer &l, int k) const {
     return double(k);
 }
 
+namespace {
+constexpr char kExtMagic[4] = {'E', 'P', 'S', 'X'};
+
+// The trailer of buildInstrument(): text, its length (4 bytes, big endian), "EPSX".
+size_t extensionTrailer(const uint8_t *data, size_t size, std::string &text) {
+    if (size < 8 || std::memcmp(data + size - 4, kExtMagic, 4) != 0) return 0;
+    const uint32_t n = uint32_t(data[size - 8]) << 24 | uint32_t(data[size - 7]) << 16 |
+                       uint32_t(data[size - 6]) << 8 | data[size - 5];
+    if (n + 8 > size) return 0;
+    text.assign(reinterpret_cast<const char *>(data + size - 8 - n), n);
+    return n + 8;
+}
+} // namespace
+
+std::string extensionText(const Instrument &in) {
+    std::string t;
+    for (const auto &kv : in.waveSamples) {
+        const WaveSample &w = kv.second;
+        if (w.filterMode != 4 && !w.resonance && !w.resEnvAmount && !w.resKeyAmount &&
+            !w.resModAmount && w.resModSource == 15 && !w.drive) continue;
+        t += "ws " + std::to_string(kv.first) + " mode " + std::to_string(w.filterMode) +
+             " res " + std::to_string(w.resonance) + " renv " + std::to_string(w.resEnvAmount) +
+             " rkey " + std::to_string(w.resKeyAmount) + " rsrc " + std::to_string(w.resModSource) +
+             " ramt " + std::to_string(w.resModAmount) + " drive " + std::to_string(w.drive) + "\n";
+    }
+    return t;
+}
+
+void applyExtensionText(Instrument &in, const std::string &text) {
+    size_t at = 0;
+    while (at < text.size()) {
+        size_t e = text.find('\n', at);
+        if (e == std::string::npos) e = text.size();
+        std::istringstream ls(text.substr(at, e - at));
+        at = e + 1;
+        std::string w; int idx = -1;
+        if (!(ls >> w >> idx) || w != "ws") continue;
+        auto it = in.waveSamples.find(idx);
+        if (it == in.waveSamples.end()) continue;
+        WaveSample &s = it->second;
+        std::string k; int v;
+        auto cl = [](int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : x); };
+        while (ls >> k >> v) {
+            if (k == "mode" && v == 4) s.filterMode = 4;            // 0..3 come from the file
+            else if (k == "res") s.resonance = cl(v, 0, 127);
+            else if (k == "renv") s.resEnvAmount = cl(v, -127, 127);
+            else if (k == "rkey") s.resKeyAmount = cl(v, -127, 127);
+            else if (k == "rsrc") s.resModSource = cl(v, 0, 15);
+            else if (k == "ramt") s.resModAmount = cl(v, -127, 127);
+            else if (k == "drive") s.drive = cl(v, 0, 127);
+        }
+    }
+}
+
 bool parseInstrument(const uint8_t *data, size_t size, const std::string &fallbackName,
                      Instrument &out, std::string &err) {
+    std::string ext;
+    size -= extensionTrailer(data, size, ext);
+    if (!parseInstrumentFile(data, size, fallbackName, out, err)) return false;
+    if (!ext.empty()) applyExtensionText(out, ext);
+    return true;
+}
+
+bool parseInstrumentFile(const uint8_t *data, size_t size, const std::string &fallbackName,
+                         Instrument &out, std::string &err) {
     out = Instrument();
     const size_t kHeader = 644;
     if (size < kHeader) { err = "instrument file too small"; return false; }
@@ -426,7 +490,7 @@ bool parseInstrument(const uint8_t *data, size_t size, const std::string &fallba
 
 bool encodeInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::string &err) {
     // another effect (its size differs): the file laid out anew, the rest copied from the old
-    if (inst.effectSet || inst.pitchTablesSet) return buildInstrument(inst, out, err);
+    if (inst.effectSet || inst.pitchTablesSet) return buildInstrumentFile(inst, out, err);
     if (inst.image.size() * 2 < 644) { err = "no file data to write"; return false; }
     out.resize(inst.image.size() * 2);
     for (size_t i = 0; i < inst.image.size(); ++i) {
@@ -945,6 +1009,17 @@ WaveSample newWaveSample(int index) {
 }
 
 bool buildInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::string &err) {
+    if (!buildInstrumentFile(inst, out, err)) return false;
+    const std::string t = extensionText(inst);
+    if (t.empty()) return true;
+    out.insert(out.end(), t.begin(), t.end());
+    const uint32_t n = uint32_t(t.size());
+    for (int sh = 24; sh >= 0; sh -= 8) out.push_back(uint8_t(n >> sh));
+    out.insert(out.end(), kExtMagic, kExtMagic + 4);
+    return true;
+}
+
+bool buildInstrumentFile(const Instrument &inst, std::vector<uint8_t> &out, std::string &err) {
     Instrument &in = const_cast<Instrument &>(inst);   // the codec reads the fields only
     // The file the instrument came from, as bytes (empty for a new instrument).
     std::vector<uint8_t> old(in.image.size() * 2);

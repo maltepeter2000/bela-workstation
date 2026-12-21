@@ -13,6 +13,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cmath>
 #include <cstdint>
 
 namespace otis {
@@ -51,6 +52,8 @@ struct Voice {
     bool ladder = false;               // ladder filter (setVoiceLadder)
     int res = 0;                       // its feedback, 0..4096
     int32_t fbPrev = 0;                // last stage one sample earlier (feedback average)
+    int drive = 1024;                  // input gain into the filters, 1/1024 (setVoiceDrive)
+    int makeup = 1024;                 // output gain after them, 1/1024
 };
 
 class ES5505 {
@@ -97,6 +100,14 @@ public:
         Voice &v = voices_[voice & (kVoices - 1)];
         v.ladder = on;
         v.res = q < 0 ? 0 : (q > 4096 ? 4096 : q);
+    }
+    // Drive (host extension, every filter mode): the input times `gain` (1..16) into a
+    // soft clip before the filters, the output times 1/sqrt(gain) (half the gain made up).
+    void setVoiceDrive(int voice, float gain) {
+        Voice &v = voices_[voice & (kVoices - 1)];
+        gain = gain < 1.f ? 1.f : (gain > 16.f ? 16.f : gain);
+        v.drive = int(gain * 1024.f + 0.5f);
+        v.makeup = int(1024.f / std::sqrt(gain) + 0.5f);
     }
     const Voice &voice(int v) const { return voices_[v]; }
     bool stopped(int v) const { return voices_[v].control & kStopMask; }

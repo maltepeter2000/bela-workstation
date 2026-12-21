@@ -2,6 +2,7 @@
 #include "../pd/engine/eps_loader.h"
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 static int failures = 0;
@@ -129,6 +130,32 @@ int main(int argc, char **argv) {
         eps::Instrument in;
         CHECK(inst.size() == 1 && disk.loadInstrument(*inst[0], in, err));
         if (!in.layers.empty()) checkInstrument(in);
+    }
+
+    // Our filter fields (LP RES, resonance, its modulation, drive): kept through
+    // buildInstrument/parseInstrument (trailer), never in encodeInstrument (the EPS file).
+    {
+        eps::Disk disk;
+        std::string err;
+        eps::Instrument in;
+        CHECK(disk.open(dir + "/test.efe", err) && !disk.instruments().empty() &&
+              disk.loadInstrument(*disk.instruments()[0], in, err));
+        eps::WaveSample &w = in.waveSamples.begin()->second;
+        w.filterMode = 4; w.resonance = 90; w.resEnvAmount = -40; w.resKeyAmount = 12;
+        w.resModSource = 10; w.resModAmount = 77; w.drive = 64;
+        std::vector<uint8_t> b, e;
+        eps::Instrument back;
+        CHECK(eps::buildInstrument(in, b, err) && eps::parseInstrument(b.data(), b.size(), "x", back, err));
+        const eps::WaveSample &v = back.waveSamples.begin()->second;
+        CHECK(v.filterMode == 4 && v.resonance == 90 && v.resEnvAmount == -40 && v.resKeyAmount == 12 &&
+              v.resModSource == 10 && v.resModAmount == 77 && v.drive == 64);
+        CHECK(eps::encodeInstrument(in, e, err) && e.size() >= 4 && std::memcmp(e.data() + e.size() - 4, "EPSX", 4) != 0);
+        eps::Instrument plain;
+        CHECK(eps::parseInstrument(e.data(), e.size(), "x", plain, err));
+        CHECK(plain.waveSamples.begin()->second.filterMode == 3 && plain.waveSamples.begin()->second.drive == 0);
+        eps::Instrument fromText = plain;
+        eps::applyExtensionText(fromText, eps::extensionText(in));
+        CHECK(eps::extensionText(fromText) == eps::extensionText(in));
     }
 
     // Robustness: truncated and garbage inputs must fail cleanly.

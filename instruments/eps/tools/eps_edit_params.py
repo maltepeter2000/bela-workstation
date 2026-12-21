@@ -89,7 +89,7 @@ PARAMS = [
     ("w_rand", "Random", "w", "W.randomModAmount", 0, 127, "n", "random pitch amount"),
     # wavesample: filters
     ("w_fmode", "Filt mode", "w", "W.filterMode", 0, 4, "2LP/2HP|3LP/1HP|2LP/2LP|3LP/1LP|LP RES", "filter mode as on the EPS: F1 poles low pass / F2 poles low or high pass (2LP/2HP, 3LP/1HP, 2LP/2LP, 3LP/1LP); LP RES (ours): one resonant 4-pole low-pass at cutoff 1 (Resonance), filter 2 unused; saved for the EPS as 3LP/1LP"),
-    ("w_res", "Resonance", "w", "W.resonance", 0, 127, "n", "resonance of filter mode LP RES and of engine mirage (ours, not yet saved in the instrument)"),
+    ("w_res", "Resonance", "w", "W.resonance", 0, 127, "n", "resonance of filter mode LP RES and of engine mirage (ours: kept beside the EPS file, see extensionText)"),
     ("w_cut1", "Cutoff 1", "w", "W.filterCutoff[0]", 0, 150, "n", "cutoff of filter 1"),
     ("w_key1", "Key 1", "w", "W.filterKeyAmount[0]", -127, 127, "s", "key tracking of filter 1"),
     ("w_env1", "Env 1", "w", "W.filterEnvAmount[0]", -127, 127, "s", "ENV2 amount on filter 1"),
@@ -149,6 +149,12 @@ PARAMS = [
     ("e_t4", "Time 4", "e", "E.time[4]", 0, 99, "n", "time 4"),
     ("e_t5", "T5 release", "e", "E.time[5]", 0, 99, "n", "release time 1 (to L5)"),
     ("e_t6", "T6 release", "e", "E.time[6]", 0, 99, "n", "release time 2 (to zero)"),
+    # ours (not in the EPS file, kept like the resonance): resonance modulation and drive
+    ("w_renv", "Res env2", "w", "W.resEnvAmount", -127, 127, "s", "ENV2 on the resonance (level * amount / 128)"),
+    ("w_rkey", "Res key", "w", "W.resKeyAmount", -127, 127, "s", "key tracking of the resonance ((key - root) * amount / 64)"),
+    ("w_rsrc", "Res mod", "w", "W.resModSource", 0, 15, "src", "modulation source of the resonance"),
+    ("w_ramt", "Res mod amt", "w", "W.resModAmount", -127, 127, "s", "modulation amount of the resonance"),
+    ("w_drive", "Drive", "w", "W.drive", 0, 127, "n", "input gain into the filter (up to +24 dB), soft clipped, the level made up by half (every filter mode)"),
 ]
 
 # Editor rows, eight cells each (None = empty); the column they go into.
@@ -159,9 +165,10 @@ ROWS_LEFT = [
     ("WS POINTS", ["w_sst", "w_sstf", "w_send", "w_sendf", "w_lst", "w_lstf", "w_lend", "w_lendf"]),
     ("WS LOOP / KEYS", ["w_loop", "w_lpos", "w_lposf", None, "w_keylo", "w_keyhi", None, None]),
     ("WS PITCH", ["w_root", "w_fine", "w_bend", "w_penv", "w_plfo", "w_psrc", "w_pamt", "w_rand"]),
+    ("WS RESONANCE", ["w_res", "w_renv", "w_rkey", "w_rsrc", "w_ramt", None, None, None]),
 ]
 ROWS_RIGHT = [
-    ("WS FILTER 1", ["w_fmode", "w_cut1", "w_key1", "w_env1", "w_fsrc1", "w_famt1", "w_res", None]),
+    ("WS FILTER 1", ["w_fmode", "w_cut1", "w_key1", "w_env1", "w_fsrc1", "w_famt1", "w_drive", None]),
     ("WS FILTER 2", [None, "w_cut2", "w_key2", "w_env2", "w_fsrc2", "w_famt2", None, None]),
     ("WS AMP", ["w_vol", "w_pan", "w_boost", "w_asrc", "w_aamt", "w_pnsrc", "w_pnamt", "w_bus"]),
     ("WS LFO", ["w_lwave", "w_lspeed", "w_ldepth", "w_ldelay", "w_lmode", "w_lrsrc", "w_lramt", "w_rfreq"]),

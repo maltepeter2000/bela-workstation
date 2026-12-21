@@ -73,8 +73,14 @@ struct WaveSample {
 
     int filterMode = 0;        // 0..3 (ES5505 filter configuration); 4 = LP RES (ours: one
                                // resonant 4-pole low-pass at cutoff 1; saved as 3 = 3LP/1LP)
-    int resonance = 0;         // 0..127, ours (filter mode LP RES, engine mirage); not in the
-                               // EPS file yet
+    int resonance = 0;         // 0..127, ours (filter mode LP RES, engine mirage)
+    // Ours too (the resonance modulation and the drive into the filter); like the
+    // resonance and LP RES not in the EPS file: see extensionText().
+    int resEnvAmount = 0;      // -127..127, ENV2 on the resonance (level * amount / 128)
+    int resKeyAmount = 0;      // -127..127, (key - root) * amount / 64
+    int resModSource = 15;     // mod source (15 = OFF)
+    int resModAmount = 0;      // -127..127
+    int drive = 0;             // 0..127: input gain into the filter, soft clipped
     int filterCutoff[2] = {};  // 0..150
     int filterKeyAmount[2] = {};
     int filterEnvAmount[2] = {};
@@ -278,6 +284,19 @@ WaveSample newWaveSample(int index);           // 1..127
 // (what eps~ does not know stays), new ones from zero. For new or resampled
 // wavesamples; parseInstrument() the result to play it.
 bool buildInstrument(const Instrument &in, std::vector<uint8_t> &out, std::string &err);
+
+// What an EPS instrument file cannot hold (filter mode LP RES, resonance and its
+// modulation, drive), per wavesample as text lines "ws <index> mode 4 res 80 ...";
+// empty when every wavesample has the defaults. buildInstrument() appends it to the
+// bytes (trailer "EPSX", only for rebuilding inside eps~/epsp: parseInstrument() takes
+// it back); encodeInstrument() never does (the file for the EPS), the caller keeps it
+// beside the file (epsp: <file>.epsx).
+std::string extensionText(const Instrument &in);
+// The plain file versions (no trailer read or written).
+bool parseInstrumentFile(const uint8_t *data, size_t size, const std::string &fallbackName,
+                         Instrument &out, std::string &err);
+bool buildInstrumentFile(const Instrument &in, std::vector<uint8_t> &out, std::string &err);
+void applyExtensionText(Instrument &in, const std::string &text);
 // The EPS sample rates of a recording (Hz, index as stored): 625 kHz / index.
 constexpr int kRecordRateIndex[7] = {14, 21, 28, 35, 42, 49, 56};
 int sampleRateOfIndex(int index);

@@ -190,6 +190,7 @@ private:
         bool loopUntilRelease = false;
         float volCode = 0.f;       // wavesample volume + boost, as a code offset
         int cutoff = 127, filterEnvAmount = 0;
+        float resKey = 0.f;  // key tracking of the resonance (set at note on)
         Env amp, filt, pit;
         // Wave modulation state (addresses in samples, relative to the
         // owner's base word address).

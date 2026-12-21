@@ -90,8 +90,8 @@ MENUS = [
         row(("MODE", "e:w_fmode"), ("F1 CUTOFF", "e:w_cut1"), ("F2 CUTOFF", "e:w_cut2"), ("F1 ENV2 AMT", "e:w_env1"),
             ("F2 ENV2 AMT", "e:w_env2"), ("F1 KBD AMT", "e:w_key1"), ("F2 KBD AMT", "e:w_key2"), ("F1 MOD", "e:w_fsrc1")),
         row(("F1 MOD AMT", "e:w_famt1"), ("F2 MOD", "e:w_fsrc2"), ("F2 MOD AMT", "e:w_famt2"), N, N, N, N, N),
-        row(("RESONANCE", "e:w_res"), ("RES ENV2 AMT", "-"), ("RES KBD AMT", "-"), ("RES MOD", "-"),
-            ("RES MOD AMT", "-"), ("DRIVE", "-"), N, N)]),
+        row(("RESONANCE", "e:w_res"), ("RES ENV2 AMT", "e:w_renv"), ("RES KBD AMT", "e:w_rkey"), ("RES MOD", "e:w_rsrc"),
+            ("RES MOD AMT", "e:w_ramt"), ("DRIVE", "e:w_drive"), N, N)]),
     ("AMP", "AMP", [
         row(("WS VOLUME", "e:w_vol"), ("PAN", "e:w_pan"), ("VOLUME MOD", "e:w_asrc"), ("VOL MOD AMT", "e:w_aamt"),
             ("PAN MOD", "e:w_pnsrc"), ("PAN MOD AMT", "e:w_pnamt"), ("FADE IN A", "e:w_xfa"), ("FADE IN B", "e:w_xfb")),

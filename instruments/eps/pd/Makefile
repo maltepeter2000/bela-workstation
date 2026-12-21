@@ -103,6 +103,7 @@ FIX = ../build/fixtures
 SAN = -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	mkdir -p $(FIX)
+	rm -f $(FIX)/*.epsx
 	python3 $(TESTDIR)/make_fixtures.py $(FIX)
 	$(CXX) $(SAN) -o ../build/test_loader $(TESTDIR)/test_loader.cpp engine/eps_loader.cpp
 	$(CXX) $(SAN) -o ../build/fuzz_loader $(TESTDIR)/fuzz_loader.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
