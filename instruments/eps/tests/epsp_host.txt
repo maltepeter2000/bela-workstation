@@ -58,13 +58,19 @@ expect value PLAY=RUN
 midi 144 60 100
 wait 200
 midi 128 60 0
-# a command not native yet: Page Up twice (LOOP, CUT)
+# Page Up twice (LOOP, CUT); a command not native yet (CUT 1: none left, the last group: RESAMPLE W EFFECT)
 lcx 176 106 127
 expect shown CROSSFADE LOOP
 lcx 176 106 127
 expect shown TRUNCATE
+lcx 176 107 127
+lcx 176 107 127
+lcx 176 107 127
+lcx 176 107 127
+lcx 176 107 127
+expect shown CONVERT RATE
 lcx 191 77 65
-expect shown CHOP
+expect shown RESAMPLE W EFFECT
 lcx 176 116 127
 expect pop NOT YET
 # Shift + Play leaves
@@ -215,6 +221,14 @@ expect value TRACK 2
 lcx 191 77 63
 lcx 176 116 127
 expect shown UNNAMED INST
+# the new instrument has a layer: NEW WS works on it
+lcx 182 63 127
+lcx 176 39 127
+lcx 182 63 0
+expect shown NEW WS
+lcx 176 116 127
+expect value NEW  PLAY=KEEP
+lcx 176 116 127
 # FX (pad 11): FX MODE INST -> BANK -> OFF; no ROM and no effect files in the fixtures
 lcx 182 30 2
 lcx 176 47 127
@@ -271,3 +285,20 @@ lcx 191 77 65
 expect shown RESTORE TABLE
 lcx 176 116 127
 expect pop RESTORED
+# WAVE CUT group: CHOP (OLD / NEW, KEEP), SNAP TO ZERO
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 182 63 127
+lcx 176 39 127
+lcx 182 63 0
+lcx 176 107 127
+expect shown TRUNCATE
+lcx 191 77 65
+expect shown CHOP
+lcx 176 116 127
+expect value NEW  PLAY=KEEP
+lcx 176 116 127
+lcx 191 77 65
+expect shown SNAP TO ZERO
+lcx 176 116 127
+expect pop DONE

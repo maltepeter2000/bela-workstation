@@ -26,11 +26,12 @@ namespace {
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
                  ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
-                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile };
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, ChopSens, ChopLimit, SnapWhich };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
-               kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore };
+               kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore,
+               kChop, kSnapZero, kCopyLayerParams };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -48,8 +49,8 @@ const std::vector<CmdDef> &waveCmds() {
         {"WAVESAMPLES", "COPY PARAMETERS", int(W::CopyParams), {Arg::ToWs}},
         {"WAVESAMPLES", "WS INFORMATION", sp(kWsInfo), {}},
         {"CUT", "TRUNCATE", int(W::Truncate), {}},
-        {"CUT", "CHOP", -1, {}},
-        {"CUT", "SNAP TO ZERO", -1, {}},
+        {"CUT", "CHOP", sp(kChop), {Arg::ChopSens, Arg::ChopLimit}},
+        {"CUT", "SNAP TO ZERO", sp(kSnapZero), {Arg::SnapWhich}},
         {"LOOP", "CROSSFADE LOOP", int(W::CrossFade), {Arg::Depth, Arg::Zone}},
         {"LOOP", "REVERSE XFADE", int(W::ReverseXFade), {Arg::Depth, Arg::Zone}},
         {"LOOP", "ENSEMBLE XFADE", int(W::EnsembleXFade), {Arg::Depth, Arg::Zone}},
@@ -82,7 +83,7 @@ const std::vector<CmdDef> &layerCmds() {
         {"LAYER", "NEW LAYER", int(W::NewLayer), {}},
         {"LAYER", "COPY LAYER", int(W::CopyLayer), {Arg::WithData}},
         {"LAYER", "DELETE LAYER", int(W::DeleteLayer), {}},
-        {"LAYER", "COPY LAYER PARAMS", -1, {}},
+        {"LAYER", "COPY LAYER PARAMS", sp(kCopyLayerParams), {Arg::ToLayer}},
     };
     return k;
 }
@@ -152,6 +153,9 @@ const char *argName(Arg a) {
         case Arg::PtInterval: return "INTERVAL";
         case Arg::PtRoot: return "ROOT";
         case Arg::PtFile: return "SCALA FILE";
+        case Arg::ChopSens: return "SENS";
+        case Arg::ChopLimit: return "LIMIT";
+        case Arg::SnapWhich: return "POINTS";
     }
     return "?";
 }
@@ -217,6 +221,12 @@ std::string Host::cmdArgText(int k) {
         case Arg::PtInterval: return intervalText(pt_.interval);
         case Arg::PtRoot: return ptNoteName(pt_.root);
         case Arg::PtFile: return ptFiles_.empty() ? "NO .SCL FILES" : ptFiles_[size_t(std::clamp(pt_.file, 0, int(ptFiles_.size()) - 1))].first;
+        case Arg::ChopSens: return std::to_string(rec_.chopSens);
+        case Arg::ChopLimit: return std::to_string(rec_.chopLimit);
+        case Arg::SnapWhich: {
+            static const char *const kSn[3] = {"START", "END", "START+END"};
+            return kSn[std::clamp(snapWhich_, 0, 2)];
+        }
     }
     return "";
 }
@@ -277,6 +287,9 @@ void Host::cmdArgStep(int k0, int d) {
         case Arg::PtInterval: pt_.interval = std::clamp(pt_.interval + s, 0, int(intervalList().size()) - 1); break;
         case Arg::PtRoot: pt_.root = std::clamp(pt_.root + s, 21, 108); break;
         case Arg::PtFile: pt_.file = std::clamp(pt_.file + s, 0, std::max(0, int(ptFiles_.size()) - 1)); break;
+        case Arg::ChopSens: rec_.chopSens = std::clamp(rec_.chopSens + s, 1, 10); break;
+        case Arg::ChopLimit: rec_.chopLimit = std::clamp(rec_.chopLimit + s, 2, 32); break;
+        case Arg::SnapWhich: snapWhich_ = std::clamp(snapWhich_ + s, 0, 2); break;
     }
 }
 
@@ -363,7 +376,7 @@ void Host::cmdRun() {
     Sampler *s = tracks_[sel_].sampler.get();
     if (!c || cmdOld_) return;
     if (c->wave == -1) { pop(c->name, "NOT YET"); return; }
-    if (c->wave <= -2) { cmdSpecial(-2 - c->wave, c->name); return; }
+    if (c->wave <= -2 && c->wave != sp(kChop)) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
     // on a copy: the instrument as it plays stays until KEEP
@@ -371,13 +384,33 @@ void Host::cmdRun() {
     int sel = editor_.ws, selLayer = editor_.layer;
     const int layer = editor_.layer, engine = s->engine(), patch = s->patch();
     const WaveArgs args = wargs_;
-    const int k = sel_;
+    const int k = sel_, chopSens = rec_.chopSens, chopLimit = rec_.chopLimit;
     g.unlock();
     std::string err;
     std::vector<uint8_t> file;
     Instrument out;
-    bool ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer) &&
-              buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
+    bool ok;
+    if (c->wave == sp(kChop)) {                      // CHOP: the wavesample's data cut into a new layer
+        ok = false;
+        auto it = base.waveSamples.find(sel);
+        if (it == base.waveSamples.end()) err = "NO WS";
+        else {
+            const WaveSample &w = it->second;
+            const WaveSample *o = base.pcmOwner(w);
+            std::vector<int16_t> pcm;
+            if (o) pcm.assign(o->pcm.begin() + std::min<size_t>(w.sampleStart, o->pcm.size()),
+                              o->pcm.begin() + std::min<size_t>(size_t(w.sampleEnd) + 1, o->pcm.size()));
+            int count = 0;
+            const int first = pcm.size() < 64 ? 0 : placeChop(base, -1, false, pcm, w.sampleRateIndex, w.rootNote, chopSens, chopLimit, count, err);
+            if (first > 0) {
+                sel = first;
+                for (size_t l = 0; l < base.layers.size(); ++l)
+                    for (uint8_t key : base.layers[l].keyMap) if (key == first) selLayer = int(l);
+                ok = true;
+            } else if (err.empty()) err = "NOTHING TO CHOP";
+        }
+    } else ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer);
+    ok = ok && buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
     std::unique_ptr<Sampler> made;
     if (ok) {
         Sampler::Settings set;
@@ -397,7 +430,7 @@ void Host::cmdRun() {
     tracks_[sel_].sampler = std::move(made);
     cmdShowingOld_ = false;
     cmdSel_[0] = editor_.layer; cmdSel_[1] = editor_.ws;
-    editor_.layer = WaveCmd(c->wave) == WaveCmd::CopyWs ? wargs_.toLayer : selLayer;
+    editor_.layer = c->wave == int(WaveCmd::CopyWs) ? wargs_.toLayer : selLayer;
     editor_.ws = sel;
     editor_.fit(tracks_[sel_].sampler->instrument());
     lcx_.status.cmd = 2;
@@ -478,7 +511,16 @@ void Host::cmdSpecial(int id, const char *name) {
         }
         case kInstNew: case kInstCopy: {
             Instrument in;
-            if (id == kInstNew) newInstrument(in);
+            if (id == kInstNew) {                    // as the EPS: one layer with a small square wave
+                Instrument blank;
+                newInstrument(blank);
+                int sel = 0, sl = 0;
+                std::string e;
+                std::vector<uint8_t> file;
+                if (!waveCommand(blank, 0, 0, WaveCmd::NewLayer, wargs_, sel, e, &sl) ||
+                    !buildInstrument(blank, file, e) || !parseInstrument(file.data(), file.size(), blank.name, in, e))
+                    newInstrument(in);
+            }
             else if (s) in = s->instrument();
             else { pop(name, "TRACK EMPTY"); return; }
             const int k = id == kInstNew ? sel_ : toTrack_;
@@ -532,6 +574,43 @@ void Host::cmdSpecial(int id, const char *name) {
             if (!fxSaveBank(err, path)) { pop(name, up20(err)); return; }
             show(name, "SAVED", path.substr(path.find_last_of('/') + 1));
             say("saved " + path);
+            return;
+        }
+        case kChop: return;                          // runs through cmdRun (OLD / NEW)
+        case kSnapZero: {
+            Instrument *in = editInstrument();
+            if (!in || !in->waveSamples.count(editor_.ws)) { pop(name, "NO WS"); return; }
+            auto it = in->waveSamples.find(editor_.ws);
+            WaveSample &w = it->second;
+            const WaveSample *o = in->pcmOwner(w);
+            if (!o || o->pcm.size() < 4) { pop(name, "NO DATA"); return; }
+            const auto &p = o->pcm;
+            const int64_t last = int64_t(p.size()) - 1;
+            auto snap = [&](int64_t pos) {
+                auto rising = [&](int64_t q) { return q > 0 && q <= last && p[size_t(q - 1)] < 0 && p[size_t(q)] >= 0; };
+                for (int64_t d = 0; d < 4096; ++d) {
+                    if (rising(pos - d)) return pos - d;
+                    if (rising(pos + d)) return pos + d;
+                }
+                return pos;
+            };
+            if (snapWhich_ != 1) w.sampleStart = uint32_t(std::min<int64_t>(snap(w.sampleStart), w.loopStart));
+            if (snapWhich_ != 0) w.sampleEnd = uint32_t(std::max<int64_t>(snap(w.sampleEnd), w.loopEnd));
+            changed();
+            pop(name, "DONE");
+            return;
+        }
+        case kCopyLayerParams: {
+            Instrument *in = editInstrument();
+            if (!in || editor_.layer >= int(in->layers.size()) || wargs_.toLayer >= int(in->layers.size())) { pop(name, "NO LAYER"); return; }
+            if (wargs_.toLayer == editor_.layer) { pop(name, "SAME LAYER"); return; }
+            const Layer &f = in->layers[size_t(editor_.layer)];
+            Layer &t = in->layers[size_t(wargs_.toLayer)];
+            t.glideMode = f.glideMode; t.delayModByVelocity = f.delayModByVelocity; t.glideTime = f.glideTime;
+            t.restrikeDecay = f.restrikeDecay; t.legatoLayer = f.legatoLayer; t.stereoLink = f.stereoLink;
+            t.velocityLow = f.velocityLow; t.velocityHigh = f.velocityHigh; t.pitchTable = f.pitchTable; t.delayTime = f.delayTime;
+            changed();
+            pop(name, "TO LAYER " + std::to_string(wargs_.toLayer + 1));
             return;
         }
         case kPtEdit: case kPtCopy: case kPtDelete: case kPtExtrapolate: case kPtEqual: case kPtScala: case kPtRestore:
