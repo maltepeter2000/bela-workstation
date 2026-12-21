@@ -174,3 +174,44 @@ expect shown WS 1
 midi 144 60 100
 wait 200
 midi 128 60 0
+# ENV3 commands (Shift + pad 10): TEMPLATE (eps~'s own without the ROM), COPY, PASTE to ENV1, RESTORE
+lcx 182 30 2
+lcx 182 63 127
+lcx 176 46 127
+lcx 182 63 0
+expect shown TEMPLATE
+lcx 191 78 65
+expect pop DOUBLE HIT
+lcx 176 116 127
+expect pop DOUBLE HIT
+lcx 191 77 65
+lcx 176 116 127
+expect pop ENV3 COPIED
+lcx 191 77 65
+lcx 176 116 127
+expect pop ENV3
+lcx 191 77 65
+lcx 176 116 127
+expect pop RESTORED
+# WAVE: WS INFORMATION
+lcx 182 63 127
+lcx 176 39 127
+lcx 182 63 0
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+expect shown WS INFORMATION
+lcx 176 116 127
+expect value FREE 99%
+# INST: COPY INSTRUMENT to track 2, CREATE NEW INST
+lcx 182 63 127
+lcx 176 37 127
+lcx 182 63 0
+lcx 191 77 65
+lcx 191 78 65
+lcx 176 116 127
+expect value TRACK 2
+lcx 191 77 63
+lcx 176 116 127
+expect shown UNNAMED INST

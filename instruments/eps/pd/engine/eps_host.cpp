@@ -85,6 +85,7 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     if ((rom.empty() || os.empty()) && !c.library.empty()) findSystem(c.library, rom, os);
     std::string err;
     if (!rom.empty() && !os.empty() && !fx_.m.setSystem(rom, os, err)) say("effects: " + err);
+    rom_ = rom;
     dir_ = c.library;
     listDir();
     if (!c.library.empty() && c.compileEffects) espc_.reset(new EspCompiler(c.library + "/esp-cache"));
