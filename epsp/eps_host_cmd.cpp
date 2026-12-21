@@ -1,0 +1,344 @@
+// eps_host_cmd — the command pages of the native host (Shift + menu pad on the LCXL3), in the
+// order Peter set on 2026-12-21 (epsp-kommandos-2026-12-21.txt): everything that changes sample
+// data under WAVE, in groups (Page Up / Down), the command on R1 E1, its parameters on E2-E8.
+// Play runs it; then Track < / > compare OLD / NEW, Play keeps, Shift + Play cancels.
+// Not native yet (shown, NOT YET when run): WS INFORMATION, CHOP, SNAP TO ZERO, RESAMPLE WITH
+// EFFECT, COPY LAYER PARAMS, the INST, PITCH, ENV and FX commands.
+#include "eps_host.h"
+#include "eps_wave.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
+namespace eps {
+
+namespace {
+
+// A parameter of a command: which WaveArgs field, its range, how it is shown.
+enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
+                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle };
+
+struct CmdDef {
+    const char *group, *name;
+    int wave;                       // WaveCmd, -1: not native yet
+    std::vector<Arg> args;
+};
+
+using W = WaveCmd;
+const std::vector<CmdDef> &waveCmds() {
+    static const std::vector<CmdDef> k = {
+        {"WAVESAMPLES", "NEW WS", int(W::NewWs), {}},
+        {"WAVESAMPLES", "COPY WS", int(W::CopyWs), {Arg::ToLayer, Arg::WithData}},
+        {"WAVESAMPLES", "DELETE WS", int(W::DeleteWs), {}},
+        {"WAVESAMPLES", "COPY PARAMETERS", int(W::CopyParams), {Arg::ToWs}},
+        {"WAVESAMPLES", "WS INFORMATION", -1, {}},
+        {"CUT", "TRUNCATE", int(W::Truncate), {}},
+        {"CUT", "CHOP", -1, {}},
+        {"CUT", "SNAP TO ZERO", -1, {}},
+        {"LOOP", "CROSSFADE LOOP", int(W::CrossFade), {Arg::Depth, Arg::Zone}},
+        {"LOOP", "REVERSE XFADE", int(W::ReverseXFade), {Arg::Depth, Arg::Zone}},
+        {"LOOP", "ENSEMBLE XFADE", int(W::EnsembleXFade), {Arg::Depth, Arg::Zone}},
+        {"LOOP", "BOWTIE XFADE", int(W::BowtieXFade), {Arg::Depth, Arg::Zone50}},
+        {"LOOP", "BIDIR XFADE", int(W::BidirXFade), {Arg::Zone50}},
+        {"LOOP", "MAKE LOOP LONGER", int(W::LoopLonger), {Arg::Zone}},
+        {"LOOP", "SYNTH LOOP", int(W::SynthLoop), {Arg::Smooth}},
+        {"LEVEL", "NORMALIZE", int(W::Normalize), {Arg::Range}},
+        {"LEVEL", "FADE IN", int(W::FadeIn), {Arg::Range}},
+        {"LEVEL", "FADE OUT", int(W::FadeOut), {Arg::Range}},
+        {"LEVEL", "VOLUME SMOOTHING", int(W::Smooth), {Arg::Range, Arg::Smooth}},
+        {"LEVEL", "SCALE DATA", int(W::Scale), {Arg::Range, Arg::ScaleStart, Arg::ScaleEnd}},
+        {"DATA", "REVERSE DATA", int(W::Reverse), {Arg::Range}},
+        {"DATA", "INVERT DATA", int(W::Invert), {Arg::Range}},
+        {"DATA", "CLEAR DATA", int(W::Clear), {Arg::Range}},
+        {"DATA", "REPLICATE DATA", int(W::Replicate), {Arg::Range}},
+        {"DATA", "COPY DATA", int(W::CopyData), {Arg::Range, Arg::ToWs}},
+        {"DATA", "ADD DATA", int(W::AddData), {Arg::Range, Arg::ToWs, Arg::Clip}},
+        {"COMBINE", "MIX WS", int(W::Mix), {Arg::ToWs, Arg::Balance}},
+        {"COMBINE", "MERGE WS", int(W::Merge), {Arg::ToWs, Arg::Zone}},
+        {"COMBINE", "SPLICE WS", int(W::Splice), {Arg::ToWs}},
+        {"CONVERT", "CONVERT RATE", int(W::ConvertRate), {Arg::Rate}},
+        {"CONVERT", "RESAMPLE W EFFECT", -1, {}},
+        {"CREATE", "MAKE TRANSWAVE", int(W::Transwave), {Arg::TwMode, Arg::TwFrames, Arg::TwCycle}},
+    };
+    return k;
+}
+const std::vector<CmdDef> &layerCmds() {
+    static const std::vector<CmdDef> k = {
+        {"LAYER", "NEW LAYER", int(W::NewLayer), {}},
+        {"LAYER", "COPY LAYER", int(W::CopyLayer), {Arg::WithData}},
+        {"LAYER", "DELETE LAYER", int(W::DeleteLayer), {}},
+        {"LAYER", "COPY LAYER PARAMS", -1, {}},
+    };
+    return k;
+}
+const std::vector<CmdDef> &notYet(const char *menu) {
+    static std::vector<CmdDef> inst = {{"INST", "CREATE NEW INST", -1, {}}, {"INST", "COPY INSTRUMENT", -1, {}},
+                                       {"INST", "DELETE INSTRUMENT", -1, {}}, {"INST", "SAVE INSTRUMENT", -1, {}},
+                                       {"INST", "REDUCE TO SIMPLE", -1, {}}};
+    static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", -1, {}}, {"PITCH", "COPY PITCH TABLE", -1, {}},
+                                        {"PITCH", "DELETE PITCH TABLE", -1, {}}, {"PITCH", "EXTRAPOLATE", -1, {}},
+                                        {"PITCH", "MAKE EQUAL", -1, {}}, {"PITCH", "MAKE SCALE", -1, {}},
+                                        {"PITCH", "LOAD SCALA", -1, {}}, {"PITCH", "RESTORE TABLE", -1, {}}};
+    static std::vector<CmdDef> env = {{"ENV", "TEMPLATE", -1, {}}, {"ENV", "COPY ENVELOPE", -1, {}},
+                                      {"ENV", "PASTE ENVELOPE", -1, {}}, {"ENV", "RESTORE", -1, {}}};
+    static std::vector<CmdDef> fx = {{"FX", "LOAD EFFECT", -1, {}}, {"FX", "COPY TO BANK", -1, {}},
+                                     {"FX", "COPY TO INST", -1, {}}, {"FX", "SAVE BANK EFFECT", -1, {}},
+                                     {"FX", "DELETE INST EFFECT", -1, {}}};
+    static std::vector<CmdDef> none;
+    if (!std::strcmp(menu, "INST")) return inst;
+    if (!std::strcmp(menu, "PITCH")) return pitch;
+    if (!std::strcmp(menu, "ENV")) return env;
+    if (!std::strcmp(menu, "FX") || !std::strcmp(menu, "FXEDIT")) return fx;
+    return none;
+}
+const std::vector<CmdDef> &cmdsOf(const char *menu) {
+    if (!std::strcmp(menu, "WAVE")) return waveCmds();
+    if (!std::strcmp(menu, "LAYER")) return layerCmds();
+    return notYet(menu);
+}
+
+const char *argName(Arg a) {
+    switch (a) {
+        case Arg::Depth: return "DEPTH";
+        case Arg::Zone: case Arg::Zone50: return "FADE ZONE";
+        case Arg::Range: return "RANGE";
+        case Arg::Rate: return "NEW RATE";
+        case Arg::ScaleStart: return "START";
+        case Arg::ScaleEnd: return "END";
+        case Arg::Smooth: return "SMOOTH";
+        case Arg::ToLayer: return "TO LAYER";
+        case Arg::WithData: return "COPY";
+        case Arg::ToWs: return "TO WS";
+        case Arg::Balance: return "BALANCE";
+        case Arg::Clip: return "CLIP PREVENT";
+        case Arg::TwMode: return "MODE";
+        case Arg::TwFrames: return "WAVES";
+        case Arg::TwCycle: return "LENGTH";
+    }
+    return "?";
+}
+
+}  // namespace
+
+// ---- the command page ---------------------------------------------------------------------
+
+const void *Host::cmdDef() const {
+    const auto &l = cmdsOf(cmdMenu_.c_str());
+    return l.empty() ? nullptr : &l[size_t(std::clamp(cmdPick_, 0, int(l.size()) - 1))];
+}
+
+std::string Host::cmdArgText(int k) {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    if (!c || k < 0 || k >= int(c->args.size())) return "";
+    const WaveArgs &a = wargs_;
+    char b[32];
+    switch (c->args[size_t(k)]) {
+        case Arg::Depth: std::snprintf(b, sizeof b, "%.1f DB", scaleDepthDb(a.depth)); return b;
+        case Arg::Zone: case Arg::Zone50: return std::to_string(a.zone) + "%";
+        case Arg::Range: {
+            static const char *const r[4] = {"SAMPLE", "LOOP", "START TO LOOP", "LOOP TO END"};
+            return r[std::clamp(int(a.range), 0, 3)];
+        }
+        case Arg::Rate: std::snprintf(b, sizeof b, "%.1f KHZ", sampleRateOfIndex(kRecordRateIndex[std::clamp(a.rate, 0, 6)]) / 1000.0); return b;
+        case Arg::ScaleStart: return std::to_string(a.scaleStart) + "%";
+        case Arg::ScaleEnd: return std::to_string(a.scaleEnd) + "%";
+        case Arg::Smooth: {
+            static const char *const s[5] = {"VERY FINE", "FINE", "MEDIUM", "COARSE", "VERY COARSE"};
+            return s[std::clamp(a.smooth, 0, 4)];
+        }
+        case Arg::ToLayer: return "LAYER " + std::to_string(a.toLayer + 1);
+        case Arg::WithData: return a.withData ? "PARAMS+DATA" : "PARAMS";
+        case Arg::ToWs: return "WS " + std::to_string(a.toWs);
+        case Arg::Balance: return std::to_string(a.balance);
+        case Arg::Clip: return a.clipPrevent ? "ON" : "OFF";
+        case Arg::TwMode: {
+            static const char *const m[3] = {"RAW", "SPECTRAL", "MORPH"};
+            return m[std::clamp(a.twMode, 0, 2)];
+        }
+        case Arg::TwFrames: return std::to_string(a.twFrames);
+        case Arg::TwCycle: return std::to_string(128 << std::clamp(a.twCycle, 0, 2));
+    }
+    return "";
+}
+
+void Host::cmdArgStep(int k, int d) {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    if (!c || k < 0 || k >= int(c->args.size())) return;
+    WaveArgs &a = wargs_;
+    const int s = d > 0 ? 1 : -1;
+    switch (c->args[size_t(k)]) {
+        case Arg::Depth: a.depth = std::clamp(a.depth + s, 0, 5); break;
+        case Arg::Zone: a.zone = std::clamp(a.zone + d, 1, 99); break;
+        case Arg::Zone50: a.zone = std::clamp(a.zone + d, 1, 50); break;
+        case Arg::Range: a.range = WaveRange(std::clamp(int(a.range) + s, 0, 3)); break;
+        case Arg::Rate: a.rate = std::clamp(a.rate + s, 0, 6); break;
+        case Arg::ScaleStart: a.scaleStart = std::clamp(a.scaleStart + d, 0, 200); break;
+        case Arg::ScaleEnd: a.scaleEnd = std::clamp(a.scaleEnd + d, 0, 200); break;
+        case Arg::Smooth: a.smooth = std::clamp(a.smooth + s, 0, 4); break;
+        case Arg::ToLayer: {
+            const Instrument *in = editInstrument();
+            const int n = in ? int(in->layers.size()) : 1;
+            a.toLayer = std::clamp(a.toLayer + s, 0, std::max(0, n - 1));
+            break;
+        }
+        case Arg::WithData: a.withData = s > 0; break;
+        case Arg::ToWs: {                            // through the instrument's wavesamples
+            const Instrument *in = editInstrument();
+            if (!in || in->waveSamples.empty()) break;
+            std::vector<int> ws;
+            for (const auto &w : in->waveSamples) ws.push_back(w.first);
+            auto it = std::find(ws.begin(), ws.end(), a.toWs);
+            int i = it == ws.end() ? 0 : int(it - ws.begin()) + s;
+            a.toWs = ws[size_t(std::clamp(i, 0, int(ws.size()) - 1))];
+            break;
+        }
+        case Arg::Balance: a.balance = std::clamp(a.balance + d * 4, -127, 127); break;
+        case Arg::Clip: a.clipPrevent = s > 0; break;
+        case Arg::TwMode: a.twMode = std::clamp(a.twMode + s, 0, 2); break;
+        case Arg::TwFrames: a.twFrames = std::clamp(a.twFrames + s * 8, 8, 64); break;
+        case Arg::TwCycle: a.twCycle = std::clamp(a.twCycle + s, 0, 2); break;
+    }
+}
+
+std::string Host::cmdArgName(int k) {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    if (!c || k < 0 || k >= int(c->args.size())) return "-";
+    return argName(c->args[size_t(k)]);
+}
+
+void Host::cmdShow() {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    std::string state = !c ? "NO COMMANDS" : c->wave < 0 ? "NOT YET" : "PLAY=RUN";
+    if (cmdOld_) state = cmdShowingOld_ ? "OLD  PLAY=KEEP" : "NEW  PLAY=KEEP";
+    show(std::string("CMD ") + (c ? c->group : cmdMenu_.c_str()), c ? c->name : "-", state);
+    labelControls();
+}
+
+// The encoders of the command page: R1 E1 the command, R1 E2-E8 its parameters.
+void Host::cmdLabels(const std::function<void(int, const std::string &, const std::string &)> &label) {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    label(Lcx3::kEncoderTarget, "COMMAND", c ? c->name : "-");
+    for (int e = 1; e < 24; ++e) {
+        const int k = e - 1;
+        const bool has = e < 8 && c && k < int(c->args.size());
+        label(Lcx3::kEncoderTarget + e, has ? cmdArgName(k) : "-", has ? cmdArgText(k) : "");
+    }
+}
+
+void Host::cmd(const std::vector<std::string> &w) {
+    if (w.size() < 2) return;
+    const std::string &a = w[1];
+    auto num = [&](size_t i) { return i < w.size() ? std::atoi(w[i].c_str()) : 0; };
+    if (a == "open") {
+        if (cmdOld_) cmdEnd(false);
+        cmdMenu_ = w.size() > 2 ? w[2] : "";
+        cmdPick_ = 0;
+        if (editInstrument()) {
+            wargs_.toLayer = editor_.layer;
+            wargs_.toWs = editor_.ws;
+        }
+        cmdShow();
+    } else if (a == "pick" || a == "group") {
+        if (cmdOld_) return;                          // first KEEP or CANCEL
+        const auto &l = cmdsOf(cmdMenu_.c_str());
+        if (l.empty()) return;
+        const int d = num(2) > 0 ? 1 : -1;
+        if (a == "pick") cmdPick_ = std::clamp(cmdPick_ + d, 0, int(l.size()) - 1);
+        else {                                        // the first command of the next / previous group
+            int i = cmdPick_;
+            const std::string g = l[size_t(i)].group;
+            if (d > 0) { while (i < int(l.size()) && l[size_t(i)].group == g) ++i; if (i >= int(l.size())) i = cmdPick_; }
+            else {
+                while (i > 0 && l[size_t(i)].group == g) --i;
+                const std::string g2 = l[size_t(i)].group;
+                while (i > 0 && l[size_t(i - 1)].group == g2) --i;
+            }
+            cmdPick_ = i;
+        }
+        cmdShow();
+    } else if (a == "arg") {
+        const int r = num(2), e = num(3), d = num(4);
+        if (r != 0 || e < 1 || cmdOld_) return;
+        cmdArgStep(e - 1, d);
+        ctlTarget_ = Lcx3::kEncoderTarget + e;
+        pop(cmdArgName(e - 1), cmdArgText(e - 1));
+    } else if (a == "run") cmdRun();
+    else if (a == "old" || a == "new") {
+        if (!cmdOld_) return;
+        const bool old = a == "old";
+        if (old != cmdShowingOld_) { std::swap(tracks_[sel_].sampler, cmdOld_); cmdShowingOld_ = old; }
+        cmdShow();
+    } else if (a == "keep") cmdEnd(true);
+    else if (a == "cancel") { cmdEnd(false); showMenu(); }
+}
+
+// Called without the lock: the command runs on a copy (seconds for some), only the swap of the
+// samplers takes the lock.
+void Host::cmdRun() {
+    std::unique_lock<std::mutex> g(mu_);
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    Sampler *s = tracks_[sel_].sampler.get();
+    if (!c || cmdOld_) return;
+    if (c->wave < 0) { pop(c->name, "NOT YET"); return; }
+    if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
+    show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
+    // on a copy: the instrument as it plays stays until KEEP
+    Instrument base = s->instrument();
+    int sel = editor_.ws, selLayer = editor_.layer;
+    const int layer = editor_.layer, engine = s->engine(), patch = s->patch();
+    const WaveArgs args = wargs_;
+    const int k = sel_;
+    g.unlock();
+    std::string err;
+    std::vector<uint8_t> file;
+    Instrument out;
+    bool ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer) &&
+              buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
+    std::unique_ptr<Sampler> made;
+    if (ok) {
+        Sampler::Settings set;
+        set.sampleRate = cfg_.sampleRate;
+        set.maxVoices = Sampler::maxVoicesOf(engine);
+        made.reset(new Sampler(set));
+        ok = made->load(out, err);
+        if (ok) { made->setEngine(engine); made->setPatch(patch); }
+    }
+    g.lock();
+    if (!ok || k != sel_ || cmdOld_) {
+        show(std::string("CMD ") + c->group, c->name, up20(err.empty() ? "FAILED" : err));
+        return;
+    }
+    // NEW plays; the old one waits for OLD / KEEP / CANCEL
+    cmdOld_ = std::move(tracks_[sel_].sampler);
+    tracks_[sel_].sampler = std::move(made);
+    cmdShowingOld_ = false;
+    cmdSel_[0] = editor_.layer; cmdSel_[1] = editor_.ws;
+    editor_.layer = WaveCmd(c->wave) == WaveCmd::CopyWs ? wargs_.toLayer : selLayer;
+    editor_.ws = sel;
+    editor_.fit(tracks_[sel_].sampler->instrument());
+    lcx_.status.cmd = 2;
+    cmdShow();
+}
+
+void Host::cmdEnd(bool keep) {
+    if (!cmdOld_) return;
+    if (keep == cmdShowingOld_) std::swap(tracks_[sel_].sampler, cmdOld_);   // keep: NEW, cancel: OLD
+    if (!keep) { editor_.layer = cmdSel_[0]; editor_.ws = cmdSel_[1]; }
+    trash_.push_back(std::move(cmdOld_));            // freed outside the lock (tick)
+    cmdOld_.reset();
+    cmdShowingOld_ = false;
+    lcx_.status.cmd = 0;
+    if (Sampler *s = tracks_[sel_].sampler.get()) editor_.fit(s->instrument());
+    fit();
+    if (keep) cmdShow();
+}
+
+std::string Host::up20(const std::string &s) {
+    std::string r = s;
+    for (char &c : r) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return r.size() > 20 ? r.substr(0, 20) : r;
+}
+
+}  // namespace eps

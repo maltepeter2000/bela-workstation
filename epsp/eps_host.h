@@ -24,6 +24,8 @@
 #include "eps_lcxl3.h"
 #include "eps_loader.h"
 #include "eps_sampler.h"
+#include "eps_wave.h"
+#include "es5510_compile.h"
 
 namespace eps {
 
@@ -32,6 +34,7 @@ struct HostConfig {
     int maxBlock = 1024;
     std::string library;          // the library folder (browser root)
     std::string rom, os;          // EPS-16 PLUS ROM and OS files (effects), optional
+    bool compileEffects = true;   // the effect's ESP program as native code (<library>/esp-cache)
 };
 
 class Host {
@@ -118,6 +121,27 @@ private:
     int ctlTarget_ = -1;                 // the control that moved (its display target), -1 none
     std::string ctlName_[64];            // the name each control's own display has
     void labelControls();
+    // command pages (eps_host_cmd.cpp)
+    std::string cmdMenu_;
+    int cmdPick_ = 0;
+    WaveArgs wargs_;
+    std::unique_ptr<Sampler> cmdOld_;    // after a command: the instrument before (OLD / NEW)
+    bool cmdShowingOld_ = false;
+    int cmdSel_[2] = {0, 1};             // layer and WS before the command
+    std::vector<std::unique_ptr<Sampler>> trash_;   // freed in tick, outside the lock
+    const void *cmdDef() const;
+    std::string cmdArgText(int k);
+    std::string cmdArgName(int k);
+    void cmdArgStep(int k, int d);
+    void cmdShow();
+    void cmdLabels(const std::function<void(int, const std::string &, const std::string &)> &label);
+    void cmd(const std::vector<std::string> &w);
+    void cmdRun();
+    void cmdEnd(bool keep);
+    static std::string up20(const std::string &s);
+    // the ESP program as native code (es5510_compile), cache <library>/esp-cache
+    std::unique_ptr<EspCompiler> espc_;
+    bool espTold_ = false;
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);
@@ -140,6 +164,9 @@ private:
 
     void listDir();
     void fxFollow();                        // the effect of the selected instrument into the ESP
+  public:
+    bool fxNative() { return fx_.m.loaded() && fx_.m.esp().usingCompiled(); }
+  private:
     void say(const std::string &s) { if (log) log(s); }
 };
 
