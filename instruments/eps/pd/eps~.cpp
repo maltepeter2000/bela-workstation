@@ -155,6 +155,7 @@ extern "C" {
 #include "eps_ptable.h"
 #include "es5510_compile.h"
 #include "eps_surface.h"
+#include "eps_lcxl3.h"
 #include "eps_fxcat.h"
 #include "eps_fxpages.h"
 #include "eps_fx.h"
@@ -1230,6 +1231,12 @@ struct t_eps {
     // the Launchkey surface (eps_lk.inc)
     eps::Surface* lk;
     bool lkOn;
+    // the Launch Control XL 3 surface (eps_lcx.inc)
+    eps::Lcx3* lcx;
+    bool lcxOn;
+    t_clock* lcxclock;
+    int lcxGroup;                        // the command group shown
+    std::vector<eps::Lcx3::Bytes> lcxLeds;   // the LED messages sent last
     int padch;                           // channel of the pads
     int fbSent[8];                       // encoder values sent back (-1 = send again)
     int ledSent[16];                     // pad colours sent
@@ -3703,6 +3710,8 @@ std::string pt_text(t_eps* x, const std::string& k, bool& names) {
 }
 
 #include "eps_lk.inc"
+void eps_note(t_eps* x, t_float note, t_float velocity);
+#include "eps_lcx.inc"
 
 // ptable ...: the pitch table commands for the selected layer (see the help).
 void pt_keep(t_eps* x) {                         // the tables before a change, for RESTORE
@@ -4826,6 +4835,9 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         return;
     } else if (is("lk")) {
         lk_message(x, argc, argv);
+        return;
+    } else if (is("lcx")) {
+        lcx_message(x, argc, argv);
         return;
     } else if (is("env")) {
         // env copy: the selected envelope of the selected wavesample into the buffer,
@@ -6562,6 +6574,11 @@ void* eps_new(t_symbol*, int argc, t_atom* argv) {
     lkg_pd_hold(x->gfx, 1);                          // the screen stays until the next one
     x->touchedOffset = 0;
     x->lk = new eps::Surface();
+    x->lcx = new eps::Lcx3();
+    x->lcxOn = false;
+    x->lcxGroup = 0;
+    new (&x->lcxLeds) std::vector<eps::Lcx3::Bytes>();
+    x->lcxclock = clock_new(x, reinterpret_cast<t_method>(eps_lcx_tick));
     x->lkOn = false;
     x->lkResync = 0;
     x->lkResyncN = 0;
@@ -6619,6 +6636,9 @@ void eps_free(t_eps* x) {
     delete x->gfx;
     clock_free(x->lkclock);
     delete x->lk;
+    clock_free(x->lcxclock);
+    delete x->lcx;
+    x->lcxLeds.~vector();
     delete x->scr;
     delete x->naming;
     delete x->envbuf;

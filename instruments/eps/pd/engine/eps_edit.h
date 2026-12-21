@@ -36,6 +36,9 @@ public:
     int get127(Instrument &in, int id) const;     // the value as 0..127
     std::string text(Instrument &in, int id) const;   // one word
     void set127(Instrument &in, int id, double v);    // change the instrument
+    // Relative (an encoder): d steps in the parameter's own units; a sample or loop point
+    // moves 1/512 of the sample per step (fine: one sample), fast: four times as far.
+    void step(Instrument &in, int id, int d, bool fast = false);
 
     // The selection as text: "A0-A3 root B2 25000Hz 51208" (spaces as '_').
     std::string selectionInfo(const Instrument &in) const;

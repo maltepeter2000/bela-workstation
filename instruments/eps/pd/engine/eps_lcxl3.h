@@ -1,0 +1,111 @@
+// eps_lcxl3 — the Launch Control XL 3 surface of eps (EPSP), layout of 2026-12-21
+// (tools/eps_lcxl3_pages.py, project doc lcxl3-surface.md). No Pd here: MIDI from the device
+// goes in, messages for eps~ and MIDI for the device come out; eps~ resolves the cells,
+// reads and writes the values and fills in the value texts.
+//
+//   TRACK MODE (device: DAW Mixer)
+//     pads 1-16       select the track (its group 1-8 / 9-16 under the faders and encoders)
+//     Shift + pad     the track's settings
+//     encoders        mixer page S1-S4, a column per track of the group; Page ▲▼ the page
+//     faders          volume of the group's tracks
+//     Track ◄ ►       browser back / on; Play OPEN; Shift + Play UP
+//     Record          SAVE; Shift + Record track commands (COPY RENAME DUPLICATE DELETE)
+//     Shift + Page    PATCH SELECT (00 0* *0 **)
+//   EDIT (device: DAW Control)
+//     pads 1-12       INST LAYER WAVE PITCH FILTER AMP LFO ENV1 ENV2 ENV3 FX FXEDIT;
+//                     13 PERFORM (STANDARD or TRANSWAVE, as the instrument), 14 MOD;
+//                     pressed again: the names of row 1, 2, 3 on the display, then the menu
+//     Shift + pad     the menu's commands: R1 E1 the command, the rest its arguments,
+//                     Page ▲▼ the command group, Play run, Track ◄ ► OLD / NEW,
+//                     Play KEEP, Shift + Play CANCEL, a menu pad or DAW Control leaves (CANCEL)
+//     Track ◄ ►       the track; Shift + Track ◄ ► the wavesample; Shift + Page the layer
+//     Record          SAMPLE menu; Shift + Record its options; Play the trigger note
+//     faders          volume (R1 parameters once pickup in DAW Control is confirmed: faderEdit)
+//
+// Messages for eps~ (Actions), all starting with '@':
+//   @cell <row> <enc> <delta>        a cell of the menu shown (menu()) turned
+//   @mix <row> <track> <delta>       TRACK MODE: mixer page mixPage, row, track 0-15
+//   @vol <track> <0..127>            a fader
+//   @track <n>, @tracksettings <n>   0-15
+//   @trackstep <+-1>  @ws <+-1>  @layer <+-1>  @patchsel <+-1>  @env <0..2>
+//   @browse <+-1>  @open  @up  @save  @trkcmd  @sample  @recopt  @trigger <0/1>
+//   @cmd open <menu id> | pick <delta> | arg <row> <enc> <delta> | group <+-1> | run |
+//        old | new | keep | cancel
+//   @fader <k> <0..127>              EDIT with faderEdit: R1 encoder k's parameter
+//   @mixpage  @dawlost (a Custom Mode was chosen: DAW mode is off)
+//   @menu  (the menu changed: show it)   @legend <row>  (show the names of a row)
+//   @mode  (TRACK / EDIT changed)
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "eps_lcxl3_pages.h"
+
+namespace eps {
+
+class Lcx3 {
+public:
+    enum Mode { Track = 0, Edit = 1 };
+    enum InstType { Standard = 0, Transwave = 1 };
+    using Bytes = std::vector<uint8_t>;
+    struct Out {
+        std::vector<std::string> acts;   // for eps~
+        std::vector<Bytes> midi;         // for the device
+    };
+    // What eps~ reports.
+    struct Status {
+        int cmd = 0;              // 0 idle, 1 busy, 2 NEW plays, 3 OLD plays
+        bool canSample = true;    // the track can record
+    };
+
+    Mode mode = Track;
+    InstType instType = Standard;
+    int menu = 0;              // kLcxMenus index (EDIT)
+    int legend = 0;            // 0 the menu, 1-3 the names of row 1-3 shown
+    int env = 0;               // ENV1..3 for the ENV menu
+    int track = 0;             // 0-15
+    int mixPage = 0;           // kLcxMixer index
+    bool shift = false;
+    bool cmdOpen = false;      // a command page is open
+    bool faderEdit = false;    // faders = R1 parameters in EDIT (pickup confirmed)
+    Status status;             // eps~ keeps it up to date
+
+    // Device setup: DAW mode on, the three rows relative, the mode (Mixer / Control).
+    static Bytes dawOn();
+    static std::vector<Bytes> relativeRows();
+    static Bytes deviceMode(Mode m);
+    static Bytes led(int index, int r, int g, int b);           // 0..127 each
+    static Bytes layout(int target, int config);                  // display arrangement
+    static Bytes text(int target, int field, const std::string &s);
+    static constexpr int kStationary = 53, kOverlay = 54;
+    static constexpr double kRowResendMs = 150.0;
+
+    std::vector<Bytes> start();            // all a fresh device needs
+    // One MIDI message from the device (status, data1, data2) at nowMs.
+    Out input(int status, int d1, int d2, double nowMs);
+    // Called regularly: sends the rows again after a mode report.
+    std::vector<Bytes> poll(double nowMs);
+
+    const LcxMenu &current() const { return kLcxMenus[menu]; }
+    const LcxCell &cell(int row, int enc) const { return kLcxMenus[menu].cell[row][enc]; }
+    static int findMenu(const char *id);   // -1 = none
+    int padMenu(int pad) const;            // EDIT: the menu a pad opens (-1 none)
+    int group() const { return track / 8; }
+    // LED colours of the 16 pads and the 24 encoder rings, RGB 0..127
+    struct Rgb { int r, g, b; };
+    void colours(const Status &st, Rgb pads[16], Rgb rings[24]) const;
+    std::vector<Bytes> ledBytes(const Status &st) const;
+
+private:
+    double resendAt_ = -1.0;
+    int lastPad_ = -1;
+    Out modeChange(Mode m);
+    Out pad(int i, bool down);
+    Out button(int cc, bool down);
+    Out encoder(int row, int enc, int delta);
+    void openMenu(int m, Out &o);
+};
+
+} // namespace eps

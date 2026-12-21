@@ -1,0 +1,136 @@
+// test_lcxl3 — the Launch Control XL 3 surface (engine/eps_lcxl3): MIDI from the device in,
+// messages for eps~ and device MIDI out, as Peter's layout of 2026-12-21 says.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "../pd/engine/eps_lcxl3.h"
+
+using eps::Lcx3;
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
+
+static std::string acts(const Lcx3::Out &o) {
+    std::string s;
+    for (auto &a : o.acts) s += (s.empty() ? "" : "|") + a;
+    return s;
+}
+static Lcx3::Out cc(Lcx3 &L, int ch, int n, int v, double t = 0) { return L.input(0xB0 | (ch - 1), n, v, t); }
+static Lcx3::Out press(Lcx3 &L, int n) { auto o = cc(L, 1, n, 127); cc(L, 1, n, 0); return o; }
+static Lcx3::Out pad(Lcx3 &L, int i) { return press(L, 37 + i); }       // i 0-15
+static void shift(Lcx3 &L, bool on) { cc(L, 7, 63, on ? 127 : 0); }
+static Lcx3::Out turn(Lcx3 &L, int row, int enc, int d) { return cc(L, 16, 77 + row * 8 + enc, 64 + d); }
+
+int main() {
+    Lcx3 L;
+    // setup and the row re-send after a mode report
+    auto st = L.start();
+    CHECK(st.size() == 5 && st[0] == Lcx3::Bytes({0x9F, 0x0C, 0x7F}) && st[2] == Lcx3::Bytes({0xB6, 0x45, 0x7F}));
+    CHECK(acts(cc(L, 7, 30, 2, 1000)) == "@mode");
+    CHECK(L.mode == Lcx3::Edit);
+    CHECK(L.poll(1100).empty());
+    CHECK(L.poll(1151).size() == 3);
+    CHECK(L.poll(1300).empty());
+    CHECK(acts(cc(L, 7, 30, 6)) == "@dawlost");
+
+    // TRACK MODE
+    cc(L, 7, 30, 1);
+    CHECK(L.mode == Lcx3::Track);
+    CHECK(acts(pad(L, 11)) == "@track 11" && L.track == 11 && L.group() == 1);
+    CHECK(acts(turn(L, 0, 2, 3)) == "@mix 0 10 3");
+    CHECK(acts(cc(L, 16, 13, 99)) == "@vol 8 99");
+    CHECK(acts(press(L, 107)) == "@mixpage" && L.mixPage == 1);
+    CHECK(acts(press(L, 106)) == "@mixpage" && L.mixPage == 0);
+    CHECK(acts(press(L, 106)).empty());                       // no wrap
+    shift(L, true);
+    CHECK(acts(press(L, 106)) == "@patchsel -1");
+    CHECK(acts(pad(L, 3)) == "@tracksettings 3" && L.track == 11);
+    CHECK(acts(press(L, 116)) == "@up");
+    CHECK(acts(press(L, 118)) == "@trkcmd");
+    shift(L, false);
+    CHECK(acts(press(L, 116)) == "@open");
+    CHECK(acts(press(L, 102)) == "@browse 1");
+    CHECK(acts(press(L, 118)) == "@save");
+
+    // EDIT: the menus of the pads
+    cc(L, 7, 30, 2);
+    const char *want[16] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "PS", "MOD", "", ""};
+    for (int i = 0; i < 16; i++) {
+        const int m = L.padMenu(i);
+        CHECK(want[i][0] ? m >= 0 && !std::strcmp(eps::kLcxMenus[m].id, want[i]) : m < 0);
+    }
+    L.instType = Lcx3::Transwave;
+    CHECK(!std::strcmp(eps::kLcxMenus[L.padMenu(12)].id, "PT"));
+    L.instType = Lcx3::Standard;
+
+    CHECK(acts(pad(L, 4)) == "@menu" && !std::strcmp(L.current().id, "FILTER"));
+    CHECK(acts(pad(L, 4)) == "@legend 1");
+    CHECK(acts(pad(L, 4)) == "@legend 2");
+    CHECK(acts(pad(L, 4)) == "@legend 3");
+    CHECK(acts(pad(L, 4)) == "@menu" && L.legend == 0);
+    CHECK(acts(turn(L, 0, 1, -2)) == "@cell 0 1 -2");
+    CHECK(!std::strcmp(L.cell(0, 1).target, "w_cut1"));
+    CHECK(acts(turn(L, 1, 7, 1)).empty());                    // an empty cell
+    CHECK(acts(pad(L, 8)) == "@env 1|@menu" && L.env == 1);   // ENV2
+    CHECK(acts(pad(L, 9)) == "@env 2|@menu");                // ENV3: same menu, the new envelope shown
+    CHECK(acts(pad(L, 12)) == "@menu" && !std::strcmp(L.current().id, "PS"));
+    CHECK(!std::strcmp(L.cell(0, 2).target, "env3type") && L.cell(0, 2).kind == 'm');
+    CHECK(acts(cc(L, 16, 14, 50)) == "@vol 9 50");             // faders: volume until pickup is confirmed
+    L.faderEdit = true;
+    CHECK(acts(cc(L, 16, 14, 50)) == "@fader 1 50");
+    L.faderEdit = false;
+    CHECK(acts(press(L, 102)) == "@trackstep 1" && L.track == 12);
+    CHECK(acts(press(L, 118)) == "@sample");
+    {
+        auto o = cc(L, 1, 116, 127);
+        CHECK(acts(o) == "@trigger 1");
+        CHECK(acts(cc(L, 1, 116, 0)) == "@trigger 0");
+    }
+    shift(L, true);
+    CHECK(acts(press(L, 107)) == "@layer 1");
+    CHECK(acts(press(L, 103)) == "@ws -1");
+    CHECK(acts(press(L, 118)) == "@recopt");
+
+    // the command flow: Shift + WAVE
+    CHECK(acts(pad(L, 2)) == "@menu|@cmd open WAVE" && L.cmdOpen);
+    shift(L, false);
+    CHECK(acts(turn(L, 0, 0, 1)) == "@cmd pick 1");
+    CHECK(acts(turn(L, 1, 3, -1)) == "@cmd arg 1 3 -1");
+    CHECK(acts(press(L, 107)) == "@cmd group 1");
+    CHECK(acts(press(L, 116)) == "@cmd run");
+    L.status.cmd = 2;                                         // NEW plays
+    CHECK(acts(press(L, 103)) == "@cmd old");
+    CHECK(acts(press(L, 102)) == "@cmd new");
+    CHECK(acts(press(L, 116)) == "@cmd keep");
+    L.status.cmd = 0;
+    shift(L, true);
+    CHECK(acts(press(L, 116)) == "@cmd cancel" && !L.cmdOpen);
+    CHECK(acts(pad(L, 3)) == "@menu|@cmd open PITCH");
+    shift(L, false);
+    CHECK(acts(pad(L, 5)) == "@cmd cancel|@menu" && !L.cmdOpen && !std::strcmp(L.current().id, "AMP"));
+    shift(L, true);
+    pad(L, 0);
+    shift(L, false);
+    CHECK(L.cmdOpen);
+    CHECK(acts(cc(L, 7, 30, 1)) == "@cmd cancel|@mode" && !L.cmdOpen);   // DAW Mixer leaves
+
+    // LEDs: one SysEx per pad and ring
+    Lcx3::Status s;
+    auto leds = L.ledBytes(s);
+    CHECK(leds.size() == 40 && leds[0].size() == 13 && leds[0][7] == 0x53 && leds[0][8] == 37);
+    cc(L, 7, 30, 2);
+    pad(L, 0);                                                // INST: R3 E3-E8 empty: dark rings
+    Lcx3::Rgb p[16], r[24];
+    L.colours(s, p, r);
+    CHECK(r[16].r + r[16].g + r[16].b > 0 && r[18].r + r[18].g + r[18].b == 0);
+    CHECK(p[14].r + p[14].g + p[14].b == 0);                  // pads 15, 16 free
+
+    // display
+    auto t = Lcx3::text(Lcx3::kOverlay, 1, "CUT 1");
+    CHECK(t.size() == 6 + 3 + 5 + 1 && t[6] == 0x06 && t[7] == 54 && t.back() == 0xF7);
+
+    std::printf(fails ? "test_lcxl3: %d failed\n" : "test_lcxl3: ok\n", fails);
+    return fails ? 1 : 0;
+}

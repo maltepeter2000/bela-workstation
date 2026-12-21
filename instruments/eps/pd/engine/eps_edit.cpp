@@ -243,6 +243,25 @@ void Editor::set127(Instrument &in, int id, double x) {
     setValue(in, id, from127(p.lo, p.hi, x));
 }
 
+void Editor::step(Instrument &in, int id, int d, bool fast) {
+    const EditParam &p = kEditParams[id];
+    const int mul = fast ? 4 : 1;
+    if (p.scope == 'p' || p.scope == 'f') {
+        WaveSample *w = wsP(in);
+        if (!w) return;
+        const size_t n = pcmOf(in, *w).size();
+        if (n < 4) return;
+        const int i = p.index;
+        const int64_t by = p.scope == 'p' ? std::max<int64_t>(1, int64_t(n) / 512) : 1;
+        setPoint(in, *w, i, int64_t(point(*w, i)) + int64_t(d) * by * mul);
+        for (int j = 0; j < 5; ++j) anchor_[j] = point(*w, j);
+        return;
+    }
+    const int span = p.hi - p.lo;
+    const int by = std::max(1, span / 256) * mul;
+    setValue(in, id, std::clamp(value(in, id) + d * by, p.lo, p.hi));
+}
+
 std::string Editor::text(Instrument &in, int id) const {
     const EditParam &p = kEditParams[id];
     char b[48];
