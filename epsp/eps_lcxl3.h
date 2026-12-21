@@ -64,6 +64,7 @@ public:
     InstType instType = Standard;
     int menu = 0;              // kLcxMenus index (EDIT)
     int legend = 0;            // 0 the menu, 1-3 the names of row 1-3 shown
+    bool pulse = false;        // the legend's row: white / its colour (the host toggles it)
     int env = 0;               // ENV1..3 for the ENV menu
     int track = 0;             // 0-15
     int mixPage = 0;           // kLcxMixer index

@@ -12,6 +12,7 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 
@@ -95,6 +96,15 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
                 lkg_vdots(&g, int((pos - a) * (LKG_W - 1) / len), int(LKG_TOP), int(LKG_BOT), 2);
             };
             if (w->loopMode >= 2) { mark(w->loopStart); mark(w->loopEnd); }
+        }
+    } else if (kind == 6) {                          // a row's names: 2 columns of 4 (encoders 1-4, 5-8)
+        for (int e = 0; e < 8; ++e) {
+            const LcxCell &c = lcx_.cell(std::clamp(gfxLegendRow_ - 1, 0, 2), e);
+            std::string n = c.kind ? c.name : "-";
+            for (char &ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            if (n.size() > 10) n.erase(std::remove(n.begin(), n.end(), ' '), n.end());   // LOOPMODSRC
+            if (n.size() > 10) n.resize(10);
+            lkg_text(&g, (e / 4) * 67, 10 + (e % 4) * 9, n.c_str());
         }
     } else if (kind == 4) {                          // SAMPLE: the level, -57 .. 0 dB over the width
         const int wd = std::clamp(int((gfxLevelDb_ + 57.f) / 57.f * LKG_W), 0, LKG_W);

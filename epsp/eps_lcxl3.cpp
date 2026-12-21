@@ -271,7 +271,10 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         for (int e = 0; e < 8; e++) {
             const LcxCell &k = cell(r, e);
             const bool live = cmdOpen || (k.kind && k.kind != '-');
-            rings[r * 8 + e] = live ? (r == 0 ? c : dim(c, r + 1)) : Rgb{0, 0, 0};
+            Rgb v = live ? (r == 0 ? c : dim(c, r + 1)) : Rgb{0, 0, 0};
+            if (live && legend > 0 && !cmdOpen)     // the row on the display: bright, pulsing; the others dark
+                v = r == legend - 1 ? (pulse ? Rgb{127, 127, 127} : c) : dim(c, 12);
+            rings[r * 8 + e] = v;
         }
     (void)st;
 }

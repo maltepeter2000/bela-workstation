@@ -460,6 +460,11 @@ void Host::tick(double nowMs) {
     trash.clear();                                   // freed here, not under the lock
     nowMs_ = nowMs;
     gfxTick(nowMs);
+    if (lcx_.legend > 0 && lcx_.mode == Lcx3::Edit && nowMs - pulseMs_ >= 250.0) {   // the legend row pulses
+        pulseMs_ = nowMs;
+        { std::lock_guard<std::mutex> g(mu_); lcx_.pulse = !lcx_.pulse; leds(false); }
+        flush();
+    }
     trigTick(nowMs);
     if (ptKeyNew_) {
         { std::lock_guard<std::mutex> g(mu_); ptKeyNew_ = false; cmdShow(); }
