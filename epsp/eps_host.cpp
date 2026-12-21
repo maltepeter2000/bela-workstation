@@ -127,6 +127,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
         }
     }
     if (k == sel_) fxFollow();
+    flush();
     say("T" + std::to_string(k + 1) + ": " + inst.name);
     return true;
 }
@@ -316,14 +317,17 @@ void Host::render(float *l, float *r, int n) {
 }
 
 void Host::tick(double nowMs) {
-    send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     {
         std::lock_guard<std::mutex> g(mu_);
+        send(lcx_.poll(nowMs));
         trash.swap(trash_);
     }
+    flush();
     trash.clear();                                   // freed here, not under the lock
-    if (espc_ && fx_.m.loaded() && !fx_.m.esp().usingCompiled()) {
+    // the compiled effect: asked for every 100 ms (the compiler works in the background)
+    if (espc_ && fx_.m.loaded() && !fx_.m.esp().usingCompiled() && nowMs - espAskMs_ >= 100.0) {
+        espAskMs_ = nowMs;
         // the effect as native code once compiled (in the background, cached); install takes
         // the lock: the chip runs on the audio thread
         std::lock_guard<std::mutex> g(mu_);

@@ -142,6 +142,10 @@ private:
     // the ESP program as native code (es5510_compile), cache <library>/esp-cache
     std::unique_ptr<EspCompiler> espc_;
     bool espTold_ = false;
+    double espAskMs_ = 0;
+    std::mutex outMu_;
+    std::vector<Lcx3::Bytes> outbox_;   // MIDI for the LCXL3, written by flush() outside the lock
+    void flush();
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);

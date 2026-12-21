@@ -29,8 +29,22 @@ std::vector<std::string> words(const std::string &s) {
 }
 }  // namespace
 
-void Host::send(const Lcx3::Bytes &b) { if (toSurface && !b.empty()) toSurface(b); }
+// MIDI for the LCXL3 is collected and written by flush(), never while the lock is held: writing
+// a few kB to the device takes milliseconds, and the audio thread would miss its blocks meanwhile.
+void Host::send(const Lcx3::Bytes &b) {
+    if (b.empty()) return;
+    std::lock_guard<std::mutex> g(outMu_);
+    outbox_.push_back(b);
+}
 void Host::send(const std::vector<Lcx3::Bytes> &v) { for (const auto &b : v) send(b); }
+void Host::flush() {
+    std::vector<Lcx3::Bytes> out;
+    {
+        std::lock_guard<std::mutex> g(outMu_);
+        out.swap(outbox_);
+    }
+    if (toSurface) for (const auto &b : out) toSurface(b);
+}
 
 void Host::show(const std::string &title, const std::string &name, const std::string &value) {
     shownTitle = up(title, 20);
@@ -405,11 +419,14 @@ void Host::mix(int row, int k, int d) {
 // ---- the surface's messages ---------------------------------------------------------------
 
 void Host::lcxStart() {
-    std::lock_guard<std::mutex> g(mu_);
-    send(lcx_.start());
-    fit();
-    leds(true);
-    showMenu();
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        send(lcx_.start());
+        fit();
+        leds(true);
+        showMenu();
+    }
+    flush();
 }
 
 void Host::lcxIn(int status, int d1, int d2, double nowMs) {
@@ -490,8 +507,11 @@ void Host::lcxDo(const Lcx3::Out &o) {
         else if (a == "@save" || a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
         ctlTarget_ = -1;
     }
-    std::lock_guard<std::mutex> g(mu_);
-    leds(false);
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        leds(false);
+    }
+    flush();
 }
 
 }  // namespace eps
