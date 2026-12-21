@@ -114,6 +114,7 @@ private:
     // surface
     Lcx3 lcx_;
     std::vector<Lcx3::Bytes> leds_;
+    bool popShown_ = false;              // the overlay has its arrangement and name
     void send(const Lcx3::Bytes &b);
     void send(const std::vector<Lcx3::Bytes> &v);
     void lcxDo(const Lcx3::Out &o);

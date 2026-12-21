@@ -36,6 +36,7 @@ void Host::show(const std::string &title, const std::string &name, const std::st
     shownTitle = up(title, 20);
     shownName = up(name, 20);
     shownValue = up(value, 20);
+    popShown_ = false;
     send(Lcx3::layout(Lcx3::kStationary, 2));
     send(Lcx3::text(Lcx3::kStationary, 0, shownTitle));
     send(Lcx3::text(Lcx3::kStationary, 1, shownName));
@@ -43,11 +44,18 @@ void Host::show(const std::string &title, const std::string &name, const std::st
     send(Lcx3::layout(Lcx3::kStationary, 31));
 }
 
+// The overlay: name and value. Turning the same control again sends only the new value (setting
+// the arrangement again clears the fields: the name line would blink away while turning).
 void Host::pop(const std::string &name, const std::string &value) {
-    popName = up(name, 20);
-    popValue = up(value, 20);
-    send(Lcx3::layout(Lcx3::kOverlay, 1));
-    send(Lcx3::text(Lcx3::kOverlay, 0, popName));
+    const std::string n = up(name, 20), v = up(value, 20);
+    const bool same = n == popName && popShown_;
+    popName = n;
+    popValue = v;
+    popShown_ = true;
+    if (!same) {
+        send(Lcx3::layout(Lcx3::kOverlay, 1));
+        send(Lcx3::text(Lcx3::kOverlay, 0, popName));
+    }
     send(Lcx3::text(Lcx3::kOverlay, 1, popValue));
     send(Lcx3::layout(Lcx3::kOverlay, 31));
 }
@@ -70,6 +78,7 @@ void Host::showMenu() {
 }
 
 void Host::showLegend(int row) {
+    popShown_ = false;
     send(Lcx3::layout(Lcx3::kStationary, 3));
     send(Lcx3::text(Lcx3::kStationary, 0, up(std::string(lcx_.current().title) + " R" + std::to_string(row), 20)));
     for (int e = 0; e < 8; ++e) {
