@@ -55,6 +55,7 @@ public:
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
+        int trigger = 60;                   // the note Play sounds in EDIT (C3)
     };
 
     struct FxFile { std::string name, path; };   // an effect file (EFE type 24) of the library
@@ -147,6 +148,19 @@ private:
     void cmdEnd(bool keep);
     static std::string up20(const std::string &s);
     void cmdSpecial(int id, const char *name);
+    // TRACK MODE: settings (Shift + pad) and track commands (Shift + Record), eps_host_track.cpp
+    int tsTrack_ = -1;                       // the track whose settings are open, -1 none
+    bool tcOpen_ = false;
+    int tcPick_ = 0, tcTo_ = -1;
+    std::string tsText(int e);
+    void tsOpen(int k);
+    void tsShow();
+    void tsStep(int e, int d);
+    void tsLabels(const std::function<void(int, const std::string &, const std::string &)> &label);
+    void tcNext();
+    void tcShow();
+    void tcTarget(int d);
+    void tcRun();
     // the effect modes, files, FX EDIT (eps_host_fx.cpp)
     int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
     std::vector<uint8_t> fxBank_;
