@@ -186,9 +186,15 @@ std::string Host::text(const char *name) {
 
 std::string Host::cellText(const LcxCell &c) {
     if (c.kind == 'e') return text(c.target);
+    if (c.kind == 'y') {
+        if (!std::strcmp(c.target, "sel")) return fxMode_ >= 3 && size_t(fxMode_ - 3) < romFx_.size() ? romFx_[size_t(fxMode_ - 3)].name : fxModeText();
+        return fxFiles_.empty() ? "NO FILES" : fxFiles_[size_t(std::clamp(fxFilePick_, 0, int(fxFiles_.size()) - 1))].name;
+    }
     if (c.kind == 'f') {
-        const int k = std::atoi(c.target);
-        if (!fx_.m.loaded() || k >= int(fx_.m.params().size())) return "--";
+        const std::vector<int> cells = fxCells();
+        const int i = std::atoi(c.target);
+        const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
+        if (!fx_.m.loaded() || k < 0 || k >= int(fx_.m.params().size())) return "--";
         const auto &p = fx_.m.params()[size_t(k)];
         if (!p.items.empty() && p.value - p.lo >= 0 && p.value - p.lo < int(p.items.size())) return p.items[size_t(p.value - p.lo)];
         return std::to_string(p.value);
@@ -359,6 +365,7 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
         const int env = std::isdigit(static_cast<unsigned char>(m[3])) ? std::clamp(m[3] - '1', 0, 2) : L.env;
         return m.find("type") != std::string::npos ? envType(env, d, name) : envScaleStep(env, d, name);
     }
+    if (m == "fxmode") { name = "FX MODE"; fxAfter_ = true; return fxMacro(d); }
     return "NOT YET";
 }
 
@@ -378,13 +385,28 @@ void Host::cell(int row, int enc, int d) {
         }
         val = cellText(c);
     } else if (c.kind == 'f') {
-        const int k = std::atoi(c.target);
-        if (fx_.m.loaded() && k < int(fx_.m.params().size())) {
+        const std::vector<int> cells = fxCells();
+        const int i = std::atoi(c.target);
+        const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
+        if (fx_.m.loaded() && k >= 0 && k < int(fx_.m.params().size())) {
+            if (fxMode_ >= 3) {                      // a ROM effect edited becomes the bank effect
+                fxBank_ = fx_.m.block();
+                fxBankName_ = romFx_[size_t(fxMode_ - 3)].name;
+                fxBankFile_.clear();
+                fxMode_ = 2;
+                fxLoaded_ = fxBank_;
+            }
             const auto &p = fx_.m.params()[size_t(k)];
-            fx_.m.setParam(k, std::clamp(p.value + d, p.lo, p.hi));
+            const int span = p.hi - p.lo;
+            fx_.m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
+            fxEdited_ = true;
             name = p.name;
         }
         val = cellText(c);
+    } else if (c.kind == 'y') {
+        val = fxSelect(c.target, d);
+        name = !std::strcmp(c.target, "sel") ? "ROM EFFECT" : "EFFECT FILE";
+        fxAfter_ = true;
     } else if (c.kind == 'r') {
         recStep(c.target, d);
         val = recText(c.target);
@@ -529,6 +551,10 @@ void Host::lcxDo(const Lcx3::Out &o) {
         else if (a == "@save") saveAsk(nowMs_);
         else if (a == "@trkcmd" || a == "@tracksettings") pop(a.substr(1), "NOT YET");
         ctlTarget_ = -1;
+    }
+    if (fxAfter_) {                                  // a new effect mode / ROM effect / file: into the ESP
+        fxAfter_ = false;
+        fxFollow();
     }
     {
         std::lock_guard<std::mutex> g(mu_);

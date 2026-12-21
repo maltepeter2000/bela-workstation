@@ -215,3 +215,18 @@ expect value TRACK 2
 lcx 191 77 63
 lcx 176 116 127
 expect shown UNNAMED INST
+# FX (pad 11): FX MODE INST -> BANK -> OFF; no ROM and no effect files in the fixtures
+lcx 182 30 2
+lcx 176 47 127
+expect shown FX
+lcx 191 77 65
+expect pop BANK
+lcx 191 77 63
+lcx 191 77 63
+expect pop OFF
+lcx 191 78 65
+expect pop NO ROM
+lcx 191 79 65
+expect pop NO FILES
+lcx 191 77 65
+expect pop INST

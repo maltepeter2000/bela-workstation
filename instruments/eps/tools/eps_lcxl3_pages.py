@@ -42,6 +42,7 @@ MACROS = {
     "envmoddest": "ENV1 MOD DEST: PITCH, LOOP, FILTER, AMP, PAN", "envmodamt": "its amount",
     "patchview": "PATCH: which patch's layers are shown (00 0* *0 **)", "inpatch": "the layer shown in that patch on/off",
     "insttype": "INST TYPE: STANDARD, TRANSWAVE", "engine": "ENGINE: EPS, ASR, CLASSIC, MIRAGE",
+    "fxmode": "FX MODE: OFF, INST, BANK, ROM 1..",
 }
 
 
@@ -115,7 +116,7 @@ MENUS = [
         row(("DELAY VEL", "e:l_dlyvel"), ("RESTRIKE", "e:l_restrk"), ("STEREO LINK", "e:l_stlink"), N, N, N, N, N),
         row(N, N, N, N, N, N, N, N)]),
     ("FX", "FX", [
-        row(("FX MODE", "-"), ("FX SELECT", "y:sel"), ("FX FILE", "y:file"), N, N, N, N, N),
+        row(("FX MODE", "m:fxmode"), ("ROM EFFECT", "y:sel"), ("EFFECT FILE", "y:file"), N, N, N, N, N),
         row(N, N, N, N, N, N, N, N),
         row(N, N, N, N, N, N, N, N)]),
     ("FXEDIT", "FX EDIT", [row(*[("FX %d" % (k + 1), "f:%d" % k) for k in range(r * 8, r * 8 + 8)]) for r in range(3)]),

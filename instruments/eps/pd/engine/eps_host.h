@@ -57,6 +57,8 @@ public:
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
     };
 
+    struct FxFile { std::string name, path; };   // an effect file (EFE type 24) of the library
+
     explicit Host(const HostConfig &c);
     ~Host();
 
@@ -145,6 +147,23 @@ private:
     void cmdEnd(bool keep);
     static std::string up20(const std::string &s);
     void cmdSpecial(int id, const char *name);
+    // the effect modes, files, FX EDIT (eps_host_fx.cpp)
+    int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
+    std::vector<uint8_t> fxBank_;
+    std::string fxBankName_, fxBankFile_;   // the bank effect's name, the file it came from
+    bool fxEdited_ = false;                  // the effect playing was edited (FX EDIT)
+    bool fxAfter_ = false;                   // the effect to follow once the lock is free
+    std::vector<RomEffect> romFx_;
+    std::vector<FxFile> fxFiles_;
+    int fxFilePick_ = 0;
+    void fxScanFiles();
+    void fxPark();
+    std::string fxModeText() const;
+    std::string fxMacro(int d);
+    std::string fxSelect(const char *which, int d);
+    std::vector<int> fxCells() const;
+    bool fxLoadFile(int k, std::string &err);
+    bool fxSaveBank(std::string &err, std::string &path);
     std::vector<uint8_t> rom_;               // the EPS ROM (envelope templates), if in the library
     std::vector<EnvTemplate> envTpls_;
     const std::vector<EnvTemplate> &envTemplates();

@@ -53,6 +53,7 @@ void Host::saveSession() {
               << '\n';
         }
         o << "selected\t" << sel_ + 1 << '\n';
+        o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
     }
     const std::string tmp = cfg_.session + ".new";
     {
@@ -73,6 +74,16 @@ void Host::loadSession() {
         std::string what;
         s >> what;
         if (what == "selected") { s >> selected; continue; }
+        if (what == "fx") {
+            int m = 1;
+            s >> m;
+            std::string bank;
+            std::getline(s >> std::ws, bank);
+            for (size_t i = 0; i < fxFiles_.size(); ++i)
+                if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
+            fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
         if (what != "track") continue;
         int n = 0, ch = 0, vol = 127, pan = 0, s1 = 0, s2 = 0, s3 = 0, out = 0, fx = 1, mout = 0, engine = 0, index = 0;
         s >> n >> ch >> vol >> pan >> s1 >> s2 >> s3 >> out >> fx >> mout >> engine >> index;
@@ -91,6 +102,7 @@ void Host::loadSession() {
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);
+    fxFollow();
     sessionDirty_ = false;
 }
 
