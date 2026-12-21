@@ -10,7 +10,7 @@
 EPS   = ../../instruments/eps
 ENG   = $(EPS)/pd/engine
 MUS   = $(EPS)/third_party/musashi
-SRC   = pd/epsfx~.cpp $(ENG)/es5510.cpp $(ENG)/eps_fx.cpp $(ENG)/eps_loader.cpp $(ENG)/eps_fs.cpp
+SRC   = pd/epsfx~.cpp $(ENG)/es5510.cpp $(ENG)/eps_fx.cpp $(ENG)/eps_loader.cpp $(ENG)/eps_mirage.cpp $(ENG)/eps_fs.cpp
 MUSASHI = $(MUS)/m68kcpu.c $(MUS)/m68kops.c
 MFLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I$(MUS)
 INC   = -I$(ENG) -I$(EPS)/third_party/pd $(MFLAGS)

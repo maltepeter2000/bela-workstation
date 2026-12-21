@@ -3,6 +3,7 @@
 #pragma GCC diagnostic ignored "-Winline"
 #endif
 #include "eps_loader.h"
+#include "eps_mirage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -325,6 +326,7 @@ const char *imageFormatName(ImageFormat f) {
         case ImageFormat::Ede: return "EDE";
         case ImageFormat::Eda: return "EDA";
         case ImageFormat::Hfe: return "HFE";
+        case ImageFormat::Mirage: return "MIRAGE";
     }
     return "?";
 }
@@ -575,6 +577,20 @@ bool Disk::openMemory(std::vector<uint8_t> d, const std::string &nameHint, std::
         return parseRaw(err);
     }
     (void)nameHint;
+    if (isMirageImage(data_)) {                       // a Mirage disk: its sound halves
+        format_ = ImageFormat::Mirage;
+        label_ = "MIRAGE";
+        for (int h : mirageSounds(data_)) {
+            DirEntry e;
+            e.name = mirageSoundName(h);
+            e.type = kInstrument;
+            e.firstBlock = uint32_t(h);
+            e.path = std::to_string(h + 1);
+            files_.push_back(e);
+        }
+        if (files_.empty()) { err = "no sound on the Mirage disk"; return false; }
+        return true;
+    }
     const uint8_t *p = data_.data();
     const size_t n = data_.size();
 
@@ -854,6 +870,7 @@ std::vector<const DirEntry *> Disk::instruments() const {
 
 bool Disk::loadInstrument(const DirEntry &e, Instrument &out, std::string &err) const {
     if (e.type != kInstrument) { err = e.name + " is not an instrument"; return false; }
+    if (format_ == ImageFormat::Mirage) return mirageInstrument(data_, int(e.firstBlock), out, err);
     std::vector<uint8_t> raw;
     if (!readFile(e, raw, err)) return false;
     return parseInstrument(raw.data(), raw.size(), e.name, out, err);

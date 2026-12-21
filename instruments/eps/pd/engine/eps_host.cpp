@@ -41,7 +41,7 @@ bool epsFile(const std::string &n) {
     if (d == std::string::npos) return false;
     std::string e = n.substr(d + 1);
     for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
-    return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso";
+    return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso" || e == "edm";
 }
 std::string baseName(const std::string &p) {
     const size_t s = p.find_last_of('/');
@@ -179,6 +179,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     set.maxVoices = 20;
     std::unique_ptr<Sampler> s(new Sampler(set));
     if (!s->load(inst, err)) return false;
+    if (disk.format() == ImageFormat::Mirage) s->setEngine(Sampler::kEngineMirage);   // a Mirage sound
     std::unique_ptr<Sampler> old;
     {
         std::lock_guard<std::mutex> g(mu_);

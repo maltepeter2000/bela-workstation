@@ -1,7 +1,9 @@
 // Checks eps_loader against the synthetic fixtures from make_fixtures.py.
 #include "../pd/engine/eps_loader.h"
 
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -156,6 +158,41 @@ int main(int argc, char **argv) {
         eps::Instrument fromText = plain;
         eps::applyExtensionText(fromText, eps::extensionText(in));
         CHECK(eps::extensionText(fromText) == eps::extensionText(in));
+    }
+
+    // A Mirage disk (eps_mirage): sound 1 lower with one wavesample (pages 0-$0F, loop
+    // $08-$0F, coarse 4 fine 0 -> unity about key 51.7), one program: an EPS instrument
+    {
+        std::vector<uint8_t> img(450560, 0);
+        const size_t trk = 5632;
+        img[32 * trk + 5120 + 511] = 0x02;                       // sound 1 lower
+        uint8_t *par = img.data() + 2 * trk;
+        for (int w = 0; w < 8; ++w) {
+            uint8_t *b = par + 1 + 24 * w;
+            b[8] = 1; b[9] = 4; b[10] = 0; b[11] = 63; b[12] = 100; b[13] = 198;
+            b[14] = 60; b[15] = 0; b[16] = 0x0F; b[17] = 0x08; b[18] = 0x0F; b[19] = 0xFF;
+        }
+        uint8_t *pg = par + 481;
+        pg[4] = 252; pg[6] = 98; pg[8] = 4;
+        pg[12 + 1] = 31; pg[12 + 3] = 31; pg[22 + 1] = 31; pg[22 + 3] = 31; pg[22 + 4] = 10;
+        for (int i = 0; i < 16 * 256; ++i) {                     // the samples: after the parameters
+            const size_t pos = 1024 + size_t(i);
+            const size_t sec = pos / 5120, off = pos % 5120;
+            img[(2 + sec) * trk + off] = uint8_t(128 + int(100 * std::sin(i * 2 * M_PI / 64)));
+            if (img[(2 + sec) * trk + off] == 0) img[(2 + sec) * trk + off] = 1;
+        }
+        eps::Disk disk;
+        std::string err;
+        CHECK(disk.openMemory(img, "x.img", err) && disk.format() == eps::ImageFormat::Mirage);
+        auto l = disk.instruments();
+        CHECK(l.size() == 1 && l[0]->name == "SOUND 1 LOWER");
+        eps::Instrument in;
+        CHECK(!l.empty() && disk.loadInstrument(*l[0], in, err));
+        CHECK(in.layers.size() == 4 && in.patches[0] == 1 && in.patches[3] == 8);
+        const eps::WaveSample &w = in.waveSamples.begin()->second;
+        CHECK(w.filterMode == 4 && w.loopMode == 2 && w.sampleEnd == 0x0FFF && w.loopStart == 0x800);
+        CHECK(w.rootNote == 52 && std::abs(w.fineTune) < 64);
+        CHECK(in.layers[0].waveSampleForNote(60) == in.waveSamples.begin()->first);
     }
 
     // Robustness: truncated and garbage inputs must fail cleanly.
