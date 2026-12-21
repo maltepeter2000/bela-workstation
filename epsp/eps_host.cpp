@@ -86,9 +86,11 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     std::string err;
     if (!rom.empty() && !os.empty() && !fx_.m.setSystem(rom, os, err)) say("effects: " + err);
     rom_ = rom;
+    romFx_ = findRomEffects(rom_);
     dir_ = c.library;
     listDir();
     if (!c.library.empty() && c.compileEffects) espc_.reset(new EspCompiler(c.library + "/esp-cache"));
+    fxScanFiles();
 }
 
 Host::~Host() = default;
@@ -142,6 +144,7 @@ void Host::select(int k) {
     if (k < 0 || k >= kTracks || k == sel_) return;
     {
         std::lock_guard<std::mutex> g(mu_);
+        fxPark();
         sel_ = k;
         lcx_.track = k;
         for (int e = 0; e < 3; ++e) { envPos_[e] = -1; envScale_[e] = 0; }
@@ -152,14 +155,30 @@ void Host::select(int k) {
     fxFollow();
 }
 
+// The block the effect mode plays: OFF none, INST the selected instrument's (as edited),
+// BANK the bank effect, ROM k the ROM's effect k. Into the ESP when it differs from the one there.
 void Host::fxFollow() {
     std::vector<uint8_t> block;
-    if (const Sampler *s = tracks_[sel_].sampler.get()) instrumentEffect(s->instrument(), block);
+    {
+        std::lock_guard<std::mutex> g(mu_);
+        if (fxMode_ == 1) {
+            if (const Sampler *s = tracks_[sel_].sampler.get()) {
+                const Instrument &in = s->instrument();
+                if (in.effectSet) block = in.effect;
+                else instrumentEffect(in, block);
+            }
+        } else if (fxMode_ == 2) block = fxBank_;
+        else if (fxMode_ >= 3 && size_t(fxMode_ - 3) < romFx_.size()) {
+            const RomEffect &r = romFx_[size_t(fxMode_ - 3)];
+            if (r.offset + r.size <= rom_.size()) block.assign(rom_.begin() + r.offset, rom_.begin() + r.offset + r.size);
+        }
+    }
     if (block == fxLoaded_) return;
     std::lock_guard<std::mutex> g(mu_);
     fx_.m.unload();
     fx_.reset();
     fxLoaded_ = block;
+    fxEdited_ = false;
     espTold_ = false;
     if (block.empty() || !fx_.m.hasSystem()) return;
     std::string err;

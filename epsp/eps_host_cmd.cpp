@@ -20,9 +20,10 @@ namespace {
 
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
-                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv };
+                 ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile };
 // commands the host does itself (not waveCommand): wave = -2 - Special
-enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave };
+enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
+               kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -92,9 +93,11 @@ const std::vector<CmdDef> &notYet(const char *menu) {
                                       {"ENV", "COPY ENVELOPE", sp(kEnvCopy), {}},
                                       {"ENV", "PASTE ENVELOPE", sp(kEnvPaste), {Arg::ToEnv}},
                                       {"ENV", "RESTORE", sp(kEnvRestore), {}}};
-    static std::vector<CmdDef> fx = {{"FX", "LOAD EFFECT", -1, {}}, {"FX", "COPY TO BANK", -1, {}},
-                                     {"FX", "COPY TO INST", -1, {}}, {"FX", "SAVE BANK EFFECT", -1, {}},
-                                     {"FX", "DELETE INST EFFECT", -1, {}}};
+    static std::vector<CmdDef> fx = {{"FX", "LOAD EFFECT", sp(kFxLoad), {Arg::FxFile}},
+                                     {"FX", "COPY TO BANK", sp(kFxToBank), {}},
+                                     {"FX", "COPY TO INST", sp(kFxToInst), {}},
+                                     {"FX", "SAVE BANK EFFECT", sp(kFxSaveBank), {}},
+                                     {"FX", "DELETE INST EFFECT", sp(kFxDelInst), {}}};
     static std::vector<CmdDef> none;
     if (!std::strcmp(menu, "INST")) return inst;
     if (!std::strcmp(menu, "PITCH")) return pitch;
@@ -128,6 +131,7 @@ const char *argName(Arg a) {
         case Arg::Template: return "TEMPLATE";
         case Arg::ToTrack: return "TO TRACK";
         case Arg::ToEnv: return "TO ENV";
+        case Arg::FxFile: return "FILE";
     }
     return "?";
 }
@@ -177,6 +181,7 @@ std::string Host::cmdArgText(int k) {
         }
         case Arg::ToTrack: return "TRACK " + std::to_string(toTrack_ + 1);
         case Arg::ToEnv: return "ENV" + std::to_string(toEnv_ + 1);
+        case Arg::FxFile: return fxFiles_.empty() ? "NO FILES" : fxFiles_[size_t(std::clamp(fxFilePick_, 0, int(fxFiles_.size()) - 1))].name;
     }
     return "";
 }
@@ -220,6 +225,7 @@ void Host::cmdArgStep(int k, int d) {
         case Arg::Template: envTpl_ = std::clamp(envTpl_ + s, 0, std::max(0, int(envTemplates().size()) - 1)); break;
         case Arg::ToTrack: toTrack_ = std::clamp(toTrack_ + s, 0, kTracks - 1); break;
         case Arg::ToEnv: toEnv_ = std::clamp(toEnv_ + s, 0, 2); break;
+        case Arg::FxFile: fxFilePick_ = std::clamp(fxFilePick_ + s, 0, std::max(0, int(fxFiles_.size()) - 1)); break;
     }
 }
 
@@ -450,6 +456,43 @@ void Host::cmdSpecial(int id, const char *name) {
         case kInstSave:
             saveAsk(nowMs_);
             return;
+        case kFxLoad: {
+            std::string err;
+            if (!fxLoadFile(fxFilePick_, err)) { pop(name, err); return; }
+            fxAfter_ = true;
+            show(name, fxBankName_, "FX = BANK");
+            return;
+        }
+        case kFxToBank: case kFxToInst: {
+            fxPark();
+            if (!fx_.m.loaded()) { pop(name, "NO EFFECT"); return; }
+            if (id == kFxToBank) { fxBank_ = fx_.m.block(); fxBankName_ = fx_.m.name(); fxBankFile_.clear(); changed(); pop(name, "DONE"); return; }
+            if (!s) { pop(name, "TRACK EMPTY"); return; }
+            Instrument &in = s->editInstrument();
+            in.effect = fx_.m.block();
+            in.effectSet = true;
+            changed();
+            pop(name, "DONE");
+            return;
+        }
+        case kFxSaveBank: {
+            std::string err, path;
+            if (!fxSaveBank(err, path)) { pop(name, up20(err)); return; }
+            show(name, "SAVED", path.substr(path.find_last_of('/') + 1));
+            say("saved " + path);
+            return;
+        }
+        case kFxDelInst: {
+            if (!s) { pop(name, "TRACK EMPTY"); return; }
+            Instrument &in = s->editInstrument();
+            in.effect.clear();
+            in.effectSet = true;
+            fxEdited_ = false;
+            fxAfter_ = true;
+            changed();
+            pop(name, "DONE");
+            return;
+        }
     }
 }
 
