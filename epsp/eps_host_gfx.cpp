@@ -69,6 +69,12 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
         }
         lkg_plot(&g, v, LKG_W, -48.f, 6.f);
         lkg_hdots(&g, 0, LKG_W - 1, int(lroundf(lkg_ly(48.f / 54.f))), 4);
+    } else if (kind == 4) {                          // SAMPLE: the level, -57 .. 0 dB over the width
+        const int wd = std::clamp(int((gfxLevelDb_ + 57.f) / 57.f * LKG_W), 0, LKG_W);
+        lkg_rect(&g, 0, 12, LKG_W, 16);
+        if (wd > 0) lkg_fill(&g, 0, 12, wd, 16);
+        if (rec_.thresh > 0) lkg_vdots(&g, std::clamp(rec_.thresh * LKG_W / 20, 1, LKG_W - 2), 9, 31, 2);
+        lkg_text2(&g, 2, 33, gfxLine2_.c_str());
     } else if (w && kind == 3) {
         const int wave = std::clamp(w->lfoWaveform, 0, 6);
         const float cycles = 1.f + w->lfoSpeed / 14.f, fade = 0.6f * w->lfoDelay / 99.f;
@@ -108,6 +114,18 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
         }
     }
     out.push_back(0xF7);
+}
+
+// A menu opened (ENV, FILTER, LFO): its curve at once (with the lock held).
+void Host::gfxMenu() {
+    if (lcx_.mode != Lcx3::Edit || lcx_.cmdOpen || lcx_.legend) return;
+    const std::string id = lcx_.current().id;
+    const int kind = id == "ENV" ? 1 : id == "FILTER" ? 2 : id == "LFO" ? 3 : 0;
+    if (!kind) return;
+    gfxKind_ = kind;
+    gfxEnvNow_ = lcx_.env;
+    gfxTitle_ = kind == 1 ? "ENV" + std::to_string(lcx_.env + 1) : id;
+    gfxPending_ = true;
 }
 
 // After a cell changed (with the lock held): its picture, sent from tick.

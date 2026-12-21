@@ -106,8 +106,15 @@ void Host::recShow(bool force) {
     std::snprintf(lvl, sizeof lvl, "%s%.0f DB", db >= -0.5f ? "CLIP " : "", db);
     std::snprintf(sec, sizeof sec, "%.1f S %s", double(rec_.len.load()) / cfg_.sampleRate,
                   st == kRecRootKey ? "KEY / PLAY" : kRecDest[std::clamp(rec_.dest, 0, 5)]);
-    (void)force;
-    show(kSt[st], st == kRecRootKey ? "PLAY ROOT KEY" : lvl, sec);
+    if (force || st != rec_.shownState || st == kRecRootKey) show(kSt[st], st == kRecRootKey ? "PLAY ROOT KEY" : lvl, sec);
+    rec_.shownState = st;
+    if (st != kRecRootKey) {                         // the level as a bar (the picture covers the text)
+        gfxKind_ = 4;
+        gfxLevelDb_ = db;
+        gfxTitle_ = std::string(kSt[st]) + " " + lvl;
+        gfxLine2_ = sec;
+        gfxPending_ = true;
+    }
 }
 
 // RESAMPLE WITH EFFECT (as the EPS-16 PLUS, COMMAND/Wave): the selected wavesample plays on one

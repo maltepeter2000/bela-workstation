@@ -136,6 +136,7 @@ void Host::showMenu() {
     if (!std::strcmp(lcx_.current().id, "ENV")) title = "ENV" + std::to_string(lcx_.env + 1);
     show(ctx, title, inst);
     labelControls();
+    gfxMenu();
 }
 
 void Host::showLegend(int row) {

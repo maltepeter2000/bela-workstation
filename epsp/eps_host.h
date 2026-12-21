@@ -228,6 +228,9 @@ private:
     void gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out);
     void gfxCell(const LcxCell &c, const std::string &name, const std::string &value);
     void gfxTick(double nowMs);
+    void gfxMenu();
+    float gfxLevelDb_ = -99.f;
+    std::string gfxLine2_;
     // the effect's worker thread (its own core)
     struct FxWorker {
         std::thread th;
@@ -263,6 +266,7 @@ private:
         int rate = 1, thresh = 0, preMs = 10, input = 2, chopSens = 5, chopLimit = 16, dest = 0, root = 60, rsOut = 0;
         bool monitor = true, filter = true;
         double shownMs = 0;
+        int shownState = 0;
     } rec_;
     std::vector<float> recIn_;
     void recInit();
