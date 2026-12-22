@@ -91,10 +91,10 @@ void Host::labelControls() {
                                     : std::string(lcx_.cmdOpen ? "CMD " : "") + lcx_.current().title;
     auto label = [&](int t, const std::string &name, const std::string &value) {
         ctlName_[t] = up(name, 16);
-        // a control whose turning draws a picture: arrangement 0 (no display of its own), so the
-        // picture on the stationary display stays visible while turning (it carries name and value)
+        // a control whose turning draws a picture: its display never shown by itself (kControlQuiet),
+        // so the picture on the stationary display stays visible while turning (it carries name and value)
         ctlPic_[t] = ctlPicture(t);
-        send(Lcx3::layout(t, ctlPic_[t] ? Lcx3::kControlNone : Lcx3::kControlShow));
+        send(Lcx3::layout(t, ctlPic_[t] ? Lcx3::kControlQuiet : Lcx3::kControlShow));
         send(Lcx3::text(t, 0, up(title, 16)));
         send(Lcx3::text(t, 1, ctlName_[t]));
         send(Lcx3::text(t, 2, up(value, 16)));

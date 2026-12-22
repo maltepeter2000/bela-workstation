@@ -96,8 +96,10 @@ public:
     // The device's own display of a control while it moves: targets 5-12 faders, 13-36 the
     // encoders (row by row); arrangement 2 (title, name, value), shown on change and touch.
     static constexpr int kFaderTarget = 5, kEncoderTarget = 13, kControlShow = 0x62;
-    // arrangement 0 ("cancel"): the control shows nothing of its own when turned
-    static constexpr int kControlNone = 0x00;
+    // config bits (firmware 1.2, handler 0x08023468): 0-4 the arrangement, 6 and 5 "show the
+    // control's display by itself on a change" (two event kinds, read at 0x0801B066). Arrangement
+    // 0 leaves those bits as they were. kControlQuiet: arrangement 2, never shown by itself
+    static constexpr int kControlQuiet = 0x02;
     static constexpr double kRowResendMs = 150.0;
 
     std::vector<Bytes> start();            // all a fresh device needs
