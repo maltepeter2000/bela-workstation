@@ -4,6 +4,8 @@
 // it. They run on the effect's worker after the main effect (one block later, like it).
 // In EDIT, Track > after track 16 selects FX 1, then FX 2: pad 11 = FX TRACK (the effect,
 // RETURN, BYPASS), pad 12 = FX EDIT of that effect, the other pads are off.
+// TYPE (Peter 2026-12-22): EPS (the ESP as above) or an effect of the host's own (NativeFx:
+// D50 REV, SVERB, VRS HALL, VRS ECHO), its PRESET and its controls on rows 2 and 3 (its pages).
 #include "eps_host.h"
 
 #include <algorithm>
@@ -17,6 +19,7 @@ int amtStep(int d) { return d * (d >= 3 || d <= -3 ? 4 : 1); }
 
 std::string Host::fxtName(int k) const {
     const FxTrack &t = fxt_[k];
+    if (t.nfx) return NativeFx::typeName(t.type);
     if (t.rom >= 0 && size_t(t.rom) < romFx_.size()) return romFx_[size_t(t.rom)].name;
     if (!t.fileName.empty()) return t.fileName;
     return "NO EFFECT";
@@ -48,9 +51,60 @@ void Host::fxtLoad(int k, const std::vector<uint8_t> &block) {
     if (!t.run.m.load(block.data(), block.size(), err)) say("FX " + std::to_string(k + 1) + ": " + err);
 }
 
+namespace {
+// tp<page><slot>: the control of the native effect there, -1 none
+int nfxControl(const NativeFx *f, const char *which) {
+    if (!f || std::strncmp(which, "tp", 2) || !which[2] || !which[3]) return -1;
+    const int pg = which[2] - '0', e = which[3] - '0';
+    const Fx3Def &d = f->def();
+    if (pg < 0 || pg >= d.pages || pg > 3 || e < 0 || e > 7) return -1;
+    const int i = d.page[pg][e];
+    return i >= 0 && i < d.n ? i : -1;
+}
+}  // namespace
+
+void Host::fxtProcess(int k, const float *const *in, int n, float *l, float *r) {
+    FxTrack &t = fxt_[k];
+    if (t.nfx) t.nfx->process(in[0], in[1], l, r, n);
+    else t.run.process(cfg_.sampleRate, in, n, l, r);
+}
+
+// TYPE of FX track k (the lock held): the worker idle first, the old effect freed.
+void Host::fxtSetType(int k, int type) {
+    FxTrack &t = fxt_[k];
+    type = std::clamp(type, 0, NativeFx::kTypes - 1);
+    if (type == t.type && (type == 0 || t.nfx)) return;
+    fxSync();
+    if (fxw_) fxw_->state.store(0, std::memory_order_release);
+    t.nfx.reset();
+    t.type = 0;
+    if (type == 0) return;
+    std::string err;
+    t.nfx = NativeFx::make(type, cfg_.sampleRate, 16, err);
+    if (!t.nfx) { say("FX " + std::to_string(k + 1) + ": " + err); return; }
+    t.type = type;
+}
+
+std::string Host::fxtCellName(const char *which) const {
+    if (fxSel_ < 0) return "-";
+    const NativeFx *f = fxt_[fxSel_].nfx.get();
+    const int i = nfxControl(f, which);
+    return i < 0 ? "-" : f->def().label[i];
+}
+
 std::string Host::fxtText(const char *which) const {
     if (fxSel_ < 0) return "--";
     const FxTrack &t = fxt_[fxSel_];
+    if (!std::strcmp(which, "ttype")) return NativeFx::typeName(t.type);
+    if (!std::strcmp(which, "tpre")) {
+        if (!t.nfx || !t.nfx->def().presets) return "--";
+        return t.nfx->def().preset[t.nfx->preset()];
+    }
+    if (!std::strncmp(which, "tp", 2)) {
+        const int i = nfxControl(t.nfx.get(), which);
+        return i < 0 ? "--" : t.nfx->valueText(i);
+    }
+    if (t.nfx && (!std::strcmp(which, "tsel") || !std::strcmp(which, "tfile"))) return "--";
     if (!std::strcmp(which, "tsel")) return t.rom >= 0 ? fxtName(fxSel_) : "NONE";
     if (!std::strcmp(which, "tfile")) return t.rom < 0 && !t.fileName.empty() ? t.fileName : "NONE";
     if (!std::strcmp(which, "tret")) return std::to_string(t.ret);
@@ -63,6 +117,37 @@ std::string Host::fxtStep(const char *which, int d) {
     if (fxSel_ < 0) return "--";
     FxTrack &t = fxt_[fxSel_];
     const int s = d > 0 ? 1 : -1;
+    if (!std::strcmp(which, "ttype")) {
+        fxtSetType(fxSel_, t.type + s);
+        changed();
+        return fxtText(which);
+    }
+    if (!std::strcmp(which, "tpre")) {
+        if (!t.nfx) return "--";
+        const int n = t.nfx->def().presets;
+        if (n <= 0) return "--";
+        fxSync();
+        t.nfx->setPreset(std::clamp(t.nfx->preset() + s, 0, n - 1));
+        changed();
+        return fxtText(which);
+    }
+    if (!std::strncmp(which, "tp", 2)) {
+        const int i = nfxControl(t.nfx.get(), which);
+        if (i < 0) return "--";
+        const Fx3Def &df = t.nfx->def();
+        const int span = df.hi[i] - df.lo[i];
+        int p = t.nfx->place(i);
+        if (span > 0 && span < 127) {                // a coarse control (D50 TYPE 1-32): one step each
+            const int raw = df.lo[i] + (p * span + 63) / 127;
+            const int want = std::clamp(raw + s, df.lo[i], df.hi[i]);
+            p = ((want - df.lo[i]) * 127 + span / 2) / span;
+        } else p += d;
+        fxSync();
+        t.nfx->setPlace(i, p);
+        changed();
+        return fxtText(which);
+    }
+    if (t.nfx && (!std::strcmp(which, "tsel") || !std::strcmp(which, "tfile"))) fxtSetType(fxSel_, 0);
     if (!std::strcmp(which, "tret")) {
         t.ret = std::clamp(t.ret + amtStep(d), 0, 127);
         changed();

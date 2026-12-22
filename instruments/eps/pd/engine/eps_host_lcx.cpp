@@ -94,7 +94,9 @@ void Host::labelControls() {
                 label(t, c.kind ? "T" + std::to_string(k + 1) + " " + c.name : "-", "");
             } else {
                 const LcxCell &c = lcx_.cell(r, e);
-                label(t, c.kind ? c.name : "-", c.kind == 'e' || c.kind == 'f' || c.kind == 'r' ? cellText(c) : "");
+                const bool tp = c.kind == 'y' && !std::strncmp(c.target, "tp", 2);
+                label(t, !c.kind ? "-" : tp ? fxtCellName(c.target) : c.name,
+                      c.kind == 'e' || c.kind == 'f' || c.kind == 'r' || tp ? cellText(c) : "");
             }
         }
     for (int k = 0; k < 8; ++k) {
@@ -435,7 +437,9 @@ void Host::cell(int row, int enc, int d) {
         val = cellText(c);
     } else if (c.kind == 'y') {
         val = fxSelect(c.target, d);
-        if (!std::strcmp(c.target, "cat") || !std::strcmp(c.target, "tret") || !std::strcmp(c.target, "tbyp"))
+        if (!std::strncmp(c.target, "tp", 2) && c.target[2] != 'r') name = fxtCellName(c.target);
+        else if (!std::strcmp(c.target, "cat") || !std::strcmp(c.target, "tret") || !std::strcmp(c.target, "tbyp")
+            || !std::strcmp(c.target, "ttype") || !std::strcmp(c.target, "tpre"))
             name = c.name;
         else if (c.target[0] == 't') {
             std::string buses;

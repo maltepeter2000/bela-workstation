@@ -518,6 +518,34 @@ lcx 191 81 65
 expect pop ON
 lcx 191 81 63
 expect pop OFF
+# TYPE (R1 E6): the host's own effects; PRESET (R1 E7); their controls on rows 2-3
+lcx 191 82 65
+expect pop D50 REV
+lcx 191 83 65
+expect pop 02 MEDIUM HALL
+lcx 191 85 65
+expect pop LARGE HALL
+lcx 191 85 65
+expect pop CHAPEL
+lcx 191 82 65
+expect pop SVERB
+lcx 191 83 65
+expect pop AMBIENT
+lcx 191 88 65
+expect pop 83
+lcx 191 82 65
+expect pop VRS HALL
+lcx 191 82 65
+expect pop VRS ECHO
+lcx 191 85 65
+expect pop 81
+lcx 191 83 65
+expect pop SLAP
+lcx 191 82 63
+lcx 191 82 63
+lcx 191 82 63
+lcx 191 82 63
+expect pop EPS
 lcx 176 102 127
 expect title FX2
 lcx 176 103 127

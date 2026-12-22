@@ -50,7 +50,9 @@ def engine_sources():
 # builds find them (beside the file, then their -I folders: the Makefile's PLUGFLAGS). Pd's
 # header m_pd.h is the shim's: pdshim/m_pd.h.
 PLUG_INC = [os.path.join(EPS, "pd", "engine", "pdshim"), os.path.join(REPO, "instruments", "juno", "pd", "engine"),
-            os.path.join(REPO, "instruments", "tx81z", "src", "native")]
+            os.path.join(REPO, "instruments", "tx81z", "src", "native"),
+            os.path.join(REPO, "instruments", "d50", "pd", "engine"),
+            os.path.join(REPO, "effects", "sverb", "third_party", "signalsmith")]
 
 
 def plug_copy(dst, src, done):
@@ -101,8 +103,11 @@ def plug_sources(dst):
         for ln in open(os.path.join(eng, w)):
             if ln.startswith('#include "../../../'):
                 plug_copy(dst, os.path.join(eng, ln.split('"')[1]), done)
-    for f in ("m_pd.h", "LICENSE.txt"):
+    for f in ("m_pd.h", "g_canvas.h", "LICENSE.txt"):
         plug_copy(dst, os.path.join(eng, "pdshim", f), done)
+    ss = os.path.join(REPO, "effects", "sverb", "third_party", "signalsmith")   # sverb~'s library (MIT)
+    for d in ("signalsmith-basics", "signalsmith-dsp"):
+        plug_copy(dst, os.path.join(ss, d, "LICENSE.txt"), done)
 
 
 def epsp_project(dst):
@@ -114,7 +119,7 @@ def epsp_project(dst):
     for f in engine_sources():
         shutil.copy2(f, dst)
     shutil.copy2(os.path.join(REPO, "common", "gfx", "lkgfx.h"), dst)   # the display pictures
-    plug_sources(dst)                                                   # juno~ tx81zn~ pdoly8~
+    plug_sources(dst)                                  # juno~ tx81zn~ pdoly8~ d50rev~ sverb~
     mus = os.path.join(EPS, "third_party", "musashi")
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)

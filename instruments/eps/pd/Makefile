@@ -8,14 +8,14 @@
 # (IMG, EDE, EDA, GKH) into a folder eps/ beside your patch (or beside the external).
 
 # CORE: what eps~ (the Pd external) is built from; HOST: the native EPSP host (eps_host*), its
-# plugins (juno~ tx81zn~ pdoly8~ through the Pd-API shim eps_pdshim, never in eps~: the shim
+# plugins (juno~ tx81zn~ pdoly8~, the FX track effects d50rev~ sverb~ through the Pd-API shim eps_pdshim, never in eps~: the shim
 # defines Pd's functions); ENGINE: both (tests, tools, the native programs). PLUGC: pdoly8 (C).
 CORE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/eps_mirage.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
-HOST = engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/eps_host_env.cpp engine/eps_host_rec.cpp engine/eps_host_fx.cpp engine/eps_host_track.cpp engine/eps_host_gfx.cpp engine/eps_host_fxtrk.cpp engine/eps_host_plug.cpp engine/eps_plugin.cpp engine/eps_pdshim.cpp engine/eps_plug_juno_obj.cpp engine/eps_plug_juno_core.cpp engine/eps_plug_juno_synth.cpp engine/eps_plug_juno_fx.cpp engine/eps_plug_juno_params.cpp engine/eps_plug_juno_presets.cpp engine/eps_plug_tx81z_obj.cpp engine/eps_plug_tx81z_native.cpp engine/eps_plug_tx81z_opz.cpp engine/eps_plug_tx81z_opzcore.cpp
+HOST = engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/eps_host_env.cpp engine/eps_host_rec.cpp engine/eps_host_fx.cpp engine/eps_host_track.cpp engine/eps_host_gfx.cpp engine/eps_host_fxtrk.cpp engine/eps_host_plug.cpp engine/eps_plugin.cpp engine/eps_pdshim.cpp engine/eps_nfx.cpp engine/eps_vrsmini.cpp engine/eps_plug_d50rev_obj.cpp engine/eps_plug_sverb_obj.cpp engine/eps_plug_juno_obj.cpp engine/eps_plug_juno_core.cpp engine/eps_plug_juno_synth.cpp engine/eps_plug_juno_fx.cpp engine/eps_plug_juno_params.cpp engine/eps_plug_juno_presets.cpp engine/eps_plug_tx81z_obj.cpp engine/eps_plug_tx81z_native.cpp engine/eps_plug_tx81z_opz.cpp engine/eps_plug_tx81z_opzcore.cpp
 ENGINE = $(CORE) $(HOST)
 PLUGC = engine/eps_plug_pdoly8_obj.c engine/eps_plug_pdoly8_core.c
 # the plugins' headers in the repository (in the Bela project their includes are relative)
-PLUGFLAGS = -Iengine/pdshim -I../../juno/pd/engine -I../../tx81z/src/native
+PLUGFLAGS = -Iengine/pdshim -I../../juno/pd/engine -I../../tx81z/src/native -I../../d50/pd/engine -I../../../effects/sverb/third_party/signalsmith
 # the 68000 of the effect machine (Musashi, MIT; C): compiled as C, linked in
 MUSASHI = ../third_party/musashi/m68kcpu.c ../third_party/musashi/m68kops.c
 MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
