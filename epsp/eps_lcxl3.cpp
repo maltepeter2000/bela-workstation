@@ -103,6 +103,13 @@ Lcx3::Out Lcx3::pad(int i, bool down) {
         if (!shift) track = i;
         return o;
     }
+    if (plugRows > 0) {                              // a plugin track: the pads are its rows
+        if (!shift && i < plugRows) {
+            plugRow = i;
+            o.acts.push_back("@plugrow " + num(i));
+        }
+        return o;
+    }
     const int m = padMenu(i);
     if (m < 0) return o;
     if (cmdOpen) {                                   // a menu pad leaves the command page
@@ -195,6 +202,10 @@ Lcx3::Out Lcx3::encoder(int row, int enc, int delta) {
         o.acts.push_back("@mix " + num(row) + " " + num(group() * 8 + enc) + " " + num(delta));
         return o;
     }
+    if (plugRows > 0 && !cmdOpen) {
+        if (plugCell[row * 8 + enc]) o.acts.push_back("@plug " + num(row) + " " + num(enc) + " " + num(delta));
+        return o;
+    }
     if (cmdOpen) {
         if (row == 0 && enc == 0) o.acts.push_back("@cmd pick " + num(delta));
         else o.acts.push_back("@cmd arg " + num(row) + " " + num(enc) + " " + num(delta));
@@ -260,6 +271,31 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         static const Rgb kRow[3] = {{127, 0, 0}, {0, 127, 0}, {0, 0, 127}};
         for (int r = 0; r < 3; r++)
             for (int e = 0; e < 8; e++) rings[r * 8 + e] = kLcxMixer[mixPage].row[r].kind ? kRow[r] : Rgb{0, 0, 0};
+        return;
+    }
+    if (plugRows > 0) {                              // a plugin track: its rows in their areas' colours
+        auto area = [](int c) -> Rgb {
+            switch (c) {
+                case 1: return {127, 127, 127};
+                case 4: return {127, 110, 0};
+                case 5: return {0, 127, 0};
+                case 6: return {0, 110, 127};
+                case 11: return {0, 127, 80};
+                case 12: return {127, 0, 110};
+                case 13: return {127, 60, 0};
+                case 14: return {40, 80, 127};
+                default: return {60, 60, 60};
+            }
+        };
+        for (int i = 0; i < 16; i++) {
+            if (i >= plugRows) { pads[i] = {0, 0, 0}; continue; }
+            const Rgb c = area(plugColour[i]);
+            pads[i] = i == plugRow ? c : i > plugRow && i <= plugRow + 2 ? dim(c, 3) : dim(c, 8);
+        }
+        for (int r = 0; r < 3; r++) {
+            const Rgb c = r + plugRow < plugRows ? area(plugColour[r + plugRow]) : Rgb{0, 0, 0};
+            for (int e = 0; e < 8; e++) rings[r * 8 + e] = plugCell[r * 8 + e] ? (r == 0 ? c : dim(c, r + 1)) : Rgb{0, 0, 0};
+        }
         return;
     }
     for (int i = 0; i < 16; i++) {

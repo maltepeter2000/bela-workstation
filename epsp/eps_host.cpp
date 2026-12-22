@@ -1,5 +1,5 @@
-// eps_host — see eps_host.h. The mixer and the effect as eps~ (eps_perform) without the
-// plugins and the FX track (not yet native); the surface as eps_lcx.inc, now here.
+// eps_host — see eps_host.h. The mixer and the effect as eps~ (eps_perform), the plugin tracks
+// (eps_host_plug.cpp) and the effect tracks (eps_host_fxtrk.cpp); the surface as eps_lcx.inc.
 #include "eps_host.h"
 
 #include <sstream>
@@ -85,6 +85,7 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     for (auto &v : wet_) v.assign(n, 0.f);
     for (auto &v : s3_) v.assign(n, 0.f);
     recIn_.assign(n, 0.f);
+    pdShimLog([this](const std::string &m) { say("plugin: " + m); });
     recInit();
     std::vector<uint8_t> rom, os;
     if (!c.rom.empty()) readAll(c.rom, rom);
@@ -198,6 +199,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     {
         std::lock_guard<std::mutex> g(mu_);
         old.swap(tracks_[k].sampler);
+        plugDrop(k);                                 // a plugin track becomes an EPS track
         tracks_[k].sampler = std::move(s);
         tracks_[k].name = inst.name;
         tracks_[k].file = path;
@@ -274,6 +276,12 @@ void Host::listDir() {
     pick_ = 0;
     if (dir_.empty()) return;
     if (dir_ != cfg_.library) items_.push_back({"EXIT TO " + upper(baseName(dir_.substr(0, dir_.find_last_of('/'))), 20), "", 'U', -1});
+    if (dir_.compare(0, plugRoot().size(), plugRoot()) == 0) {   // PLUGINS (not on disk)
+        plugBrowse(items_);
+        if (items_.size() > 1) pick_ = 1;
+        return;
+    }
+    if (dir_ == cfg_.library) items_.push_back({"PLUGINS/", plugRoot(), 'D', -1});
     if (!isDir(dir_)) {                              // a file with several instruments
         Disk d;
         std::string err;
@@ -324,7 +332,9 @@ void Host::browseStep(int d) {
 
 void Host::browseUp() {
     if (dir_ == cfg_.library || dir_.empty()) return;
-    const std::string from = baseName(dir_) + (isDir(dir_) ? "/" : "");
+    const bool plug = dir_.compare(0, plugRoot().size(), plugRoot()) == 0;
+    const std::string from = dir_ == plugRoot() ? "PLUGINS/" : plug ? upper(baseName(dir_), 40) + "/"
+                                                                   : baseName(dir_) + (isDir(dir_) ? "/" : "");
     dir_ = dir_.substr(0, dir_.find_last_of('/'));
     listDir();
     for (size_t i = 0; i < items_.size(); ++i)
@@ -337,6 +347,15 @@ void Host::browseOpen() {
     std::string err;
     if (it.kind == 'U') { browseUp(); return; }
     if (it.kind == 'D') { dir_ = it.path; listDir(); return; }
+    if (it.kind == 'Q') {                            // a plugin's preset: into the selected track
+        if (sel_ < kPlugFirst) {
+            show("TRACK " + std::to_string(sel_ + 1), "PLUGINS", "TRACKS 9-16 ONLY");
+            browseSaid_ = true;
+            return;
+        }
+        if (!setPlugin(sel_, it.path, err) || !plugPreset(sel_, it.index, err)) say(err);
+        return;
+    }
     if (it.kind == 'I') {
         if (!load(sel_, it.path, it.index, err)) say(err);
         return;
@@ -358,6 +377,12 @@ void Host::midi(int status, int d1, int d2) {
         Track &T = tracks_[k];
         Sampler *s = T.sampler.get();
         if (!(T.channel == ch || (k == sel_ && T.channel == 0))) continue;
+        if (T.plug) {                                // a plugin track: its plugin takes the MIDI
+            if (type >= 0x80 && type <= 0xE0) T.plug->midi(type, d1, d2);
+            if (T.mout && toMidiOut && (type == 0x80 || type == 0x90))
+                toMidiOut({uint8_t(type | (T.mout - 1)), uint8_t(d1), uint8_t(d2)});
+            continue;
+        }
         if (!s) {                                    // an empty track can still take a root key
             if (type == 0x90 && d2 > 0 && k == sel_) recRootKey(d1);
             continue;
@@ -450,10 +475,19 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     for (int k = 0; k < kTracks; ++k) {
         Track &T = tracks_[k];
         Sampler *s = T.sampler.get();
-        if (!s) continue;
-        // the buses: 0 FX1 1 FX2 2 DRY 3 AUX, -1 as the wavesamples say
-        s->setBusOverride(!T.fx ? 3 : T.out == kOutFx1 ? 0 : T.out == kOutDry ? 2 : T.out == kOutAux ? 3 : -1);
-        s->processChannels(tc, n);
+        if (!s && !T.plug) continue;
+        if (T.plug) {
+            // a plugin: its stereo out onto one chip pair (as eps~): WS BUS / DRY to DRY (6), FX1
+            // (0), AUX (2); the effect off: AUX
+            static const int kPair[4] = {6, 0, 6, 2};
+            const int pr = !T.fx ? 2 : kPair[std::clamp(T.out, 0, 3)];
+            for (int c = 0; c < 8; ++c) std::fill(tc[c], tc[c] + n, 0.f);
+            T.plug->process(tc[pr], tc[pr + 1], n);
+        } else {
+            // the buses: 0 FX1 1 FX2 2 DRY 3 AUX, -1 as the wavesamples say
+            s->setBusOverride(!T.fx ? 3 : T.out == kOutFx1 ? 0 : T.out == kOutDry ? 2 : T.out == kOutAux ? 3 : -1);
+            s->processChannels(tc, n);
+        }
         any = true;
         if (T.drive || driveK_[k] > 0.f) {
             // OVERDRIVE (insert, before volume and pan): the LXR-02 channel distortion
@@ -596,6 +630,7 @@ void Host::tick(double nowMs) {
         flush();
     }
     trigTick(nowMs);
+    if (nowMs - plugTickMs_ >= 5.0) { plugTickMs_ = nowMs; plugTick(nowMs); flush(); }
     if (ptKeyNew_) {
         { std::lock_guard<std::mutex> g(mu_); ptKeyNew_ = false; cmdShow(); }
         flush();

@@ -68,6 +68,12 @@ public:
     int env = 0;               // ENV1..3 for the ENV menu
     int track = 0;             // 0-15
     int fxTrack = -1;          // EDIT on effect track FX 1 / FX 2 (0 / 1): pad 11 FX TRACK, 12 FX EDIT
+    // EDIT on a plugin track (9-16): pads 1..plugRows its rows (@plugrow i: rows i..i+2 on the
+    // encoders), the encoders @plug <row> <enc> <delta>; 0: an EPS track
+    int plugRows = 0;
+    int plugRow = 0;
+    int plugColour[16] = {};   // each row's area (launchkey palette: 1 white 4 yellow 5 green ...)
+    bool plugCell[24] = {};    // the encoders that have a parameter
     int mixPage = 0;           // kLcxMixer index
     bool shift = false;
     bool cmdOpen = false;      // a command page is open

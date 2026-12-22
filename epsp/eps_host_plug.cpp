@@ -1,0 +1,191 @@
+// eps_host_plug — plugin tracks (9-16) in the native EPSP: juno, tx81z or pdoly8 instead of an
+// EPS instrument (eps_plugin.h, the Pd externals through eps_pdshim), as epsp.i~ makes them in
+// the Pd version.
+//
+//   Browser   PLUGINS/ at the top of the library: the plugins, in each its presets (juno its
+//             names, tx81z A01-D32 and I01-I32, pdoly8 PROG 11-88). A preset loads into the
+//             selected track (9-16 only), the plugin made when it is not there yet.
+//   Audio     the plugin's stereo out onto one chip pair of the track: WS BUS / DRY to DRY, FX1
+//             to FX1, AUX to AUX (effect off: AUX); then volume, pan, OVERDRIVE and the sends
+//             as an EPS track.
+//   MIDI      the track's channel goes to the plugin (juno / tx81z the bytes, pdoly8 notes).
+//   EDIT      pads 1.. the plugin's rows (epsp_plugins.h, as the controller layer); a pad shows
+//             its row on encoder row 1 and the next two on rows 2 and 3; an encoder turns
+//             `n <name> <0-127>`, its value as the plugin reports it.
+//   Session   plugin <k> <name> <preset> and pset <k> <name> <value> (the parameters turned).
+//
+// The TX81Z ROM (tx81z-v1.6.bin) and tx81z.nvram: the user's files, in <library>/PLUGINS or the
+// library itself, never part of the program.
+#include "eps_host.h"
+
+#include <algorithm>
+#include <cstring>
+#include <sys/stat.h>
+
+namespace eps {
+
+namespace {
+std::string upperOf(std::string s) {
+    for (char &c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+bool dirExists(const std::string &p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
+}  // namespace
+
+std::string Host::plugDir() const {
+    const std::string d = cfg_.library + "/PLUGINS";
+    return dirExists(d) ? d : cfg_.library;
+}
+
+// (lock held) the plugin goes to the trash, freed outside the lock
+void Host::plugDrop(int k) {
+    Track &T = tracks_[k];
+    if (!T.plug) return;
+    plugTrash_.push_back(std::move(T.plug));
+    T.pidx = -1;
+    T.prow = 0;
+    T.pset.clear();
+    T.name.clear();
+}
+
+bool Host::setPlugin(int k, const std::string &name, std::string &err) {
+    if (k < kPlugFirst || k >= kTracks) { err = "TRACKS 9-16 ONLY"; return false; }
+    std::lock_guard<std::mutex> g(mu_);
+    Track &T = tracks_[k];
+    if (T.plug && T.plug->name() == name) return true;
+    if (name.empty()) { plugDrop(k); changed(); return true; }
+    // made with the lock held: the externals share the shim's tables with what the audio
+    // thread runs (a plugin's first block may also be due); a load is allowed one quiet block
+    std::unique_ptr<Plugin> p = Plugin::make(name, plugDir(), cfg_.sampleRate, err);
+    if (!p) return false;
+    if (T.sampler) trash_.push_back(std::move(T.sampler));
+    plugDrop(k);
+    T.file.clear();
+    T.index = 0;
+    T.plug = std::move(p);
+    T.name = upperOf(name);
+    if (k == sel_) { plugSurface(); showMenu(); }
+    changed();
+    return true;
+}
+
+bool Host::plugPreset(int k, int i, std::string &err) {
+    if (k < kPlugFirst || k >= kTracks) { err = "TRACKS 9-16 ONLY"; return false; }
+    std::lock_guard<std::mutex> g(mu_);
+    Track &T = tracks_[k];
+    if (!T.plug) { err = "no plugin"; return false; }
+    T.plug->nowMs = nowMs_;
+    T.plug->preset(i);
+    T.pidx = i;
+    T.pset.clear();
+    if (!T.plug->shown.empty()) T.name = T.plug->shown;
+    if (k == sel_) showMenu();
+    changed();
+    return true;
+}
+
+// the surface's state for the selected track (lock held)
+void Host::plugSurface() {
+    const Track &T = tracks_[sel_];
+    const PlugDef *d = fxSel_ < 0 && T.plug ? T.plug->def() : nullptr;
+    lcx_.plugRows = d ? d->rows : 0;
+    if (!d) return;
+    lcx_.plugRow = std::clamp(T.prow, 0, d->rows - 1);
+    for (int i = 0; i < 16; ++i) lcx_.plugColour[i] = i < d->rows ? d->colour[i] : 0;
+    for (int r = 0; r < 3; ++r)
+        for (int e = 0; e < 8; ++e) {
+            const int row = lcx_.plugRow + r;
+            lcx_.plugCell[r * 8 + e] = row < d->rows && *d->row[row].names[e];
+        }
+}
+
+void Host::plugShow() {
+    const Track &T = tracks_[sel_];
+    const PlugDef *d = T.plug->def();
+    const std::string title = d && T.prow < d->rows ? d->row[T.prow].title : "";
+    show("T" + std::to_string(sel_ + 1) + " " + upperOf(T.plug->name()), title, T.name);
+    labelControls();
+}
+
+void Host::plugLabels(const std::function<void(int, const std::string &, const std::string &)> &label) {
+    const Track &T = tracks_[sel_];
+    const PlugDef *d = T.plug->def();
+    for (int r = 0; r < 3; ++r)
+        for (int e = 0; e < 8; ++e) {
+            const int row = T.prow + r;
+            const char *nm = d && row < d->rows ? d->row[row].names[e] : "";
+            const int t = Lcx3::kEncoderTarget + r * 8 + e;
+            if (!*nm) { label(t, "-", ""); continue; }
+            auto it = T.plug->ptext.find(nm);
+            auto iv = T.plug->pval.find(nm);
+            label(t, upperOf(nm), it != T.plug->ptext.end() && !it->second.empty() ? it->second
+                                  : iv != T.plug->pval.end() ? std::to_string(iv->second) : "");
+        }
+}
+
+void Host::plugRowSel(int i) {
+    Track &T = tracks_[sel_];
+    if (!T.plug || !T.plug->def()) return;
+    T.prow = std::clamp(i, 0, T.plug->def()->rows - 1);
+    T.plug->askAll();
+    T.plug->poll();
+    plugSurface();
+    plugShow();
+}
+
+void Host::plugTurn(int row, int enc, int d) {
+    Track &T = tracks_[sel_];
+    const PlugDef *df = T.plug ? T.plug->def() : nullptr;
+    if (!df || T.prow + row >= df->rows) return;
+    const char *nm = df->row[T.prow + row].names[enc];
+    if (!*nm) return;
+    auto it = T.plug->pval.find(nm);
+    const int was = it != T.plug->pval.end() ? it->second : 64;
+    const int v = std::clamp(was + d, 0, 127);
+    T.plug->nowMs = nowMs_;
+    T.plug->param(nm, v);
+    T.plug->poll();
+    T.pset[nm] = v;
+    changed();
+    auto tx = T.plug->ptext.find(nm);
+    pop(upperOf(nm), tx != T.plug->ptext.end() && !tx->second.empty() ? tx->second : std::to_string(v));
+}
+
+// every tick: the plugins' clocks and what they report (names, values)
+void Host::plugTick(double nowMs) {
+    bool any = false;
+    for (int k = kPlugFirst; k < kTracks; ++k) any = any || tracks_[k].plug;
+    if (any) {
+        std::lock_guard<std::mutex> g(mu_);
+        PdObject::tick(nowMs);
+        for (int k = kPlugFirst; k < kTracks; ++k) {
+            Track &T = tracks_[k];
+            if (!T.plug) continue;
+            T.plug->nowMs = nowMs;
+            T.plug->poll();
+            if (!T.plug->shown.empty() && T.plug->shown != T.name) {
+                T.name = T.plug->shown;
+                if (k == sel_ && lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen) plugShow();
+            }
+        }
+    }
+    std::vector<std::unique_ptr<Plugin>> trash;
+    trash.swap(plugTrash_);                          // freed here, outside the lock
+}
+
+// The browser inside PLUGINS: the plugins (folders), in one its presets ('Q', index = preset)
+void Host::plugBrowse(std::vector<Item> &out) const {
+    const std::string root = plugRoot();
+    if (dir_ == root) {
+        for (const std::string &n : Plugin::names()) out.push_back({upperOf(n) + "/", root + "/" + n, 'D', -1});
+        return;
+    }
+    const std::string p = dir_.substr(root.size() + 1);
+    const std::vector<std::string> ps = Plugin::presetList(p);
+    for (size_t i = 0; i < ps.size(); ++i) out.push_back({ps[i], p, 'Q', int(i)});
+}
+
+}  // namespace eps

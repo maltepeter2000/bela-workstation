@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -27,6 +28,7 @@
 #include "eps_lcxl3.h"
 #include "eps_fxcat.h"
 #include "eps_loader.h"
+#include "eps_plugin.h"
 #include "eps_sampler.h"
 #include "eps_wave.h"
 #include "es5510_compile.h"
@@ -61,7 +63,13 @@ public:
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
         int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
         int drive = 0;                      // OVERDRIVE 0..127 (0 off): the LXR-02 channel distortion
+        // tracks 9-16: a plugin instead of an EPS instrument (eps_host_plug.cpp)
+        std::unique_ptr<Plugin> plug;       // nullptr: none
+        int pidx = -1;                      // its preset chosen in the browser, -1 none
+        int prow = 0;                       // EDIT: the first of the three rows shown (kPlugDefs)
+        std::map<std::string, int> pset;    // the parameters turned since (kept in the session)
     };
+    static constexpr int kPlugFirst = 8;    // tracks 9-16 can hold a plugin
 
     // an effect file (EFE type 24) of the library, or one inside an image (entry: its index
     // among the image's files, -1 for an EFE); cat: its category (eps_fxcat.h)
@@ -105,6 +113,11 @@ public:
     bool fxSystem() const { return fx_.m.hasSystem(); }
     const FxMachine &fx() const { return fx_.m; }
 
+    // A plugin (juno, tx81z, pdoly8; "" none) into track 9-16, and its preset i.
+    bool setPlugin(int track, const std::string &name, std::string &err);
+    bool plugPreset(int track, int i, std::string &err);
+    const Plugin *plugin(int track) const { return tracks_[size_t(track)].plug.get(); }
+
     // ---- audio thread ----
     // inL / inR: the audio inputs (SAMPLE), may be null
     void render(float *left, float *right, int n, const float *inL = nullptr, const float *inR = nullptr);
@@ -131,6 +144,7 @@ private:
     std::string dir_;                       // browser: the folder (or file) shown
     std::vector<Item> items_;
     int pick_ = 0;
+    bool browseSaid_ = false;               // browseOpen showed something itself
     double browseMs_ = -1e9;   // last browse step (steady clock, ms): after a pause the folder is read again
     bool autoLoop_ = true;                  // AUTO-LOOP FINDING when loop points move
 
@@ -200,6 +214,7 @@ private:
     int trigNote_ = -1;
     void trigger(bool down);
     void trigTick(double nowMs);
+    void trkNote(int k, int note, int vel);   // a note on track k (EPS instrument or plugin)
     // the effect modes, files, FX EDIT (eps_host_fx.cpp)
     int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
     std::vector<uint8_t> fxBank_;
@@ -359,6 +374,19 @@ private:
     int levelStep(int env, int d);
 
     void listDir();
+    // plugin tracks (eps_host_plug.cpp); the browser's folder PLUGINS is not on disk
+    std::string plugRoot() const { return cfg_.library + "/:PLUGINS"; }
+    std::string plugDir() const;             // where a plugin finds its files (the TX81Z ROM)
+    std::vector<std::unique_ptr<Plugin>> plugTrash_;   // freed in tick, outside the lock
+    double plugTickMs_ = -1e9;
+    void plugDrop(int k);                    // the track's plugin out (lock held)
+    void plugSurface();                      // the surface's plugin rows for the selected track
+    void plugShow();
+    void plugLabels(const std::function<void(int, const std::string &, const std::string &)> &label);
+    void plugRowSel(int i);
+    void plugTurn(int row, int enc, int d);
+    void plugTick(double nowMs);
+    void plugBrowse(std::vector<Item> &out) const;
     void fxFollow();                        // the effect of the selected instrument into the ESP
   public:
     bool fxNative() { return fx_.m.loaded() && fx_.m.esp().usingCompiled(); }

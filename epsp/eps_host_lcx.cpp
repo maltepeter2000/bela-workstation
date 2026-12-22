@@ -76,6 +76,7 @@ void Host::labelControls() {
     };
     if (!track && lcx_.cmdOpen) cmdLabels(label);
     else if (track && tsTrack_ >= 0) tsLabels(label);
+    else if (!track && lcx_.plugRows > 0) plugLabels(label);
     else for (int r = 0; r < 3; ++r)
         for (int e = 0; e < 8; ++e) {
             const int t = Lcx3::kEncoderTarget + r * 8 + e;
@@ -121,7 +122,8 @@ void Host::pop(const std::string &name, const std::string &value) {
 
 void Host::showMenu() {
     const Track &T = tracks_[sel_];
-    const std::string inst = T.sampler ? T.name : "EMPTY";
+    const std::string inst = T.sampler || T.plug ? T.name : "EMPTY";
+    plugSurface();
     if (lcx_.mode == Lcx3::Track) {
         static const char *const kPage[4] = {"SENDS", "INSERTS", "PAN MIDI", "OUTPUT FX"};
         show("TRACK " + std::to_string(sel_ + 1) + (lcx_.group() ? "  9-16" : "  1-8"), inst,
@@ -134,6 +136,7 @@ void Host::showMenu() {
         labelControls();
         return;
     }
+    if (T.plug && !lcx_.cmdOpen) { plugShow(); return; }   // a plugin track: its rows
     std::string ctx = "T" + std::to_string(sel_ + 1);
     if (T.sampler)
         ctx += " L" + std::to_string(editor_.layer + 1) + " WS" + std::to_string(editor_.wsPosition(T.sampler->instrument()));
@@ -550,10 +553,12 @@ void Host::lcxDo(const Lcx3::Out &o) {
         }
         if (a == "@open" || a == "@up") {
             const std::string was = tracks_[sel_].file + tracks_[sel_].name;
+            browseSaid_ = false;
             if (a == "@open") browseOpen(); else browseUp();
             std::lock_guard<std::mutex> g(mu_);
             const bool loaded = tracks_[sel_].file + tracks_[sel_].name != was;
-            if (!loaded && pick_ >= 0 && pick_ < int(items_.size()))   // a folder opened: what is chosen in it
+            if (browseSaid_) {}
+            else if (!loaded && pick_ >= 0 && pick_ < int(items_.size()))   // a folder opened: what is chosen in it
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
             else showMenu();
             continue;
@@ -613,6 +618,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (lcx_.mode != Lcx3::Edit || (std::strcmp(id, "SAMPLE") && std::strcmp(id, "SAMPLEOPT"))) recOff();
         }
         else if (a == "@legend") showLegend(n1);
+        else if (a == "@plugrow") plugRowSel(n1);
+        else if (a == "@plug") plugTurn(n1, n2, n3);
         else if (a == "@sample" || a == "@recopt") {
             lcx_.menu = Lcx3::findMenu(a == "@sample" ? "SAMPLE" : "SAMPLEOPT");
             lcx_.legend = 0;

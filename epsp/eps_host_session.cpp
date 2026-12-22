@@ -5,8 +5,10 @@
 // the engine) and read at the start: every track gets its instrument and settings back. One line
 // per track, tab-separated:
 //   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
-// plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>" and per effect track
+// plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>", per effect track
 //   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
+// and per plugin track "plugin <k> <name> <preset, -1 none>" and "pset <k> <parameter> <0-127>"
+// (the parameters turned since the preset)
 // The instruments themselves are not in it: edits are lost unless saved (also FX track edits).
 //
 // SAVE (Record in TRACK MODE, pressed twice within 3 s): the selected track's instrument as it
@@ -47,7 +49,7 @@ void Host::saveSession() {
         std::lock_guard<std::mutex> g(mu_);
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
-            if (!T.sampler && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
+            if (!T.sampler && !T.plug && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
                 !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1 && !T.drive)
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
@@ -59,6 +61,12 @@ void Host::saveSession() {
         o << "selected\t" << sel_ + 1 << '\n';
         for (int k = 0; k < kTracks; ++k)
             if (tracks_[k].drive) o << "drive\t" << k + 1 << '\t' << tracks_[k].drive << '\n';
+        for (int k = 0; k < kTracks; ++k) {
+            const Track &T = tracks_[k];
+            if (!T.plug) continue;
+            o << "plugin\t" << k + 1 << '\t' << T.plug->name() << '\t' << T.pidx << '\n';
+            for (const auto &kv : T.pset) o << "pset\t" << k + 1 << '\t' << kv.first << '\t' << kv.second << '\n';
+        }
         o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
         for (int k = 0; k < kFxTracks; ++k) {
             const FxTrack &t = fxt_[k];
@@ -93,6 +101,26 @@ void Host::loadSession() {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "plugin") {                      // (after its track line: the settings stay)
+            int k = 0, pi = -1;
+            std::string nm;
+            s >> k >> nm >> pi;
+            std::string err;
+            if (k < 1 || k > kTracks || !setPlugin(k - 1, nm, err) || (pi >= 0 && !plugPreset(k - 1, pi, err)))
+                say("session: plugin " + nm + ": " + err);
+            continue;
+        }
+        if (what == "pset") {
+            int k = 0, v = 0;
+            std::string nm;
+            s >> k >> nm >> v;
+            std::lock_guard<std::mutex> g(mu_);
+            if (k < 1 || k > kTracks || !tracks_[k - 1].plug) continue;
+            Track &T = tracks_[k - 1];
+            T.plug->param(nm, std::clamp(v, 0, 127));
+            T.pset[nm] = std::clamp(v, 0, 127);
             continue;
         }
         if (what == "drive") {
@@ -156,6 +184,7 @@ void Host::loadSession() {
 // SAVE: the first press asks, the second (within 3 s) saves.
 void Host::saveAsk(double nowMs) {
     Track &T = tracks_[sel_];
+    if (T.plug) { pop("SAVE", "NOT FOR PLUGINS YET"); return; }
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
     if (nowMs - saveArmMs_ > 3000.0) {
         saveArmMs_ = nowMs;

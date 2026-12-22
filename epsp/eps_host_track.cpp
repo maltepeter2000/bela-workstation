@@ -131,7 +131,7 @@ void Host::tcRun() {
         std::string n = tcName_;
         while (!n.empty() && n.back() == ' ') n.pop_back();
         tcName_.clear();
-        if (!T.sampler || n.empty()) { pop("RENAME", T.sampler ? "NO NAME" : "TRACK EMPTY"); return; }
+        if (!T.sampler || n.empty()) { pop("RENAME", T.plug ? "NOT FOR PLUGINS" : T.sampler ? "NO NAME" : "TRACK EMPTY"); return; }
         T.sampler->editInstrument().name = n;
         T.name = n;
         changed();
@@ -140,6 +140,7 @@ void Host::tcRun() {
     }
     if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start
         if (T.sampler) trash_.push_back(std::move(T.sampler));
+        plugDrop(sel_);
         const int ch = sel_ + 1;
         T.name.clear(); T.file.clear(); T.index = 0;
         T.channel = ch; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0; T.drive = 0;
@@ -156,6 +157,7 @@ void Host::tcRun() {
         if (to < 0) { pop("DUPLICATE", "NO EMPTY TRACK"); return; }
     }
     if (to == sel_) { pop(kTc[tcPick_], "SAME TRACK"); return; }
+    if (T.plug) { pop(kTc[tcPick_], "NOT FOR PLUGINS"); return; }
     Track &D = tracks_[to];
     std::string err;
     std::unique_ptr<Sampler> made;
@@ -169,6 +171,7 @@ void Host::tcRun() {
         made->setPatch(T.sampler->patch());
     }
     if (D.sampler) trash_.push_back(std::move(D.sampler));
+    plugDrop(to);
     D.sampler = std::move(made);
     D.name = T.name; D.file = T.file; D.index = T.index;
     D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send); D.drive = T.drive;
@@ -179,45 +182,50 @@ void Host::tcRun() {
 
 // ---- Play in EDIT -------------------------------------------------------------------------
 
+void Host::trkNote(int k, int note, int vel) {
+    Track &T = tracks_[k];
+    if (Sampler *s = T.sampler.get()) { if (vel > 0) s->noteOn(note, vel); else s->noteOff(note); }
+    else if (T.plug) T.plug->midi(vel > 0 ? 0x90 : 0x80, note, vel);
+}
+
 void Host::trigger(bool down) {
     if (down) trigger(false);                        // the one before ends first
     const int k = down ? sel_ : trigTrack_;
     if (k < 0) return;
-    Sampler *s = tracks_[k].sampler.get();
+    const bool has = tracks_[k].sampler || tracks_[k].plug;
     const int mode = std::clamp(tracks_[k].trigger, 0, 4);
     if (!down) {
-        if (s) {
-            if (mode == 4) for (int n : kChord) s->noteOff(n);
-            else if (trigNote_ >= 0) s->noteOff(trigNote_);
+        if (has) {
+            if (mode == 4) for (int n : kChord) trkNote(k, n, 0);
+            else if (trigNote_ >= 0) trkNote(k, trigNote_, 0);
         }
         trigTrack_ = -1;
         trigNote_ = -1;
         return;
     }
-    if (!s) return;
+    if (!has) return;
     trigTrack_ = k;
-    if (mode == 4) { for (int n : kChord) s->noteOn(n, 100); return; }
+    if (mode == 4) { for (int n : kChord) trkNote(k, n, 100); return; }
     if (mode == 3) {                                 // ARP: the first now, the rest from tick
         trigStep_ = 0;
         trigNote_ = kArp[0];
-        s->noteOn(trigNote_, 100);
+        trkNote(k, trigNote_, 100);
         trigNextMs_ = nowMs_ + 125.0;
         return;
     }
     static const int kNote[3] = {48, 60, 72};
     trigNote_ = kNote[mode];
-    s->noteOn(trigNote_, 100);
+    trkNote(k, trigNote_, 100);
 }
 
 void Host::trigTick(double nowMs) {
     if (trigTrack_ < 0 || tracks_[trigTrack_].trigger != 3 || nowMs < trigNextMs_) return;
     std::lock_guard<std::mutex> g(mu_);
-    Sampler *s = tracks_[trigTrack_].sampler.get();
-    if (!s) return;
-    if (trigNote_ >= 0) s->noteOff(trigNote_);
+    if (!tracks_[trigTrack_].sampler && !tracks_[trigTrack_].plug) return;
+    if (trigNote_ >= 0) trkNote(trigTrack_, trigNote_, 0);
     trigStep_ = (trigStep_ + 1) % 5;
     trigNote_ = kArp[trigStep_];
-    s->noteOn(trigNote_, 100);
+    trkNote(trigTrack_, trigNote_, 100);
     trigNextMs_ += 125.0;                            // 16ths at 120 BPM
     if (trigNextMs_ < nowMs) trigNextMs_ = nowMs + 125.0;
 }
