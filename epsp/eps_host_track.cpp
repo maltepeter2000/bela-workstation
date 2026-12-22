@@ -142,7 +142,7 @@ void Host::tcRun() {
         if (T.sampler) trash_.push_back(std::move(T.sampler));
         const int ch = sel_ + 1;
         T.name.clear(); T.file.clear(); T.index = 0;
-        T.channel = ch; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0;
+        T.channel = ch; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0; T.drive = 0;
         T.out = kOutWs; T.fx = true; T.mout = 0; T.trigger = 1;
         changed();
         show("TRACK " + std::to_string(sel_ + 1), "DELETED", "EMPTY");
@@ -171,7 +171,7 @@ void Host::tcRun() {
     if (D.sampler) trash_.push_back(std::move(D.sampler));
     D.sampler = std::move(made);
     D.name = T.name; D.file = T.file; D.index = T.index;
-    D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send);
+    D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send); D.drive = T.drive;
     D.out = T.out; D.fx = T.fx; D.trigger = T.trigger;   // MIDI IN / OUT stay the target's
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));

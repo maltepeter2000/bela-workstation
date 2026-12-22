@@ -449,6 +449,29 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         s->setBusOverride(!T.fx ? 3 : T.out == kOutFx1 ? 0 : T.out == kOutDry ? 2 : T.out == kOutAux ? 3 : -1);
         s->processChannels(tc, n);
         any = true;
+        if (T.drive || driveK_[k] > 0.f) {
+            // OVERDRIVE (insert, before volume and pan): the LXR-02 channel distortion
+            // (balticbang fx_core.h, from the LXR-02 firmware's distortion.c, GPL-3.0):
+            // y = (1 + k) x / (1 + k |x|), k = 2 s / (1 - s), s = drive / 127 - 1/128; the shape
+            // glides (one pole, 0.01 a sample at 44.1 kHz) as on the drum channels; on every
+            // bus of the track (its four stereo channels apart, so the effect buses stay)
+            float target = 0.f;
+            if (T.drive) {
+                const float sh = float(T.drive) / 127.f - 0.0078125f;
+                target = 2.f * sh / (1.f - sh);
+            }
+            const float rc = 1.f - std::pow(0.99f, 44100.f / cfg_.sampleRate);
+            float kk = driveK_[k];
+            for (int i = 0; i < n; ++i) {
+                kk += rc * (target - kk);
+                const float a = 1.f + kk;
+                for (int c = 0; c < 8; ++c) {
+                    const float x = tc[c][i];
+                    tc[c][i] = a * x / (1.f + kk * std::fabs(x));
+                }
+            }
+            driveK_[k] = kk < 1e-4f && !T.drive ? 0.f : kk;
+        }
         const float gv = trackGain(T.vol);
         const float gl = (T.pan > 0 ? 1.f - T.pan / 64.f : 1.f) * gv, gr = (T.pan < 0 ? 1.f + T.pan / 64.f : 1.f) * gv;
         for (int t = 0; t < kFxTracks; ++t)          // SEND 1 / 2: the effect tracks

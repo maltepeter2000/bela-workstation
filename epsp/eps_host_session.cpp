@@ -5,7 +5,7 @@
 // the engine) and read at the start: every track gets its instrument and settings back. One line
 // per track, tab-separated:
 //   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
-// plus "selected <n>", "fx <mode> <bank file>" and per effect track
+// plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>" and per effect track
 //   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
 // The instruments themselves are not in it: edits are lost unless saved (also FX track edits).
 //
@@ -48,7 +48,7 @@ void Host::saveSession() {
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.sampler && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
-                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1)
+                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1 && !T.drive)
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
               << '\t' << T.send[1] << '\t' << T.send[2] << '\t' << T.out << '\t' << (T.fx ? 1 : 0) << '\t' << T.mout
@@ -57,6 +57,8 @@ void Host::saveSession() {
               << '\n';
         }
         o << "selected\t" << sel_ + 1 << '\n';
+        for (int k = 0; k < kTracks; ++k)
+            if (tracks_[k].drive) o << "drive\t" << k + 1 << '\t' << tracks_[k].drive << '\n';
         o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
         for (int k = 0; k < kFxTracks; ++k) {
             const FxTrack &t = fxt_[k];
@@ -91,6 +93,13 @@ void Host::loadSession() {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "drive") {
+            int k = 0, v = 0;
+            s >> k >> v;
+            std::lock_guard<std::mutex> g(mu_);
+            if (k >= 1 && k <= kTracks) tracks_[k - 1].drive = std::clamp(v, 0, 127);
             continue;
         }
         if (what == "fxtrack") {
