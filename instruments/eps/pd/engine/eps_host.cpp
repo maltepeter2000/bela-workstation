@@ -395,8 +395,14 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     }
     // never wait on the audio thread: if the control thread holds the lock (a few
     // microseconds for an edit, a swap after a load), this block stays silent
+    // the control thread holds the lock only briefly (a load swaps a pointer, a command its
+    // result): try again for up to 0.3 ms (it runs on another core) before this block stays silent
     std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
-    if (!g.owns_lock()) { ++missed_; return; }
+    if (!g.owns_lock()) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(300);
+        while (!g.try_lock() && std::chrono::steady_clock::now() < until) {}
+        if (!g.owns_lock()) { ++missed_; return; }
+    }
     // the effect on its own core: the block it was given at the end of the last render is done
     // by now (it had a whole block for it); taken here, never waited for
     bool fxGot = false, tGot[kFxTracks] = {false, false};
