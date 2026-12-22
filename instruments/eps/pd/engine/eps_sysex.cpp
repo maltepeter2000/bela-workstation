@@ -13,7 +13,8 @@ constexpr int kResponse = 0x01;
 constexpr int kAck = 0x00, kWait = 0x01, kBadRange = 0x0A, kNak = 0x17;
 constexpr int kPutInstrument = 0x0C, kPutLayer = 0x0D, kPutWsParams = 0x0E, kPutWsData = 0x0F,
               kPutParameter = 0x11, kCreateInstrument = 0x15, kCreateLayer = 0x16, kCreateWs = 0x19,
-              kCopyWs = 0x1B, kDeleteWs = 0x1A, kTruncateWs = 0x1E;
+              kCopyWs = 0x1B, kTruncateWs = 0x1E;
+[[maybe_unused]] constexpr int kDeleteWs = 0x1A;   // (the EPS's code, not sent yet)
 constexpr int kGetInstrument = 0x03, kGetLayer = 0x04, kGetWsParams = 0x05, kGetWsData = 0x06,
               kGetPitchTable = 0x07;
 constexpr uint32_t kLayerLen = 224, kWsHeader = 0x120;                     // in the file
