@@ -345,6 +345,9 @@ void Host::listDir() {
         while (dirent *e = readdir(d)) {
             const std::string n = e->d_name;
             if (n.empty() || n[0] == '.' || n == "esp-cache") continue;
+            // the library's own PLUGINS folder holds the plugins' files (TX81Z ROM): the browser
+            // shows only the PLUGINS above, with the plugins and their presets
+            if (dir_ == cfg_.library && upper(n, 40) == "PLUGINS") continue;
             const std::string p = dir_ + "/" + n;
             if (isDir(p)) dirs.push_back({n + "/", p, 'D', -1});   // folders end in /
             else if (epsFile(n)) files.push_back({n, p, 'F', -1});
