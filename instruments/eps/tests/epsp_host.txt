@@ -640,6 +640,8 @@ lcx 191 77 63
 expect pop 50
 lcx 176 38 127
 expect shown DCO
+wait 100
+picture ../build/epsp-plugrow.pbm
 lcx 191 77 65
 expect pop 8'
 plugin 9 pdoly8 0
