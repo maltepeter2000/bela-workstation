@@ -45,6 +45,7 @@ struct HostConfig {
     bool fxThread = true;         // the effect on its own core (one block later)
     bool fxWait = false;          // render waits for it (offline runs: no block dropped)
     bool compileEffects = true;   // the effect's ESP program as native code (<library>/esp-cache)
+    bool pictureAck = false;      // the next display picture only after the LCXL3 took the last (lcxAck)
 };
 
 // A folder inside an image as the browser names it: <image>/#03/#07 (img: the image, sub "03 07",
@@ -103,6 +104,8 @@ public:
     // The keyboard (Launchkey, Cirklon ...): note, CC 1 / 64, bend, by channel.
     void midi(int status, int d1, int d2);
     // The Launch Control XL 3 (its DAW port); nowMs: a steady clock in ms.
+    // the LCXL3 answered a picture (F0 00 20 29 02 15 09 ... F7): the next may go
+    void lcxAck() { gfxAcked_.store(true); }
     void lcxIn(int status, int d1, int d2, double nowMs);
     void lcxStart();
     // Regularly (every few ms): the surface's timers, the effect's real-time routine.
@@ -286,6 +289,7 @@ private:
     void flush();
     // pictures (eps_host_gfx.cpp)
     bool gfxPending_ = false, gfxShowing_ = false;
+    std::atomic<bool> gfxAcked_{true};      // (cfg_.pictureAck) the device took the last picture
     int gfxKind_ = 0, gfxEnvNow_ = 2;
     std::string gfxTitle_;
     double gfxSentMs_ = 0;

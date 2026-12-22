@@ -20,6 +20,8 @@
 #include "eps_host.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <sys/stat.h>
 
@@ -157,8 +159,14 @@ void Host::plugTurn(int row, int enc, int d) {
     const int v = std::clamp(was + (d > 0 ? by : -by), 0, 127);
     T.plug->nowMs = nowMs_;
     if (gfxTurnMs_ < 0 && (df->row[T.prow + row].pics >> enc & 1)) gfxTurnMs_ = nowMs_;
+    const auto t0 = std::chrono::steady_clock::now();
     T.plug->param(nm, v);
     T.plug->poll();
+    {
+        static int n = 0;
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (ms > 1.0 && n++ < 20) { std::printf("epsp: %s %s took %.1f ms (lock held)\n", T.plug->name().c_str(), nm, ms); std::fflush(stdout); }
+    }
     T.pset[nm] = v;
     changed();
     auto tx = T.plug->ptext.find(nm);
@@ -171,6 +179,15 @@ void Host::plugTick(double nowMs) {
     for (int k = kPlugFirst; k < kTracks; ++k) any = any || tracks_[k].plug;
     if (any) {
         std::lock_guard<std::mutex> g(mu_);
+        const auto held = std::chrono::steady_clock::now();
+        struct Report {                              // how long the lock is held here (log: over 1 ms)
+            std::chrono::steady_clock::time_point t;
+            ~Report() {
+                static int n = 0;
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+                if (ms > 1.0 && n++ < 20) { std::printf("epsp: plugins held the lock %.1f ms\n", ms); std::fflush(stdout); }
+            }
+        } report{held};
         PdObject::tick(nowMs);
         for (int k = kPlugFirst; k < kTracks; ++k) {
             Track &T = tracks_[k];
@@ -179,6 +196,11 @@ void Host::plugTick(double nowMs) {
             T.plug->poll();
             if (T.plug->picNew) {                   // its own picture (envelope ...) on the display
                 T.plug->picNew = false;
+                if (gfxTurnMs_ >= 0 && nowMs - gfxTurnMs_ > 150.0) {
+                    std::printf("epsp: %.1f s: %s drew its picture %.0f ms after the turn\n", nowMs / 1000.0,
+                                T.plug->name().c_str(), nowMs - gfxTurnMs_);
+                    std::fflush(stdout);
+                }
                 if (k == sel_ && lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen && fxSel_ < 0) {
                     std::memcpy(gfxPlugPic_, T.plug->pic, sizeof gfxPlugPic_);
                     gfxKind_ = 8;
