@@ -174,16 +174,23 @@ void Host::gfxCell(const LcxCell &c, const std::string &name, const std::string 
 
 void Host::gfxTick(double nowMs) {
     if (!gfxPending_ || nowMs - gfxSentMs_ < 60.0) return;
+    // one picture at a time: the LCXL3 takes a while for each (1225 bytes); sent faster, they pile
+    // up in its input, the writes wait and the control thread with them (device test 2026-12-22:
+    // seconds of delay, audio blocks skipped). Without an answer the next goes after 400 ms.
+    if (cfg_.pictureAck && !gfxAcked_.load() && nowMs - gfxSentMs_ < 400.0) return;
     // without the lock: the picture only reads what this (the control) thread alone changes, and
     // drawing a long waveform takes a while
     Lcx3::Bytes b;
     gfxPending_ = false;
     gfxSentMs_ = nowMs;
     gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
+    gfxAcked_.store(false);
     send(b);
-    if (gfxTurnMs_ >= 0 && gfxLogs_ < 8) {           // (device test 2026-12-22: the first took ~5 s)
+    // the first 8 and every slow one (device test 2026-12-22: a first picture took ~5 s)
+    if (gfxTurnMs_ >= 0 && (gfxLogs_ < 8 || nowMs - gfxTurnMs_ > 150.0)) {
         ++gfxLogs_;
-        std::printf("epsp: picture %d sent %.0f ms after the turn\n", gfxKind_, nowMs - gfxTurnMs_);
+        std::printf("epsp: %.1f s: picture %d sent %.0f ms after the turn (%u bytes)\n", nowMs / 1000.0, gfxKind_,
+                    nowMs - gfxTurnMs_, unsigned(b.size()));
         std::fflush(stdout);
     }
     gfxTurnMs_ = -1;

@@ -28,6 +28,10 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <deque>
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <thread>
 #include <pthread.h>
 #include <sched.h>
@@ -100,14 +104,22 @@ void autoPorts(Conf &c) {
             if (!isLcx(p.second) && p.second.find("DAW") == std::string::npos) c.keys.push_back(p.first);
 }
 
-// A running MIDI parser over the raw bytes of a port (running status; SysEx skipped).
+// A running MIDI parser over the raw bytes of a port (running status). SysEx: collected (up to
+// 64 bytes) for onSysex, F0 ... F7 included.
 struct Parser {
     int status = 0, need = 0, have = 0, d[2] = {0, 0};
     bool sysex = false;
+    std::vector<uint8_t> sx;
+    std::function<void(const std::vector<uint8_t> &)> onSysex;
     template <class F> void feed(int b, F out) {
-        if (b == 0xF0) { sysex = true; return; }
-        if (b == 0xF7) { sysex = false; return; }
-        if (sysex || b >= 0xF8) return;               // SysEx bytes, real time
+        if (b == 0xF0) { sysex = true; sx.assign(1, 0xF0); return; }
+        if (b == 0xF7) {
+            if (sysex && onSysex) { sx.push_back(0xF7); onSysex(sx); }
+            sysex = false;
+            return;
+        }
+        if (b >= 0xF8) return;                        // real time
+        if (sysex) { if (sx.size() < 64) sx.push_back(uint8_t(b)); return; }
         if (b & 0x80) {
             status = b;
             have = 0;
@@ -170,6 +182,51 @@ private:
 
 std::vector<std::unique_ptr<RawPort>> gKeys;
 std::unique_ptr<RawPort> gLcx;
+
+// The LCXL3's output on a thread of its own: a write can wait while the device is busy (a
+// picture is 1225 bytes and the device takes a while for it); the control thread only queues.
+// A newer picture replaces one still waiting (device test 2026-12-22: pictures piled up, the
+// control thread waited with them, seconds of delay and audio blocks skipped).
+struct LcxWriter {
+    std::mutex mu;
+    std::condition_variable cv;
+    std::deque<std::vector<uint8_t>> q;
+    std::thread th;
+    bool stop = false;
+    static bool picture(const std::vector<uint8_t> &b) {
+        return b.size() > 8 && b[1] == 0x00 && b[2] == 0x20 && b[3] == 0x29 && b[6] == 0x09 && b[7] == 0x35;
+    }
+    void put(const std::vector<uint8_t> &b) {
+        {
+            std::lock_guard<std::mutex> g(mu);
+            if (picture(b))
+                for (auto &w : q) if (picture(w)) { w = b; cv.notify_one(); return; }
+            q.push_back(b);
+        }
+        cv.notify_one();
+    }
+    template <class F> void start(F write) {
+        th = std::thread([this, write] {
+            for (;;) {
+                std::vector<uint8_t> b;
+                {
+                    std::unique_lock<std::mutex> g(mu);
+                    cv.wait(g, [this] { return stop || !q.empty(); });
+                    if (stop && q.empty()) return;
+                    b = std::move(q.front());
+                    q.pop_front();
+                }
+                write(b);
+            }
+        });
+    }
+    ~LcxWriter() {
+        { std::lock_guard<std::mutex> g(mu); stop = true; }
+        cv.notify_one();
+        if (th.joinable()) th.join();
+    }
+};
+std::unique_ptr<LcxWriter> gLcxOut;
 std::thread gControl;
 std::atomic<bool> gRun{false};
 
@@ -191,6 +248,17 @@ void control() {
     }
     std::vector<Parser> keyParsers(gKeys.size());
     Parser lcxParser;
+    lcxParser.onSysex = [](const std::vector<uint8_t> &m) {   // F0 00 20 29 02 15 09 ... F7: a picture taken
+        if (m.size() >= 8 && m[1] == 0x00 && m[2] == 0x20 && m[3] == 0x29 && m[6] == 0x09) gHost->lcxAck();
+        if (gConf.debug) {
+            static int shown = 0;
+            if (shown++ < 50) {
+                std::printf("epsp: <- LCXL3 SysEx");
+                for (size_t i = 0; i < m.size() && i < 16; ++i) std::printf(" %02X", m[i]);
+                std::printf("\n");
+            }
+        }
+    };
     bool started = false;
     const double t0 = nowMs();
     while (gRun.load()) {
@@ -241,6 +309,7 @@ bool setup(BelaContext *context, void *) {
     cfg.maxBlock = int(context->audioFrames);
     cfg.library = gConf.library;
     cfg.session = "/root/eps-native/epsp-session.txt";
+    cfg.pictureAck = true;                           // the LCXL3 answers each picture
     gHost.reset(new eps::Host(cfg));
     gHost->log = [](const std::string &s) { std::printf("epsp: %s\n", s.c_str()); };
     gHost->loadSession();                            // the tracks of the last run
@@ -255,7 +324,8 @@ bool setup(BelaContext *context, void *) {
     gLcx.reset(new RawPort());
     if (!gConf.lcxl3.empty() && gLcx->open(gConf.lcxl3, true)) {
         std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
-        gHost->toSurface = [](const std::vector<uint8_t> &b) {
+        gLcxOut.reset(new LcxWriter());
+        gLcxOut->start([](const std::vector<uint8_t> &b) {
             static int shown = 0, failed = 0;
             const int r = gLcx->write(b);
             if (r != 1 && failed++ < 5) std::printf("epsp: writing to the LCXL3 failed (%d, %u bytes)\n", r, (unsigned)b.size());
@@ -264,7 +334,8 @@ bool setup(BelaContext *context, void *) {
                 for (size_t i = 0; i < b.size() && i < 24; ++i) std::printf(" %02X", b[i]);
                 std::printf(b.size() > 24 ? " ...\n" : "\n");
             }
-        };
+        });
+        gHost->toSurface = [](const std::vector<uint8_t> &b) { gLcxOut->put(b); };
     } else {
         std::printf("epsp: no Launch Control XL 3 (%s)\n", gConf.lcxl3.empty() ? "not found" : gConf.lcxl3.c_str());
         gLcx.reset();
@@ -294,6 +365,7 @@ void cleanup(BelaContext *, void *) {
     gRun.store(false);
     if (gControl.joinable()) gControl.join();
     gKeys.clear();
+    gLcxOut.reset();                                 // (its queue written out first)
     gLcx.reset();
     gHost.reset();
 }
