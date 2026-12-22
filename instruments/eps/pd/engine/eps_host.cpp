@@ -258,9 +258,15 @@ void Host::fxFollow() {
     fxLoaded_ = block;
     fxEdited_ = false;
     espTold_ = false;
-    if (block.empty() || !fx_.m.hasSystem()) return;
+    // what happened, in the IDE's console (to find out why an effect stays silent)
+    if (!fx_.m.hasSystem()) { if (!block.empty()) say("effect: no EPS ROM / OS found in the library, effects off"); return; }
+    if (block.empty()) {
+        say(fxMode_ == 0 ? "effect: FX MODE OFF" : fxMode_ == 1 ? "effect: the instrument has no effect (FX MODE INST)" : "effect: none");
+        return;
+    }
     std::string err;
     if (!fx_.m.load(block.data(), block.size(), err)) say("effect: " + err);
+    else say("effect: " + fx_.m.name() + " (FX MODE " + fxModeText() + ")");
 }
 
 void Host::listDir() {
