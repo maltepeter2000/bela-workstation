@@ -122,7 +122,7 @@ SAN_O = $(patsubst engine/%.cpp,../build/san/%.o,$(ENGINE))
 test: $(MUSASHI_O) $(PLUG_O) $(SAN_O) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	mkdir -p $(FIX)
 	rm -f $(FIX)/*.epsx $(FIX)/*.undo $(FIX)/TEST_SYNTH_A.efe
-	mkdir -p $(FIX)/AFOLDER
+	mkdir -p $(FIX)/AFOLDER $(FIX)/PLUGINS
 	python3 $(TESTDIR)/make_fixtures.py $(FIX)
 	$(CXX) $(SAN) -Iengine -o ../build/test_loader $(TESTDIR)/test_loader.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
 	$(CXX) $(SAN) -Iengine -o ../build/fuzz_loader $(TESTDIR)/fuzz_loader.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)

@@ -572,7 +572,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
                           a == "@mix" || a == "@vol" || a == "@fader" || a == "@legend" || a == "@browse";
         std::unique_lock<std::mutex> g(mu_, std::defer_lock);
         if (!free) g.lock();
-        ctlTarget_ = a == "@cell" || a == "@mix" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
+        ctlTarget_ = a == "@cell" || a == "@mix" || a == "@plug" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
                    : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
         if (a == "@cell") cell(n1, n2, n3);
         else if (a == "@mix") mix(n1, n2, n3);

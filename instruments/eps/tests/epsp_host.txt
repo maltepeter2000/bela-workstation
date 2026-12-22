@@ -635,7 +635,9 @@ wait 100
 expectpeak 0.01 1
 lcx 182 30 2
 expect title T9 JUNO
-expect shown PERFORM
+expect shown VCF / ENV
+lcx 191 77 63
+expect pop 50
 lcx 176 38 127
 expect shown DCO
 lcx 191 77 65

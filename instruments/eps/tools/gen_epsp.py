@@ -349,7 +349,17 @@ def plugin_rows():
     # tx81zn~ takes `n <macro> <0-127>` too), then the rows of tx81z_params in Stereoping order
     perform = [n for n, _, pg in FM.MACROS if pg == 0]
     assert len(perform) == 8 and perform[0] == "moda", perform
-    return {"juno": J.CC_ROWS, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
+    # juno in epsp: filter and envelope first, then the rest of the patch, then setup (Peter,
+    # 2026-12-22: the order of juno~'s pages of 2026-11-20, without the shared PERFORM page)
+    juno = [("VCF / ENV", ["cutoff", "res", "env", "attack", "decay", "sustain", "release", "chorus"]),
+            ("DCO", ["range", "pulse", "saw", "sub", "noise", "pwm", "pwmmode", "dcolfo"]),
+            ("LFO / VCF / VCA", ["lforate", "lfodelay", "vcflfo", "kybd", "envpol", "hpf", "level", "vcamode"]),
+            ("SETUP", ["volume", "tune", "bend", "octave", "vellevel", "velcutoff", "model"]),
+            ("VOICES", ["calibrate", "chorusnoise", "assign", "detune"])]
+    have = {n for _, ns in J.CC_ROWS for n in ns}
+    mine = [n for _, ns in juno for n in ns]
+    assert set(mine) == have and len(mine) == len(set(mine)), (have ^ set(mine))
+    return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
 
 
 # The area colours of the plugins' rows, as eps~ EDIT (engine/eps_surface.cpp, palette of
@@ -357,7 +367,7 @@ def plugin_rows():
 # magenta envelopes, sky modulation, cyan effects, teal setup
 W, Y, G, A, M, S, C, T = 1, 4, 5, 13, 12, 14, 6, 11
 ROW_AREAS = {
-    "juno": {"PERFORM": W, "DCO": Y, "ENV / VCA": M, "LFO / VCF": S, "SETUP": T, "VOICES": T},
+    "juno": {"VCF / ENV": G, "DCO": Y, "LFO / VCF / VCA": S, "SETUP": T, "VOICES": T},
     "tx81z": {"PERFORM": W, "LEVEL / WAVE": Y, "COARSE / FINE": Y, "LFO / ATTACK": M, "DECAY 1 / D1 LEVEL": M,
               "VOICE / VELOCITY": T, "DECAY 2 / RELEASE": M, "LFO+ / RATE SCALE": S, "FIXED / LEVEL SCALE": Y,
               "DETUNE / AM": Y, "EG SHIFT / BIAS": M, "MOD / WHEEL": S},
