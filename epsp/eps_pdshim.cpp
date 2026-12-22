@@ -183,6 +183,14 @@ void atom_string(const t_atom *a, char *buf, unsigned int size) {
     std::snprintf(buf, size, "%s", t.c_str());
 }
 
+// The signatures are Pd's (m_pd.h): the last named parameter is a t_atomtype, an enum that
+// va_start is handed as Pd's own m_class.c does. Its promoted type is int on every target Pd
+// runs on, so the arguments are read right; clang's -Wvarargs only warns about the standard's
+// letter, and is quiet here.
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wvarargs"
+#endif
 t_class *class_new(t_symbol *name, t_newmethod newm, t_method freem, size_t size, int flags, t_atomtype arg1, ...) {
     t_class *c = new t_class();
     c->name = name;
@@ -211,6 +219,9 @@ void class_addmethod(t_class *c, t_method fn, t_symbol *sel, t_atomtype arg1, ..
     c->methods.push_back({sel, fn, argSpec(arg1, ap)});
     va_end(ap);
 }
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 void class_doaddfloat(t_class *c, t_method fn) { c->floatm = fn; }
 #undef class_addlist
 #undef class_addanything
