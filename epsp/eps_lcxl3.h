@@ -102,6 +102,7 @@ public:
     const LcxCell &cell(int row, int enc) const { return kLcxMenus[menu].cell[row][enc]; }
     static int findMenu(const char *id);   // -1 = none
     int padMenu(int pad) const;            // EDIT: the menu a pad opens (-1 none)
+    static int firstEnvPad();              // the pad of ENV1 (ENV2, ENV3 follow)
     int group() const { return track / 8; }
     // LED colours of the 16 pads and the 24 encoder rings, RGB 0..127
     struct Rgb { int r, g, b; };
