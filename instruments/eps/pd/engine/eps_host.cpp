@@ -316,6 +316,7 @@ void Host::listDir() {
     if (dir_.compare(0, plugRoot().size(), plugRoot()) == 0) {   // PLUGINS (not on disk)
         plugBrowse(items_);
         if (items_.size() > 1) pick_ = 1;
+        if (items_.size() > 2 && items_[1].name == "RANDOM/") pick_ = 2;   // the first preset chosen
         return;
     }
     if (dir_ == perfRoot()) {                       // PERFS: INIT and the performances
@@ -430,6 +431,17 @@ void Host::browseOpen() {
         say((it.path.empty() ? "init performance" : "performance " + it.name));
         std::lock_guard<std::mutex> g(mu_);
         show("PERFS", it.path.empty() ? "INIT" : it.name, "LOADED");
+        return;
+    }
+    if (it.kind == 'R') {                            // RANDOM/<kind>: every OPEN a new patch
+        if (sel_ < kPlugFirst) {
+            show("TRACK " + std::to_string(sel_ + 1), "PLUGINS", "TRACKS 9-16 ONLY");
+            browseSaid_ = true;
+            return;
+        }
+        static unsigned count = 0;
+        const unsigned seed = unsigned(nowMs_ * 7.0) * 2654435761u + ++count * 40503u;
+        if (!setPlugin(sel_, it.path, err) || !plugRandom(sel_, it.index, seed, err)) say(err);
         return;
     }
     if (it.kind == 'Q') {                            // a plugin's preset: into the selected track

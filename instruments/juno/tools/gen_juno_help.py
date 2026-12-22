@@ -107,6 +107,8 @@ MESSAGES = [
     "preset n: a factory preset, read only.",
     "user n: a slot of the user bank, 0 to 55.",
     "init: a plain sawtooth patch to start from.",
+    "random kind [seed]: a patch by chance: pluck, bass, lead,",
+    "  brass, pad, strings, total. The same seed, the same patch.",
     "reload: the same patch again, edits dropped.",
     "store n: the playing patch into user slot n, in memory.",
     "  Without n: the user slot chosen or stored last.",

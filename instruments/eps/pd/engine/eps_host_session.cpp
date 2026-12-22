@@ -8,7 +8,8 @@
 // plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>", per effect track
 //   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
 //   fxnative <k 1-2> <type 1-4> <preset> <place of each control...>   (after its fxtrack line)
-// and per plugin track "plugin <k> <name> <preset, -1 none>" and "pset <k> <parameter> <0-127>"
+// and per plugin track "plugin <k> <name> <preset, -1 none>", "prand <k> <kind> <seed>" (a random
+// patch) and "pset <k> <parameter> <0-127>"
 // (the parameters turned since the preset)
 // The instruments themselves are not in it: edits are lost unless saved (also FX track edits).
 //
@@ -165,6 +166,7 @@ std::string Host::sessionText(const std::map<int, std::string> *work) {
             const Track &T = tracks_[k];
             if (!T.plug) continue;
             o << "plugin\t" << k + 1 << '\t' << T.plug->name() << '\t' << T.pidx << '\n';
+            if (T.prkind >= 0) o << "prand\t" << k + 1 << '\t' << T.prkind << '\t' << T.prseed << '\n';
             for (const auto &kv : T.pset) o << "pset\t" << k + 1 << '\t' << kv.first << '\t' << kv.second << '\n';
         }
         o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
@@ -226,6 +228,14 @@ void Host::loadState(const std::string &path, bool perf) {
             std::string err;
             if (k < 1 || k > kTracks || !setPlugin(k - 1, nm, err) || (pi >= 0 && !plugPreset(k - 1, pi, err)))
                 say("session: plugin " + nm + ": " + err);
+            continue;
+        }
+        if (what == "prand") {                       // a random patch: the same seed, the same patch
+            int k = 0, kind = -1;
+            unsigned seed = 0;
+            s >> k >> kind >> seed;
+            std::string err;
+            if (k >= 1 && k <= kTracks && !plugRandom(k - 1, kind, seed, err)) say("session: random: " + err);
             continue;
         }
         if (what == "pset") {

@@ -19,6 +19,7 @@
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 //   peakreset                                   expectpeak from here on
 //   plugin <track 9-16> <name|-> [preset]       a plugin (juno tx81z pdoly8) into a track
+//   random <track 9-16> <kind 0-6> <seed>       a random patch (PLUCK BASS LEAD BRASS PAD STRINGS TOTAL)
 // $LIB in a line: the library folder.
 #include <cmath>
 #include <cstdio>
@@ -160,6 +161,12 @@ int main(int argc, char **argv) {
                 std::printf("line %d: plugin: %s\n", ln, err.c_str());
                 ++bad;
             }
+        } else if (cmd == "random") {              // random <track 9-16> <kind 0-6> <seed>
+            int t = 0, k = 0;
+            unsigned seed = 1;
+            std::string err;
+            s >> t >> k >> seed;
+            if (!host.plugRandom(t - 1, k, seed, err)) { std::printf("line %d: random: %s\n", ln, err.c_str()); ++bad; }
         } else if (cmd == "expectpeak") {
             float lo = 0, hi = 0, pk = 0;
             s >> lo >> hi;

@@ -49,6 +49,7 @@ void Host::plugDrop(int k) {
     if (!T.plug) return;
     plugTrash_.push_back(std::move(T.plug));
     T.pidx = -1;
+    T.prkind = -1;
     T.prow = 0;
     T.pset.clear();
     T.name.clear();
@@ -75,6 +76,24 @@ bool Host::setPlugin(int k, const std::string &name, std::string &err) {
     return true;
 }
 
+// RANDOM/<kind>: a new patch by chance (the seed kept: the session gets the same one back)
+bool Host::plugRandom(int k, int kind, unsigned seed, std::string &err) {
+    if (k < kPlugFirst || k >= kTracks) { err = "TRACKS 9-16 ONLY"; return false; }
+    std::lock_guard<std::mutex> g(mu_);
+    Track &T = tracks_[k];
+    if (!T.plug) { err = "no plugin"; return false; }
+    T.plug->nowMs = nowMs_;
+    T.plug->random(kind, seed);
+    T.pidx = -1;
+    T.prkind = kind;
+    T.prseed = seed;
+    T.pset.clear();
+    T.name = T.plug->shown;
+    if (k == sel_) showMenu();
+    changed();
+    return true;
+}
+
 bool Host::plugPreset(int k, int i, std::string &err) {
     if (k < kPlugFirst || k >= kTracks) { err = "TRACKS 9-16 ONLY"; return false; }
     std::lock_guard<std::mutex> g(mu_);
@@ -83,6 +102,7 @@ bool Host::plugPreset(int k, int i, std::string &err) {
     T.plug->nowMs = nowMs_;
     T.plug->preset(i);
     T.pidx = i;
+    T.prkind = -1;
     T.pset.clear();
     if (!T.plug->shown.empty()) T.name = T.plug->shown;
     if (k == sel_) showMenu();
@@ -224,7 +244,14 @@ void Host::plugBrowse(std::vector<Item> &out) const {
         for (const std::string &n : Plugin::names()) out.push_back({upperOf(n) + "/", root + "/" + n, 'D', -1});
         return;
     }
-    const std::string p = dir_.substr(root.size() + 1);
+    std::string p = dir_.substr(root.size() + 1);
+    const size_t sl = p.find('/');
+    if (sl != std::string::npos) {                   // <plugin>/RANDOM: the kinds ('R', index = kind)
+        const std::string nm = p.substr(0, sl);
+        for (size_t i = 0; i < Plugin::randomKinds().size(); ++i) out.push_back({Plugin::randomKinds()[i], nm, 'R', int(i)});
+        return;
+    }
+    out.push_back({"RANDOM/", dir_ + "/RANDOM", 'D', -1});   // first: a patch by chance
     const std::vector<std::string> ps = Plugin::presetList(p);
     for (size_t i = 0; i < ps.size(); ++i) out.push_back({ps[i], p, 'Q', int(i)});
 }

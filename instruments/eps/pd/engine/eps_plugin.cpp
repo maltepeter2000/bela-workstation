@@ -1,6 +1,7 @@
 // eps_plugin — a plugin of a plugin track (see eps_plugin.h).
 #include "eps_plugin.h"
 
+#include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -105,6 +106,22 @@ void Plugin::preset(int i) {
     } else if (i >= 0 && i < 64) obj_->send(std::string("dump ") + kP8Factory[i]);
     if (i >= 0 && i < int(presets_.size())) shown = presets_[size_t(i)];
     if (name_ == "tx81z") code_ = shown;
+    if (name_ != "pdoly8") askAll();
+}
+
+const std::vector<std::string> &Plugin::randomKinds() {
+    static const std::vector<std::string> k = {"PLUCK", "BASS", "LEAD", "BRASS", "PAD", "STRINGS", "TOTAL"};
+    return k;
+}
+
+void Plugin::random(int kind, unsigned seed) {
+    const auto &k = randomKinds();
+    if (kind < 0 || kind >= int(k.size())) return;
+    std::string w = k[size_t(kind)];
+    for (char &c : w) c = char(std::tolower(static_cast<unsigned char>(c)));
+    obj_->send("random " + w + " " + std::to_string(seed % 16000000u + 1u));   // (a float: exact below 2^24)
+    shown = "RANDOM " + k[size_t(kind)];
+    if (name_ == "tx81z") code_.clear();
     if (name_ != "pdoly8") askAll();
 }
 
