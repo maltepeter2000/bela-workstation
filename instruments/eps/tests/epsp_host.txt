@@ -347,7 +347,11 @@ expect pop CHORD C3 M7
 lcx 182 63 127
 lcx 176 38 127
 lcx 182 63 0
-expect title TRACK 1  1-8
+expect title TRACK 1
+# the name view: a track pad shows TRACK n, the name, the instrument (engine / plugin)
+lcx 176 37 127
+expect title TRACK 1
+expect value EPS
 # Shift + Record twice: DUPLICATE; Play runs it (track 2 holds a copy already: into track 3)
 lcx 182 63 127
 lcx 176 118 127

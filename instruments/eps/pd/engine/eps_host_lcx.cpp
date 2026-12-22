@@ -58,6 +58,7 @@ void Host::show(const std::string &title, const std::string &name, const std::st
     shownTitle = up(title, 20);
     shownName = up(name, 20);
     shownValue = up(value, 20);
+    if (popShown_ || lcx_.mode == Lcx3::Track) send(Lcx3::layout(Lcx3::kOverlay, 0));   // the overlay away
     popShown_ = false;
     gfxShowing_ = false;
     gfxPending_ = false;
@@ -71,13 +72,29 @@ void Host::show(const std::string &title, const std::string &name, const std::st
 // The device's own display of each fader and encoder: title, name and value, shown by the
 // device while that control moves (it would else show its bare number). Filled for the page
 // under the fingers; turning a control sends its new value (pop).
+bool Host::ctlPicture(int t) const {
+    const int k = t - Lcx3::kEncoderTarget;
+    if (k < 0 || k >= 24 || lcx_.mode != Lcx3::Edit || lcx_.cmdOpen) return false;
+    const int r = k / 8, e = k % 8;
+    if (lcx_.plugRows > 0) {
+        const Track &T = tracks_[sel_];
+        const PlugDef *d = T.plug ? T.plug->def() : nullptr;
+        const int row = T.prow + r;
+        return d && row < d->rows && (d->row[row].pics >> e & 1);
+    }
+    return gfxKind(lcx_.cell(r, e)) != 0;
+}
+
 void Host::labelControls() {
     const bool track = lcx_.mode == Lcx3::Track;
     const std::string title = track ? "TRACK " + std::to_string(sel_ + 1)
                                     : std::string(lcx_.cmdOpen ? "CMD " : "") + lcx_.current().title;
     auto label = [&](int t, const std::string &name, const std::string &value) {
         ctlName_[t] = up(name, 16);
-        send(Lcx3::layout(t, Lcx3::kControlShow));
+        // a control whose turning draws a picture: arrangement 0 (no display of its own), so the
+        // picture on the stationary display stays visible while turning (it carries name and value)
+        ctlPic_[t] = ctlPicture(t);
+        send(Lcx3::layout(t, ctlPic_[t] ? Lcx3::kControlNone : Lcx3::kControlShow));
         send(Lcx3::text(t, 0, up(title, 16)));
         send(Lcx3::text(t, 1, ctlName_[t]));
         send(Lcx3::text(t, 2, up(value, 16)));
@@ -112,6 +129,7 @@ void Host::pop(const std::string &name, const std::string &value) {
         const int t = ctlTarget_;
         popName = up(name, 20);
         popValue = up(value, 20);
+        if (t < 64 && ctlPic_[t]) return;            // (its picture shows it)
         const std::string n = up(name, 16);
         if (n != ctlName_[t]) { ctlName_[t] = n; send(Lcx3::text(t, 1, n)); }
         send(Lcx3::text(t, 2, up(value, 16)));
@@ -135,9 +153,11 @@ void Host::showMenu() {
     const std::string inst = T.sampler || T.plug ? T.name : "EMPTY";
     plugSurface();
     if (lcx_.mode == Lcx3::Track) {
-        static const char *const kPage[4] = {"SENDS", "INSERTS", "PAN MIDI", "OUTPUT FX"};
-        show("TRACK " + std::to_string(sel_ + 1) + (lcx_.group() ? "  9-16" : "  1-8"), inst,
-             kPage[std::clamp(lcx_.mixPage, 0, 3)]);
+        // the name view (Peter 2026-12-22): TRACK n, the name, the instrument (engine or plugin);
+        // a turned control shows its value on its own display, a track pad brings this back
+        static const char *const kE[3] = {"EPS", "CLASSIC", "MIRAGE"};
+        const std::string kind = T.plug ? up(T.plug->name(), 20) : T.sampler ? kE[std::clamp(T.sampler->engine(), 0, 2)] : "";
+        show("TRACK " + std::to_string(sel_ + 1), inst, kind);
         labelControls();
         return;
     }
@@ -632,6 +652,10 @@ void Host::lcxDo(const Lcx3::Out &o) {
         } else if (a == "@menu" || a == "@mode" || a == "@mixpage") {
             fit();
             showMenu();
+            if (a == "@mixpage" && lcx_.mode == Lcx3::Track) {
+                static const char *const kPage[4] = {"SENDS", "INSERTS", "PAN MIDI", "OUTPUT FX"};
+                pop("MIXER PAGE", kPage[std::clamp(lcx_.mixPage, 0, 3)]);
+            }
             const char *id = lcx_.current().id;          // sampling ends with another menu
             if (lcx_.mode != Lcx3::Edit || (std::strcmp(id, "SAMPLE") && std::strcmp(id, "SAMPLEOPT"))) recOff();
         }

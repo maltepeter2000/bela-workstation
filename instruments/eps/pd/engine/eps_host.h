@@ -167,6 +167,8 @@ private:
     bool popShown_ = false;              // the overlay has its arrangement and name
     int ctlTarget_ = -1;                 // the control that moved (its display target), -1 none
     std::string ctlName_[64];            // the name each control's own display has
+    bool ctlPic_[64] = {};               // a control with a picture: no display of its own (the picture shows it)
+    bool ctlPicture(int target) const;
     void labelControls();
     // command pages (eps_host_cmd.cpp)
     std::string cmdMenu_;

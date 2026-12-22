@@ -407,6 +407,17 @@ TX_OP_LABELS = {"out": "LEVEL", "osw": "WAVE", "crs": "COARSE", "fin": "FINE", "
                 "sh": "EG SHIFT", "ebs": "EG BIAS"}
 
 
+# The parameters a plugin draws a picture for (its gfx_kind: envelope, wave, filter, LFO): their
+# encoders get no text display of their own while turned, the picture shows name and value
+# (Peter 2026-12-22: the envelope only came after letting go)
+PLUG_PICTURES = {
+    "juno": {"attack", "decay", "sustain", "release", "cutoff", "res", "hpf",
+             "pulse", "saw", "sub", "pwm", "pwmmode", "noise"},
+    "tx81z": {"alg", "fb"} | {f"{p}{k}" for p in ("ar", "d1r", "d2r", "rr", "d1l", "osw") for k in "1234"},
+    "pdoly8": {"env1", "env2", "env3", "har1", "har2", "cut", "res", "mgr", "mgd", "mgw", "mgk"},
+}
+
+
 def plug_label(plugin, name):
     """the readable name of a plugin parameter (PLUG_LABELS, tx81z operators TX_OP_LABELS)"""
     if not name:
@@ -452,7 +463,8 @@ def write_rows_header(path):
          "// eight parameter names each (the names of `n <name> <0-127>`), \"\" = none.",
          "#pragma once",
          "// labels: the readable names (gen_epsp.py PLUG_LABELS), at most 10 characters",
-         "struct PlugRow { const char *title; const char *names[8]; const char *labels[8]; };",
+         "// pics: bit e set = parameter e draws a picture (gen_epsp.py PLUG_PICTURES)",
+         "struct PlugRow { const char *title; const char *names[8]; const char *labels[8]; int pics; };",
          "// colour: pad colour of each row by its area (palette of launchkey_firmware, ROW_AREAS)",
          "struct PlugDef { const char *name; int rows; PlugRow row[14]; int colour[14]; };",
          "static const PlugDef kPlugDefs[] = {"]
@@ -462,7 +474,8 @@ def write_rows_header(path):
         for title, names in rs:
             ns = list(names) + [None] * (8 - len(names))
             cells.append("{\"" + title + "\", {" + ", ".join(f'"{n or ""}"' for n in ns) + "}, {"
-                         + ", ".join(f'"{plug_label(nm, n)}"' for n in ns) + "}}")
+                         + ", ".join(f'"{plug_label(nm, n)}"' for n in ns) + "}, "
+                         + str(sum(1 << e for e, n in enumerate(ns) if n and n in PLUG_PICTURES.get(nm, ()))) + "}")
         cs = (colours.get(nm, []) + [0] * 14)[:14]
         L.append(f'    {{"{nm}", {len(rs)}, {{' + ", ".join(cells) + "}, {" + ", ".join(map(str, cs)) + "}},")
     L.append("};")
