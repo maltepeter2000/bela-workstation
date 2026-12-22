@@ -122,7 +122,7 @@ void Host::plugLabels(const std::function<void(int, const std::string &, const s
             if (!*nm) { label(t, "-", ""); continue; }
             auto it = T.plug->ptext.find(nm);
             auto iv = T.plug->pval.find(nm);
-            label(t, upperOf(nm), it != T.plug->ptext.end() && !it->second.empty() ? it->second
+            label(t, d->row[row].labels[e], it != T.plug->ptext.end() && !it->second.empty() ? it->second
                                   : iv != T.plug->pval.end() ? std::to_string(iv->second) : "");
         }
 }
@@ -137,7 +137,7 @@ void Host::plugRowSel(int i) {
     plugShow();
     // the preview: the row's 8 parameters on the display
     const PlugDef *d = T.plug->def();
-    for (int e = 0; e < 8; ++e) gfxNames_[e] = d->row[T.prow].names[e];
+    for (int e = 0; e < 8; ++e) gfxNames_[e] = d->row[T.prow].labels[e];
     gfxKind_ = 7;
     gfxTitle_ = upperOf(T.plug->name()) + " " + d->row[T.prow].title;
     if (gfxTitle_.size() > 21) gfxTitle_.resize(21);
@@ -161,7 +161,7 @@ void Host::plugTurn(int row, int enc, int d) {
     T.pset[nm] = v;
     changed();
     auto tx = T.plug->ptext.find(nm);
-    pop(upperOf(nm), tx != T.plug->ptext.end() && !tx->second.empty() ? tx->second : std::to_string(v));
+    pop(df->row[T.prow + row].labels[enc], tx != T.plug->ptext.end() && !tx->second.empty() ? tx->second : std::to_string(v));
 }
 
 // every tick: the plugins' clocks and what they report (names, values)
@@ -176,6 +176,14 @@ void Host::plugTick(double nowMs) {
             if (!T.plug) continue;
             T.plug->nowMs = nowMs;
             T.plug->poll();
+            if (T.plug->picNew) {                   // its own picture (envelope ...) on the display
+                T.plug->picNew = false;
+                if (k == sel_ && lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen && fxSel_ < 0) {
+                    std::memcpy(gfxPlugPic_, T.plug->pic, sizeof gfxPlugPic_);
+                    gfxKind_ = 8;
+                    gfxPending_ = true;
+                }
+            }
             if (!T.plug->shown.empty() && T.plug->shown != T.name) {
                 T.name = T.plug->shown;
                 if (k == sel_ && lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen) plugShow();

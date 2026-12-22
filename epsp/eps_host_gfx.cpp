@@ -43,6 +43,7 @@ int Host::gfxEnv(const LcxCell &c) const {
 void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out) {
     lkg_t g;
     lkg_clear(&g, title.c_str());
+    if (kind == 8) std::memcpy(g.fb, gfxPlugPic_, sizeof g.fb);   // a plugin's own picture, title and all
     const Sampler *s = tracks_[sel_].sampler.get();
     const WaveSample *w = nullptr;
     if (s) {
