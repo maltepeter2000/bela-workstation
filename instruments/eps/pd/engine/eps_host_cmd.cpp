@@ -1,7 +1,10 @@
 // eps_host_cmd — the command pages of the native host (Shift + menu pad on the LCXL3), in the
 // order Peter set on 2026-12-21 (epsp-kommandos-2026-12-21.txt): everything that changes sample
 // data under WAVE, in groups (Page Up / Down), the command on R1 E1, its parameters on E2-E8.
-// Play runs it; then Track < / > compare OLD / NEW, Play keeps, Shift + Play cancels.
+// Play runs it. What it shows (Peter, 2026-12-22, claude/epsp-command-feedback.md): commands that
+// change how a wavesample sounds give OLD / NEW (Track < / > compare, Play keeps, Shift + Play
+// cancels); those that only make, copy, trim or append are done at once with a confirmation;
+// deleting or replacing something asks first ("...?  PLAY = YES", Shift + Play: no).
 // Every command of the list is native (MAKE SCALE last, 2026-12-21; REDUCE TO SIMPLE dropped:
 // there is no SIMPLE instrument any more, Peter 2026-12-22).
 #include "eps_host.h"
@@ -353,6 +356,7 @@ void Host::cmd(const std::vector<std::string> &w) {
     if (w.size() < 2) return;
     const std::string &a = w[1];
     auto num = [&](size_t i) { return i < w.size() ? std::atoi(w[i].c_str()) : 0; };
+    if (a != "run") cmdAsk_ = -1;                     // anything but Play: the question is off
     if (a == "open") {
         if (cmdOld_) cmdEnd(false);
         cmdMenu_ = w.size() > 2 ? w[2] : "";
@@ -396,7 +400,33 @@ void Host::cmd(const std::vector<std::string> &w) {
         if (old != cmdShowingOld_) { std::swap(tracks_[sel_].sampler, cmdOld_); cmdShowingOld_ = old; }
         cmdShow();
     } else if (a == "keep") cmdEnd(true);
-    else if (a == "cancel") { cmdEnd(false); showMenu(); }
+    else if (a == "cancel") {
+        const bool had = cmdOld_ != nullptr;
+        cmdEnd(false);
+        showMenu();
+        if (had) pop("COMMAND", "OLD KEPT");
+    }
+}
+
+// The question a command asks before it runs, "" none (lock held).
+std::string Host::cmdQuestion() {
+    const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
+    if (!c) return "";
+    const Track &T = tracks_[sel_];
+    const Sampler *s = T.sampler.get();
+    if (c->wave == int(WaveCmd::DeleteWs) && s) return "DELETE WS " + std::to_string(editor_.wsPosition(s->instrument())) + "?";
+    if (c->wave == int(WaveCmd::DeleteLayer) && s) return "DELETE LAYER " + std::to_string(editor_.layer + 1) + "?";
+    if (c->wave == sp(kInstNew) && s) return "REPLACE " + T.name + "?";
+    if (c->wave == sp(kInstCopy) && s && toTrack_ != sel_ && tracks_[toTrack_].sampler)
+        return "REPLACE TRACK " + std::to_string(toTrack_ + 1) + "?";
+    if (c->wave == sp(kInstDelete) && s) return "DELETE " + T.name + "?";
+    if (c->wave == sp(kFxDelInst) && s) return "DELETE INST EFFECT?";
+    if (c->wave == sp(kPtCopy) && s && toTrack_ != sel_ && tracks_[toTrack_].sampler) {
+        const Instrument &d = tracks_[toTrack_].sampler->instrument();
+        for (int l = 0; l < int(d.layers.size()); ++l)
+            if (layerPitchTable(d, l) >= 0) return "REPLACE TABLE TRACK " + std::to_string(toTrack_ + 1) + "?";
+    }
+    return "";
 }
 
 // Called without the lock: the command runs on a copy (seconds for some), only the swap of the
@@ -407,6 +437,16 @@ void Host::cmdRun() {
     Sampler *s = tracks_[sel_].sampler.get();
     if (!c || cmdOld_) return;
     if (c->wave == -1) { pop(c->name, "NOT YET"); return; }
+    {   // deleting or replacing: asked first, the second Play runs it
+        const std::string q = cmdQuestion();
+        if (!q.empty() && !(cmdAsk_ == cmdPick_ && cmdAskMenu_ == cmdMenu_)) {
+            cmdAsk_ = cmdPick_;
+            cmdAskMenu_ = cmdMenu_;
+            show(std::string("CMD ") + c->group, q, "PLAY = YES");
+            return;
+        }
+        cmdAsk_ = -1;
+    }
     if (c->wave <= -2 && c->wave != sp(kChop)) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
@@ -416,6 +456,13 @@ void Host::cmdRun() {
     const int layer = editor_.layer, engine = s->engine(), patch = s->patch();
     const WaveArgs args = wargs_;
     const int k = sel_, chopSens = rec_.chopSens, chopLimit = rec_.chopLimit;
+    const int oldPos = editor_.wsPosition(base), oldLayer = editor_.layer;
+    const WaveCmd wc = WaveCmd(c->wave);
+    // made, copied, trimmed, appended, deleted: done at once (the sound of what was there stays)
+    const bool direct = c->wave == sp(kChop) || wc == WaveCmd::NewWs || wc == WaveCmd::CopyWs || wc == WaveCmd::DeleteWs ||
+                        wc == WaveCmd::CopyParams || wc == WaveCmd::Truncate || wc == WaveCmd::Splice ||
+                        wc == WaveCmd::NewLayer || wc == WaveCmd::CopyLayer || wc == WaveCmd::DeleteLayer;
+    int chopCount = 0;
     g.unlock();
     std::string err;
     std::vector<uint8_t> file;
@@ -433,6 +480,7 @@ void Host::cmdRun() {
                               o->pcm.begin() + std::min<size_t>(size_t(w.sampleEnd) + 1, o->pcm.size()));
             int count = 0;
             const int first = pcm.size() < 64 ? 0 : placeChop(base, -1, false, pcm, w.sampleRateIndex, w.rootNote, chopSens, chopLimit, count, err);
+            chopCount = count;
             if (first > 0) {
                 sel = first;
                 for (size_t l = 0; l < base.layers.size(); ++l)
@@ -454,6 +502,37 @@ void Host::cmdRun() {
     g.lock();
     if (!ok || k != sel_ || cmdOld_) {
         show(std::string("CMD ") + c->group, c->name, up20(err.empty() ? "FAILED" : err));
+        return;
+    }
+    if (direct) {                                    // done: a confirmation, no OLD / NEW
+        trash_.push_back(std::move(tracks_[sel_].sampler));
+        tracks_[sel_].sampler = std::move(made);
+        editor_.layer = wc == WaveCmd::CopyWs ? wargs_.toLayer : selLayer;
+        editor_.ws = sel;
+        const Instrument &now = tracks_[sel_].sampler->instrument();
+        editor_.fit(now);
+        fit();
+        changed();
+        const std::string ws = "WS " + std::to_string(editor_.wsPosition(now));
+        std::string done;
+        char b[32];
+        if (c->wave == sp(kChop)) done = "LAYER " + std::to_string(editor_.layer + 1) + ": " + std::to_string(chopCount) + " SLICES";
+        else switch (wc) {
+            case WaveCmd::NewWs: done = ws + " CREATED"; break;
+            case WaveCmd::CopyWs: done = "COPIED TO LAYER " + std::to_string(wargs_.toLayer + 1); break;
+            case WaveCmd::DeleteWs: done = "WS " + std::to_string(oldPos) + " DELETED"; break;
+            case WaveCmd::CopyParams: done = "COPIED TO WS " + std::to_string(args.toWs); break;
+            case WaveCmd::Truncate:
+                std::snprintf(b, sizeof b, "TRUNCATED, FREE %.0f%%", 100.0 * double(freeWords(now)) / double(kSampleMemoryWords));
+                done = b;
+                break;
+            case WaveCmd::Splice: done = "SPLICED TO WS " + std::to_string(args.toWs); break;
+            case WaveCmd::NewLayer: done = "LAYER " + std::to_string(editor_.layer + 1) + " CREATED"; break;
+            case WaveCmd::CopyLayer: done = "COPIED TO LAYER " + std::to_string(editor_.layer + 1); break;
+            case WaveCmd::DeleteLayer: done = "LAYER " + std::to_string(oldLayer + 1) + " DELETED"; break;
+            default: done = "DONE"; break;
+        }
+        show(std::string("CMD ") + c->group, c->name, done);
         return;
     }
     // NEW plays; the old one waits for OLD / KEEP / CANCEL
@@ -478,7 +557,8 @@ void Host::cmdEnd(bool keep) {
     lcx_.status.cmd = 0;
     if (Sampler *s = tracks_[sel_].sampler.get()) editor_.fit(s->instrument());
     fit();
-    if (keep) cmdShow();
+    changed();
+    if (keep) { cmdShow(); pop("COMMAND", "NEW KEPT"); }
 }
 
 // The envelope templates: the ROM's (when the ROM is there), then eps~'s own.
@@ -529,7 +609,7 @@ void Host::cmdSpecial(int id, const char *name) {
             envPrev_ = before;                       // RESTORE swaps back
             envPrevSet_ = true;
             changed();
-            pop(name, id == kEnvPaste ? "ENV" + std::to_string(toEnv_ + 1) : id == kEnvRestore ? "RESTORED" : cmdArgText(0));
+            pop(name, id == kEnvPaste ? "PASTED TO ENV" + std::to_string(toEnv_ + 1) : id == kEnvRestore ? "RESTORED" : cmdArgText(0));
             return;
         }
         case kEnvCopy: {
@@ -568,7 +648,8 @@ void Host::cmdSpecial(int id, const char *name) {
             else tracks_[k].file = T.file, tracks_[k].index = T.index;
             if (k == sel_) { editor_.fit(tracks_[k].sampler->instrument()); fit(); }
             changed();
-            show(name, in.name, "TRACK " + std::to_string(k + 1));
+            if (id == kInstNew) show(name, in.name, "LAYER 1 CREATED");
+            else show(name, in.name, "COPIED TO TRACK " + std::to_string(k + 1));
             return;
         }
         case kInstDelete:
@@ -577,10 +658,10 @@ void Host::cmdSpecial(int id, const char *name) {
             T.name.clear();
             T.file.clear();
             changed();
-            show(name, "TRACK " + std::to_string(sel_ + 1), "EMPTY");
+            show(name, "TRACK " + std::to_string(sel_ + 1), "DELETED");
             return;
         case kInstSave:
-            saveAsk(nowMs_);
+            saveAsk(nowMs_, true);
             return;
         case kFxLoad: {
             std::string err;
@@ -592,13 +673,13 @@ void Host::cmdSpecial(int id, const char *name) {
         case kFxToBank: case kFxToInst: {
             fxPark();
             if (!fx_.m.loaded()) { pop(name, "NO EFFECT"); return; }
-            if (id == kFxToBank) { fxBank_ = fx_.m.block(); fxBankName_ = fx_.m.name(); fxBankFile_.clear(); changed(); pop(name, "DONE"); return; }
+            if (id == kFxToBank) { fxBank_ = fx_.m.block(); fxBankName_ = fx_.m.name(); fxBankFile_.clear(); changed(); pop(name, "COPIED TO BANK"); return; }
             if (!s) { pop(name, "TRACK EMPTY"); return; }
             Instrument &in = s->editInstrument();
             in.effect = fx_.m.block();
             in.effectSet = true;
             changed();
-            pop(name, "DONE");
+            pop(name, "COPIED TO INST");
             return;
         }
         case kFxSaveBank: {
@@ -638,7 +719,7 @@ void Host::cmdSpecial(int id, const char *name) {
             if (snapWhich_ != 1) w.sampleStart = uint32_t(std::min<int64_t>(snap(w.sampleStart), w.loopStart));
             if (snapWhich_ != 0) w.sampleEnd = uint32_t(std::max<int64_t>(snap(w.sampleEnd), w.loopEnd));
             changed();
-            pop(name, "DONE");
+            pop(name, snapWhich_ == 0 ? "START SNAPPED" : snapWhich_ == 1 ? "END SNAPPED" : "START/END SNAPPED");
             return;
         }
         case kCopyLayerParams: {
@@ -651,7 +732,7 @@ void Host::cmdSpecial(int id, const char *name) {
             t.restrikeDecay = f.restrikeDecay; t.legatoLayer = f.legatoLayer; t.stereoLink = f.stereoLink;
             t.velocityLow = f.velocityLow; t.velocityHigh = f.velocityHigh; t.pitchTable = f.pitchTable; t.delayTime = f.delayTime;
             changed();
-            pop(name, "TO LAYER " + std::to_string(wargs_.toLayer + 1));
+            pop(name, "PARAMS TO LAYER " + std::to_string(wargs_.toLayer + 1));
             return;
         }
         case kPtEdit: case kPtCopy: case kPtDelete: case kPtExtrapolate: case kPtEqual: case kPtScala: case kPtRestore: case kPtScale:
@@ -665,7 +746,7 @@ void Host::cmdSpecial(int id, const char *name) {
             fxEdited_ = false;
             fxAfter_ = true;
             changed();
-            pop(name, "DONE");
+            pop(name, "INST EFFECT DELETED");
             return;
         }
     }
@@ -741,14 +822,14 @@ void Host::ptRun(int id, const char *name) {
             if (!copyPitchTable(*in, editor_.layer, D.sampler->editInstrument(), t, err)) { pop(name, up20(err)); return; }
             D.sampler->editInstrument().pitchTablesSet = true;
             changed();
-            pop(name, "TRACK " + std::to_string(toTrack_ + 1));
+            pop(name, "COPIED TO TRACK " + std::to_string(toTrack_ + 1));
             return;
         }
         case kPtDelete:
             ptBackup();
             if (!deletePitchTable(*in, editor_.layer, err)) { pop(name, up20(err)); return; }
             ptTouched();
-            pop(name, "STANDARD");
+            pop(name, "DELETED, NOW STANDARD");
             return;
         case kPtExtrapolate: {
             PitchTable *t = ptTable(true);
@@ -756,7 +837,7 @@ void Host::ptRun(int id, const char *name) {
             ptBackup();
             if (!extrapolatePitchTable(*t, pt_.lo, pt_.hi, err)) { pop(name, up20(err)); return; }
             ptTouched();
-            pop(name, "DONE");
+            pop(name, "EXTRAPOLATED " + ptNoteName(pt_.lo) + "-" + ptNoteName(pt_.hi));
             return;
         }
         case kPtEqual: {

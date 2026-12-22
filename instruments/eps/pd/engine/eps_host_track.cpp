@@ -89,6 +89,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 // ---- track commands -------------------------------------------------------------------------
 
 void Host::tcNext() {
+    tcAsk_ = -1;
     tcPick_ = tcOpen_ ? (tcPick_ + 1) % 6 : 0;
     tcName_.clear();
     tcOpen_ = true;
@@ -124,6 +125,7 @@ void Host::tcChar(int k, int d) {
 }
 
 void Host::tcTarget(int d) {
+    tcAsk_ = -1;
     tcTo_ = std::clamp(tcTo_ + (d > 0 ? 1 : -1), 0, kTracks - 1);
     tcShow();
 }
@@ -131,6 +133,18 @@ void Host::tcTarget(int d) {
 // Play: run it (with the lock held).
 void Host::tcRun() {
     Track &T = tracks_[sel_];
+    // DELETE TRACK, and COPY TO onto a track that holds something: asked first
+    const int to0 = std::clamp(tcTo_, 0, kTracks - 1);
+    std::string q;
+    if (tcPick_ == 2 && (T.sampler || T.plug)) q = "DELETE TRACK " + std::to_string(sel_ + 1) + "?";
+    if (tcPick_ == 0 && to0 != sel_ && T.sampler && (tracks_[to0].sampler || tracks_[to0].plug))
+        q = "REPLACE TRACK " + std::to_string(to0 + 1) + "?";
+    if (!q.empty() && tcAsk_ != tcPick_) {
+        tcAsk_ = tcPick_;
+        show("TRACK " + std::to_string(sel_ + 1), q, "PLAY = YES");
+        return;
+    }
+    tcAsk_ = -1;
     tcOpen_ = false;
     if (tcPick_ == 3) {                              // RENAME: the instrument (saved with SAVE)
         std::string n = tcName_;

@@ -339,7 +339,7 @@ bool Host::deleteChosen(std::string &what, std::string &err) {
     return true;
 }
 
-void Host::saveAsk(double nowMs) {
+void Host::saveAsk(double nowMs, bool fromCmd) {
     Track &T = tracks_[sel_];
     if (T.plug) { pop("SAVE", "NOT FOR PLUGINS YET"); return; }
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
@@ -348,7 +348,8 @@ void Host::saveAsk(double nowMs) {
     if (nowMs - saveArmMs_ > 3000.0) {
         saveArmMs_ = nowMs;
         const bool efe = lowerExt(T.file) == "efe";
-        show("SAVE " + T.name, img ? "REPLACE IN IMAGE?" : efe ? "REPLACE FILE?" : "AS NEW EFE?", "RECORD AGAIN = YES");
+        show("SAVE " + T.name, img ? "REPLACE IN IMAGE?" : efe ? "REPLACE FILE?" : "AS NEW EFE?",
+             fromCmd ? "PLAY = YES" : "RECORD AGAIN = YES");
         return;
     }
     saveArmMs_ = -1e9;
