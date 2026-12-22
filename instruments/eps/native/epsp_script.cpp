@@ -16,6 +16,8 @@
 //   expect <title|shown|value|pop> <text>             fails unless the display's name / its value line /
 //                                               the value of the control turned last is text
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
+//   peakreset                                   expectpeak from here on
+//   plugin <track 9-16> <name|-> [preset]       a plugin (juno tx81z pdoly8) into a track
 // $LIB in a line: the library folder.
 #include <cmath>
 #include <cstdio>
@@ -78,6 +80,7 @@ int main(int argc, char **argv) {
     const int block = 128;
     std::string line;
     int ln = 0, bad = 0;
+    size_t peakFrom = 0;
     while (std::getline(script, line)) {
         ++ln;
         for (size_t at; (at = line.find("$LIB")) != std::string::npos;) line.replace(at, 4, cfg.library);
@@ -141,10 +144,20 @@ int main(int argc, char **argv) {
             const std::string &got = what == "pop" ? host.popValue : what == "value" ? host.shownValue :
                                      what == "title" ? host.shownTitle : host.shownName;
             if (got != t) { std::printf("line %d: expected %s '%s', got '%s'\n", ln, what.c_str(), t.c_str(), got.c_str()); ++bad; }
+        } else if (cmd == "peakreset") {
+            peakFrom = outL.size();
+        } else if (cmd == "plugin") {
+            int t = 0, pi = -1;
+            std::string nm, err;
+            s >> t >> nm >> pi;
+            if (!host.setPlugin(t - 1, nm == "-" ? "" : nm, err) || (pi >= 0 && !host.plugPreset(t - 1, pi, err))) {
+                std::printf("line %d: plugin: %s\n", ln, err.c_str());
+                ++bad;
+            }
         } else if (cmd == "expectpeak") {
             float lo = 0, hi = 0, pk = 0;
             s >> lo >> hi;
-            for (size_t i = 0; i < outL.size(); ++i) pk = std::max(pk, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
+            for (size_t i = peakFrom; i < outL.size(); ++i) pk = std::max(pk, std::max(std::fabs(outL[i]), std::fabs(outR[i])));
             if (pk < lo || pk > hi) { std::printf("line %d: peak %.4f not in %.4f..%.4f\n", ln, pk, lo, hi); ++bad; }
         } else {
             std::printf("line %d: unknown '%s'\n", ln, cmd.c_str());

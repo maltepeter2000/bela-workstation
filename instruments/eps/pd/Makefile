@@ -7,14 +7,22 @@
 # Needs no data files to build. To play, put Ensoniq instruments (EFE) or disk images
 # (IMG, EDE, EDA, GKH) into a folder eps/ beside your patch (or beside the external).
 
-ENGINE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/eps_mirage.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/eps_host_env.cpp engine/eps_host_rec.cpp engine/eps_host_fx.cpp engine/eps_host_track.cpp engine/eps_host_gfx.cpp engine/eps_host_fxtrk.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
+# CORE: what eps~ (the Pd external) is built from; HOST: the native EPSP host (eps_host*), its
+# plugins (juno~ tx81zn~ pdoly8~ through the Pd-API shim eps_pdshim, never in eps~: the shim
+# defines Pd's functions); ENGINE: both (tests, tools, the native programs). PLUGC: pdoly8 (C).
+CORE = engine/es5510_compile.cpp engine/eps_loader.cpp engine/eps_mirage.cpp engine/es5505.cpp engine/eps_sampler.cpp engine/eps_edit.cpp engine/eps_fs.cpp engine/eps_sysex.cpp engine/eps_record.cpp engine/eps_wave.cpp engine/eps_surface.cpp engine/eps_lcxl3.cpp engine/eps_fxrun.cpp engine/es5510.cpp engine/eps_fx.cpp engine/eps_bank.cpp engine/eps_envtpl.cpp engine/eps_ptable.cpp
+HOST = engine/eps_host.cpp engine/eps_host_lcx.cpp engine/eps_host_cmd.cpp engine/eps_host_session.cpp engine/eps_host_env.cpp engine/eps_host_rec.cpp engine/eps_host_fx.cpp engine/eps_host_track.cpp engine/eps_host_gfx.cpp engine/eps_host_fxtrk.cpp engine/eps_host_plug.cpp engine/eps_plugin.cpp engine/eps_pdshim.cpp engine/eps_plug_juno_obj.cpp engine/eps_plug_juno_core.cpp engine/eps_plug_juno_synth.cpp engine/eps_plug_juno_fx.cpp engine/eps_plug_juno_params.cpp engine/eps_plug_juno_presets.cpp engine/eps_plug_tx81z_obj.cpp engine/eps_plug_tx81z_native.cpp engine/eps_plug_tx81z_opz.cpp engine/eps_plug_tx81z_opzcore.cpp
+ENGINE = $(CORE) $(HOST)
+PLUGC = engine/eps_plug_pdoly8_obj.c engine/eps_plug_pdoly8_core.c
+# the plugins' headers in the repository (in the Bela project their includes are relative)
+PLUGFLAGS = -Iengine/pdshim -I../../juno/pd/engine -I../../tx81z/src/native
 # the 68000 of the effect machine (Musashi, MIT; C): compiled as C, linked in
 MUSASHI = ../third_party/musashi/m68kcpu.c ../third_party/musashi/m68kops.c
 MUSASHI_FLAGS = -DM68K_INSTRUCTION_HOOK=M68K_OPT_ON -I../third_party/musashi
 
 lib.name = eps~
 class.sources = eps~.cpp
-common.sources = $(ENGINE) $(MUSASHI)
+common.sources = $(CORE) $(MUSASHI)
 datafiles = eps~-help.pd epscc.pd epspads.pd epsedit.pd lkdisplay.pd eps.i~.pd eps.i~-help.pd epsp.i~.pd epsp.i~-help.pd epsp-slot.pd epsp-fx.pd
 
 cflags = -Iengine $(MUSASHI_FLAGS) -fvisibility=hidden -pthread
@@ -37,7 +45,7 @@ endif
 PDLIBBUILDER_DIR = ../pd-lib-builder
 include $(PDLIBBUILDER_DIR)/Makefile.pdlibbuilder
 
-SOURCES = eps~.cpp eps_params.h eps_lk.inc eps_lcx.inc $(ENGINE) $(wildcard engine/*.h) engine/es5510_frame_src.inc
+SOURCES = eps~.cpp eps_params.h eps_lk.inc eps_lcx.inc $(CORE) $(wildcard engine/*.h) engine/es5510_frame_src.inc
 
 # ---- macOS package, cross-built from Linux -----------------------------------
 #   make mac-zig    universal binary (arm64 + x86_64) and the patches into ../bin/macos
@@ -53,7 +61,7 @@ mac-zig: $(SOURCES)
 	  done; \
 	  $(ZIG) c++ -target $$a-macos.11.0 -O2 -std=c++17 -Iengine -I../third_party/pd $(MUSASHI_FLAGS) \
 	    -fPIC -fvisibility=hidden -shared -Wl,-undefined,dynamic_lookup \
-	    -o $(MACDIR)/eps.$$a 'eps~.cpp' $(ENGINE) ../build/mac-$$a-*.o || exit 1; \
+	    -o $(MACDIR)/eps.$$a 'eps~.cpp' $(CORE) ../build/mac-$$a-*.o || exit 1; \
 	done
 	$(LIPO) -create $(MACDIR)/eps.aarch64 $(MACDIR)/eps.x86_64 -output '$(MACDIR)/eps~.pd_darwin'
 	rm -f $(MACDIR)/eps.aarch64 $(MACDIR)/eps.x86_64
@@ -71,7 +79,7 @@ bela-gem: $(SOURCES)
 	done
 	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 \
 	  -Iengine -I../third_party/pd -pthread $(MUSASHI_FLAGS) \
-	  -fPIC -fvisibility=hidden -shared -s -o '$(GEMDIR)/eps~.pd_linux' 'eps~.cpp' $(ENGINE) ../build/gem-*.o -ldl
+	  -fPIC -fvisibility=hidden -shared -s -o '$(GEMDIR)/eps~.pd_linux' 'eps~.cpp' $(CORE) ../build/gem-*.o -ldl
 	cp epscc.pd epspads.pd lkdisplay.pd epsp-slot.pd epsp-fx.pd $(GEMDIR)/
 
 # ---- generated files ---------------------------------------------------------
@@ -94,49 +102,59 @@ gen:
 #   make test       synthetic fixtures (tests/make_fixtures.py), ASan/UBSan
 # the 68000 for the tests and tools (C, built once)
 MUSASHI_O = ../build/m68kcpu.o ../build/m68kops.o
+PLUG_O = ../build/eps_plug_pdoly8_obj.o ../build/eps_plug_pdoly8_core.o
 ../build/%.o: ../third_party/musashi/%.c
 	mkdir -p ../build
 	$(CC) -O2 -w $(MUSASHI_FLAGS) -c $< -o $@
+../build/eps_plug_%.o: engine/eps_plug_%.c $(wildcard ../../pdoly8/pd/*.c ../../pdoly8/pd/*.h)
+	mkdir -p ../build
+	$(CC) -O2 -std=c99 -w $(PLUGFLAGS) -c $< -o $@
 
 TESTDIR = ../tests
 FIX = ../build/fixtures
 SAN = -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
-test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
+# the engine for the tests, compiled once (ASan/UBSan; -MMD: rebuilt when a header changes)
+SAN_O = $(patsubst engine/%.cpp,../build/san/%.o,$(ENGINE))
+../build/san/%.o: engine/%.cpp
+	@mkdir -p ../build/san
+	$(CXX) $(SAN) -MMD -MP -Iengine $(MUSASHI_FLAGS) $(PLUGFLAGS) -c $< -o $@
+-include $(SAN_O:.o=.d)
+test: $(MUSASHI_O) $(PLUG_O) $(SAN_O) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	mkdir -p $(FIX)
 	rm -f $(FIX)/*.epsx
 	mkdir -p $(FIX)/AFOLDER
 	python3 $(TESTDIR)/make_fixtures.py $(FIX)
-	$(CXX) $(SAN) -o ../build/test_loader $(TESTDIR)/test_loader.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
-	$(CXX) $(SAN) -o ../build/fuzz_loader $(TESTDIR)/fuzz_loader.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
-	$(CXX) $(SAN) -o ../build/render_test $(TESTDIR)/render_test.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
+	$(CXX) $(SAN) -Iengine -o ../build/test_loader $(TESTDIR)/test_loader.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/fuzz_loader $(TESTDIR)/fuzz_loader.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
+	$(CXX) $(SAN) -Iengine -o ../build/render_test $(TESTDIR)/render_test.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
 	../build/test_loader $(FIX)
 	../build/fuzz_loader $(FIX)
 	../build/render_test $(FIX)
-	$(CXX) $(SAN) -o ../build/roundtrip $(TESTDIR)/roundtrip.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
-	$(CXX) $(SAN) -o ../build/test_fs $(TESTDIR)/test_fs.cpp engine/eps_fs.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/roundtrip $(TESTDIR)/roundtrip.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_fs $(TESTDIR)/test_fs.cpp engine/eps_fs.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
 	../build/roundtrip $(FIX)/test.efe $(FIX)/test.img $(FIX)/test.ede
 	../build/test_fs $(FIX)
-	$(CXX) $(SAN) -o ../build/test_record $(TESTDIR)/test_record.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
+	$(CXX) $(SAN) -Iengine -o ../build/test_record $(TESTDIR)/test_record.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
 	../build/test_record $(FIX)
-	$(CXX) $(SAN) -o ../build/test_wave $(TESTDIR)/test_wave.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
+	$(CXX) $(SAN) -Iengine -o ../build/test_wave $(TESTDIR)/test_wave.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
 	../build/test_wave
-	$(CXX) $(SAN) -o ../build/test_envtpl $(TESTDIR)/test_envtpl.cpp engine/eps_envtpl.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_envtpl $(TESTDIR)/test_envtpl.cpp engine/eps_envtpl.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
 	../build/test_envtpl
-	$(CXX) $(SAN) -o ../build/test_ptable $(TESTDIR)/test_ptable.cpp engine/eps_ptable.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_ptable $(TESTDIR)/test_ptable.cpp engine/eps_ptable.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
 	../build/test_ptable
-	$(CXX) $(SAN) -o ../build/test_lcxl3 $(TESTDIR)/test_lcxl3.cpp engine/eps_lcxl3.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_lcxl3 $(TESTDIR)/test_lcxl3.cpp engine/eps_lcxl3.cpp
 	../build/test_lcxl3
-	$(CXX) $(SAN) -o ../build/epsp_script_t ../native/epsp_script.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) $(SAN) -Iengine -o ../build/epsp_script_t ../native/epsp_script.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS) -pthread -ldl
 	../build/epsp_script_t $(TESTDIR)/epsp_host.txt ../build/epsp_host.wav $(FIX)
-	$(CXX) $(SAN) -o ../build/test_surface $(TESTDIR)/test_surface.cpp engine/eps_surface.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_surface $(TESTDIR)/test_surface.cpp engine/eps_surface.cpp
 	../build/test_surface
-	$(CXX) $(SAN) -o ../build/test_fxcat $(TESTDIR)/test_fxcat.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_fxcat $(TESTDIR)/test_fxcat.cpp
 	../build/test_fxcat
-	$(CXX) $(SAN) -o ../build/test_fxpages $(TESTDIR)/test_fxpages.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_fxpages $(TESTDIR)/test_fxpages.cpp
 	../build/test_fxpages
-	$(CXX) $(SAN) -o ../build/test_es5510 $(TESTDIR)/test_es5510.cpp engine/es5510.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_es5510 $(TESTDIR)/test_es5510.cpp engine/es5510.cpp
 	../build/test_es5510
-	$(CXX) $(SAN) -o ../build/test_bank $(TESTDIR)/test_bank.cpp engine/eps_bank.cpp
+	$(CXX) $(SAN) -Iengine -o ../build/test_bank $(TESTDIR)/test_bank.cpp engine/eps_bank.cpp
 	../build/test_bank
 
 # Tools: eps_dump (list an image, show an instrument, write its wavesamples as WAV),
@@ -145,25 +163,25 @@ test: $(MUSASHI_O) $(ENGINE) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 # voices, ESP and 68000 per block: tests/eps_bench.cpp), esp_fuzz (ES5510 interpreter and
 # compiled code against each other: tests/esp_fuzz.cpp), demo_engines (one instrument through
 # the engines EPS, CLASSIC, MIRAGE and LP RES into one WAV: tests/demo_engines.cpp).
-tools: $(ENGINE) $(MUSASHI_O)
+tools: $(ENGINE) $(MUSASHI_O) $(PLUG_O)
 	mkdir -p ../build
-	$(CXX) -std=c++17 -O2 -o ../build/eps_dump $(TESTDIR)/eps_dump.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
-	$(CXX) -std=c++17 -O2 -o ../build/demo_real $(TESTDIR)/demo_real.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS)
+	$(CXX) -std=c++17 -O2 -o ../build/eps_dump $(TESTDIR)/eps_dump.cpp $(ENGINE) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
+	$(CXX) -std=c++17 -O2 -o ../build/demo_real $(TESTDIR)/demo_real.cpp $(ENGINE) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS)
 	$(CXX) -std=c++17 -O2 -o ../build/fxprobe $(TESTDIR)/fxprobe.cpp engine/eps_fx.cpp engine/es5510.cpp $(MUSASHI_O) $(MUSASHI_FLAGS)
 	$(CXX) -std=c++17 -O2 -o ../build/read_all_files $(TESTDIR)/read_all_files.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
 	$(CXX) -std=c++17 -O2 -o ../build/eps_fs_tool $(TESTDIR)/eps_fs_tool.cpp engine/eps_fs.cpp engine/eps_loader.cpp engine/eps_mirage.cpp
-	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/eps_bench $(TESTDIR)/eps_bench.cpp $(ENGINE) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS) -pthread -ldl
 	$(CXX) -std=c++17 -O2 -Iengine -o ../build/esp_fuzz $(TESTDIR)/esp_fuzz.cpp engine/es5510.cpp $(ESPC) -pthread -ldl
-	$(CXX) -std=c++17 -O2 -o ../build/demo_engines $(TESTDIR)/demo_engines.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
-	$(CXX) -std=c++17 -O2 -o ../build/epsp_script ../native/epsp_script.cpp $(ENGINE) $(MUSASHI_O) $(MUSASHI_FLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/demo_engines $(TESTDIR)/demo_engines.cpp $(ENGINE) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS) -pthread -ldl
+	$(CXX) -std=c++17 -O2 -o ../build/epsp_script ../native/epsp_script.cpp $(ENGINE) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS) -pthread -ldl
 
 # eps_bench for the Bela Gem (cross-built like bela-gem): ../../../build/bela-gem/eps_bench
-bench-gem: $(SOURCES) $(ESPC) $(TESTDIR)/eps_bench.cpp
+bench-gem: $(SOURCES) $(HOST) $(PLUGC) $(ESPC) $(TESTDIR)/eps_bench.cpp
 	mkdir -p $(GEMDIR)
-	for m in $(MUSASHI); do \
-	  $(ZIG) cc -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -w $(MUSASHI_FLAGS) -c $$m -o ../build/gemx-$$(basename $$m .c).o || exit 1; \
+	for m in $(MUSASHI) $(PLUGC); do \
+	  $(ZIG) cc -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -w $(MUSASHI_FLAGS) $(PLUGFLAGS) -c $$m -o ../build/gemx-$$(basename $$m .c).o || exit 1; \
 	done
-	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 -Iengine $(MUSASHI_FLAGS) \
+	$(ZIG) c++ -target aarch64-linux-gnu.2.31 -mcpu=cortex_a53 -O2 -std=c++17 -Iengine $(MUSASHI_FLAGS) $(PLUGFLAGS) \
 	  -s -o '$(GEMDIR)/eps_bench' $(TESTDIR)/eps_bench.cpp $(ENGINE) ../build/gemx-*.o -pthread -ldl
 
 .PHONY: mac-zig bela-gem bench-gem gen test tools

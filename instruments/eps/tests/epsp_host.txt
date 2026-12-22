@@ -4,9 +4,26 @@ expect shown EMPTY
 # the browser (TRACK MODE, Track > <): folders first, ending in /; the first press shows what is chosen
 lcx 182 30 1
 lcx 176 102 127
+expect value PLUGINS/
+lcx 176 102 127
 expect value AFOLDER/
 lcx 176 102 127
 expect value TEST.EDE
+# PLUGINS (not on disk): the plugins, in one its presets; they load into tracks 9-16 only
+lcx 176 103 127
+lcx 176 103 127
+expect value PLUGINS/
+lcx 176 116 127
+expect value JUNO/
+lcx 176 116 127
+expect value STRINGS 1
+lcx 176 116 127
+expect value TRACKS 9-16 ONLY
+lcx 182 63 127
+lcx 176 116 127
+lcx 176 116 127
+lcx 182 63 0
+expect value PLUGINS/
 load 1 $LIB/test.efe 1
 lcx 182 30 1
 expect shown TEST SYNTH
@@ -502,3 +519,30 @@ lcx 191 93 50
 lcx 191 93 50
 expect pop OFF
 lcx 176 106 127
+# a plugin track (9-16): juno, a preset, a note through the mixer; EDIT: the pads its rows, an
+# encoder its parameter (n <name> <0-127>), the session keeps plugin, preset and what was turned
+lcx 182 30 1
+peakreset
+plugin 9 juno 3
+lcx 176 45 127
+expect shown ORGAN 1
+midi 152 60 100
+wait 300
+midi 136 60 0
+wait 100
+expectpeak 0.01 1
+lcx 182 30 2
+expect title T9 JUNO
+expect shown PERFORM
+lcx 176 38 127
+expect shown DCO
+lcx 191 77 65
+expect pop 8'
+plugin 9 pdoly8 0
+peakreset
+midi 152 64 100
+wait 300
+midi 136 64 0
+wait 100
+expectpeak 0.01 1
+plugin 9 -

@@ -25,14 +25,84 @@ FILES = {"eps_bench": os.path.join(REPO, "build", "bela-gem", "eps_bench")}   # 
 EPS = os.path.join(REPO, "instruments", "eps")
 
 
+def make_list(mk, name):
+    """the files of a variable of the eps Makefile (NAME = a b $(OTHER) ...), $(...) expanded"""
+    line = next(l for l in mk.splitlines() if l.startswith(name + " = "))
+    out = []
+    for w in line.split("=", 1)[1].split():
+        out += make_list(mk, w[2:-1]) if w.startswith("$(") else [w]
+    return out
+
+
 def engine_sources():
-    """The engine's .cpp files as the Makefile lists them (ENGINE), and every header / .inc."""
+    """The engine's .cpp / .c files as the Makefile lists them (ENGINE: CORE and HOST, PLUGC), and
+    every header / .inc."""
     mk = open(os.path.join(EPS, "pd", "Makefile")).read()
-    line = next(l for l in mk.splitlines() if l.startswith("ENGINE = "))
-    cpps = [os.path.join(EPS, "pd", f) for f in line.split("=", 1)[1].split()]
+    cpps = [os.path.join(EPS, "pd", f) for f in make_list(mk, "ENGINE") + make_list(mk, "PLUGC")]
     eng = os.path.join(EPS, "pd", "engine")
     rest = [os.path.join(eng, f) for f in sorted(os.listdir(eng)) if f.endswith((".h", ".inc"))]
     return cpps + rest
+
+
+# The plugins' sources (eps_plug_*.cpp / .c include them): copied under plug/ as the repository
+# has them (plug/instruments/juno/pd/juno~.cpp.inc ...), .cpp / .c renamed .inc (the Bela builds
+# only the wrappers), and every #include "..." made relative to the copy, as the plugins' own
+# builds find them (beside the file, then their -I folders: the Makefile's PLUGFLAGS). Pd's
+# header m_pd.h is the shim's: pdshim/m_pd.h.
+PLUG_INC = [os.path.join(EPS, "pd", "engine", "pdshim"), os.path.join(REPO, "instruments", "juno", "pd", "engine"),
+            os.path.join(REPO, "instruments", "tx81z", "src", "native")]
+
+
+def plug_copy(dst, src, done):
+    """src (a file of the repository) into the project dst, its includes rewritten; returns its path there"""
+    src = os.path.normpath(src)
+    shim = os.path.join(EPS, "pd", "engine", "pdshim")
+    if os.path.dirname(src) == shim:
+        rel = os.path.join("pdshim", os.path.basename(src))
+    else:
+        rel = os.path.join("plug", os.path.relpath(src, REPO))
+        if rel.endswith((".cpp", ".c")):
+            rel += ".inc"
+    if src in done:
+        return rel
+    done[src] = rel
+    out = os.path.join(dst, rel)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    if os.path.dirname(src) == shim:
+        shutil.copy2(src, out)
+        return rel
+    lines = []
+    for ln in open(src, encoding="utf-8", errors="surrogateescape").read().split("\n"):
+        t = ln.strip()
+        if t.startswith("#include \"") or t.startswith("# include \""):
+            name = t.split('"')[1]
+            found = None
+            for d in [os.path.dirname(src)] + PLUG_INC:
+                c = os.path.normpath(os.path.join(d, name))
+                if os.path.isfile(c):
+                    found = c
+                    break
+            if found:                               # (not found: under a condition not taken, left as it is)
+                r = plug_copy(dst, found, done)
+                ln = ln.replace('"' + name + '"', '"' + os.path.relpath(os.path.join(dst, r), os.path.dirname(out)) + '"')
+        lines.append(ln)
+    open(out, "w", encoding="utf-8", errors="surrogateescape").write("\n".join(lines))
+    shutil.copystat(src, out)
+    return rel
+
+
+def plug_sources(dst):
+    """the plugins' sources the wrappers name (#include "../../../<instruments/...>")"""
+    eng = os.path.join(EPS, "pd", "engine")
+    done = {}
+    for w in sorted(os.listdir(eng)):
+        if not w.startswith("eps_plug_"):
+            continue
+        for ln in open(os.path.join(eng, w)):
+            if ln.startswith('#include "../../../'):
+                plug_copy(dst, os.path.join(eng, ln.split('"')[1]), done)
+    for f in ("m_pd.h", "LICENSE.txt"):
+        plug_copy(dst, os.path.join(eng, "pdshim", f), done)
 
 
 def epsp_project(dst):
@@ -44,6 +114,7 @@ def epsp_project(dst):
     for f in engine_sources():
         shutil.copy2(f, dst)
     shutil.copy2(os.path.join(REPO, "common", "gfx", "lkgfx.h"), dst)   # the display pictures
+    plug_sources(dst)                                                   # juno~ tx81zn~ pdoly8~
     mus = os.path.join(EPS, "third_party", "musashi")
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)
@@ -107,7 +178,11 @@ It plays the tracks of EPS instruments from `/root/eps-lib` with the EPS effect,
 the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on outputs 1-2.
 `/root/eps-native/epsp.conf` (made on the first run) names the ports; `auto` finds them by name
 (`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
-lcxl3-surface.md; the command pages, SAMPLE, SAVE and the plugins are not native yet.
+lcxl3-surface.md.
+
+Plugin tracks (9-16): juno, tx81z and pdoly8 from the browser's folder PLUGINS. The TX81Z
+needs its ROM `tx81z-v1.6.bin` (and `tx81z.nvram`) in `/root/eps-lib/PLUGINS` or `/root/eps-lib`:
+your own files, never part of this branch.
 
 Contents: {contents}
 """
@@ -147,7 +222,7 @@ EPSP = r"""#!/bin/sh
 D=$(cd "$(dirname "$0")" && pwd)
 P=/root/Bela/projects/epsp
 mkdir -p "$P"
-cp -p "$D"/epsp/* "$P"/    # -p keeps the times: make rebuilds only what changed
+cp -pR "$D"/epsp/. "$P"/   # -p keeps the times: make rebuilds only what changed
 # the first version's default (fixed ports) becomes auto
 OLD=$(printf 'library /root/eps-lib\nkeys hw:1,0,0\nlcxl3 hw:2,0,1')
 [ -f "$D/epsp.conf" ] && [ "$(cat "$D/epsp.conf")" = "$OLD" ] && rm "$D/epsp.conf"
