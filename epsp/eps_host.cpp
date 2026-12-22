@@ -581,7 +581,7 @@ void Host::tick(double nowMs) {
         }
     }
     bool tWant = false;                              // an effect track's effect not yet native code
-    for (const FxTrack &t : fxt_) tWant = tWant || (t.run.m.loaded() && !t.run.m.esp().usingCompiled() && !t.espTold);
+    for (FxTrack &t : fxt_) tWant = tWant || (t.run.m.loaded() && !t.run.m.esp().usingCompiled() && !t.espTold);
     if (espc_ && tWant && nowMs - espAskMs2_ >= 100.0) {   // the effect tracks' effects as native code
         espAskMs2_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
