@@ -21,6 +21,8 @@ constexpr int kPadTop = 37;                      // channel 1, the bottom row fo
 constexpr int kPageUp = 106, kPageDown = 107, kTrackLeft = 103, kTrackRight = 102;
 constexpr int kPlay = 116, kRecord = 118;
 constexpr int kShift = 63, kModeReport = 30;     // channel 7
+// the buttons under the DAW CONTROL / DAW MIXER labels (Solo/Arm, Mute/Select): one press each
+constexpr int kDawControl = 65, kDawMixer = 66;
 constexpr int kFader = 5, kRel = 77;             // channel 16 (faders CC 5-12, measured on the Bela 2026-12-21)
 }  // namespace
 
@@ -186,6 +188,13 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
             else if (shift) o.acts.push_back("@ws " + num(d));
             else o.acts.push_back("@trackstep " + num(d));   // the host keeps track (and FX 1 / 2)
             break;
+        case kDawControl: case kDawMixer: {         // EDIT / TRACK with one press (no Mode button)
+            const Mode m = cc == kDawControl ? Edit : Track;
+            Out c = modeChange(m);
+            c.midi.push_back(deviceMode(m));         // the device follows (its own mode, its LEDs)
+            resendAt_ = now_ + kRowResendMs;         // a mode change sets row 1 back to absolute
+            return c;
+        }
         case kRecord:
             if (mode == Track) o.acts.push_back(shift ? "@trkcmd" : "@save");
             else if (status.canSample) o.acts.push_back(shift ? "@recopt" : "@sample");
@@ -218,6 +227,7 @@ Lcx3::Out Lcx3::encoder(int row, int enc, int delta) {
 
 Lcx3::Out Lcx3::input(int status_, int d1, int d2, double nowMs) {
     const int type = status_ & 0xF0, ch = status_ & 0x0F;
+    now_ = nowMs;
     if (type != 0xB0) return {};
     if (ch == 6) {
         if (d1 == kShift) shift = d2 > 0;

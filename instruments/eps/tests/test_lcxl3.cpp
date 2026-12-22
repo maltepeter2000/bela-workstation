@@ -118,6 +118,14 @@ int main() {
     shift(L, false);
     CHECK(L.cmdOpen);
     CHECK(acts(cc(L, 7, 30, 1)) == "@cmd cancel|@mode" && !L.cmdOpen);   // DAW Mixer leaves
+    {   // the DAW CONTROL / DAW MIXER buttons alone (Solo/Arm 65, Mute/Select 66): EDIT / TRACK
+        auto o = press(L, 65);
+        CHECK(acts(o) == "@mode" && L.mode == Lcx3::Edit && o.midi.size() == 1 && o.midi[0] == Lcx3::Bytes({0xB6, 30, 2}));
+        o = press(L, 66);
+        CHECK(acts(o) == "@mode" && L.mode == Lcx3::Track && o.midi.size() == 1 && o.midi[0] == Lcx3::Bytes({0xB6, 30, 1}));
+        CHECK(acts(press(L, 66)) == "");                // already TRACK: nothing to do
+        CHECK(acts(cc(L, 7, 30, 1)) == "");             // the device's report of it: nothing either
+    }
 
     // LEDs: one SysEx per pad and ring
     Lcx3::Status s;

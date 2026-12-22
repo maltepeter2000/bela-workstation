@@ -117,6 +117,7 @@ public:
 
 private:
     double resendAt_ = -1.0;
+    double now_ = 0.0;                 // the time of the last input
     int lastPad_ = -1;
     Out modeChange(Mode m);
     Out pad(int i, bool down);
