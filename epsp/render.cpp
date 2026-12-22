@@ -29,6 +29,8 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <pthread.h>
+#include <sched.h>
 #include <vector>
 
 #include "eps_host.h"
@@ -178,6 +180,15 @@ double nowMs() {
 
 // The control thread: MIDI in, the surface, the effect's real-time routine. Not the audio thread.
 void control() {
+    // a real-time priority below the audio thread's (Xenomai) but above every normal Linux task:
+    // holding the host's lock it must not be pushed aside by the IDE or other programs (the audio
+    // thread would find the lock held and leave its block silent)
+    {
+        sched_param sp{};
+        sp.sched_priority = 20;
+        if (pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp) != 0)
+            std::printf("epsp: control thread without real-time priority\n");
+    }
     std::vector<Parser> keyParsers(gKeys.size());
     Parser lcxParser;
     bool started = false;

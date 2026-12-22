@@ -531,19 +531,20 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
 }
 
 void Host::tick(double nowMs) {
+    // Only what the audio thread reads takes the lock (the samplers, the mixer, the effects):
+    // the surface's state, the trash and the pictures belong to the control thread alone. Every
+    // lock taken is a chance for render() to find it held and leave a block silent.
+    send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
-    {
-        std::lock_guard<std::mutex> g(mu_);
-        send(lcx_.poll(nowMs));
-        trash.swap(trash_);
-    }
+    trash.swap(trash_);                              // (filled by this thread only)
     flush();
-    trash.clear();                                   // freed here, not under the lock
+    trash.clear();
     nowMs_ = nowMs;
     gfxTick(nowMs);
     if (lcx_.legend > 0 && lcx_.mode == Lcx3::Edit && nowMs - pulseMs_ >= 250.0) {   // the legend row pulses
         pulseMs_ = nowMs;
-        { std::lock_guard<std::mutex> g(mu_); lcx_.pulse = !lcx_.pulse; leds(false); }
+        lcx_.pulse = !lcx_.pulse;
+        leds(false);
         flush();
     }
     trigTick(nowMs);
@@ -579,7 +580,9 @@ void Host::tick(double nowMs) {
             say("effect not compiled (the interpreter runs): " + espc_->lastError());
         }
     }
-    if (espc_ && nowMs - espAskMs2_ >= 100.0) {      // the effect tracks' effects as native code
+    bool tWant = false;                              // an effect track's effect not yet native code
+    for (const FxTrack &t : fxt_) tWant = tWant || (t.run.m.loaded() && !t.run.m.esp().usingCompiled() && !t.espTold);
+    if (espc_ && tWant && nowMs - espAskMs2_ >= 100.0) {   // the effect tracks' effects as native code
         espAskMs2_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
         if (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1)
@@ -592,7 +595,9 @@ void Host::tick(double nowMs) {
                 }
             }
     }
-    if (nowMs - fxTickMs_ >= 13.0) {                 // the effects' real-time routine, ~77 Hz
+    bool anyFx = fx_.m.loaded();
+    for (const FxTrack &t : fxt_) anyFx = anyFx || t.run.m.loaded();
+    if (anyFx && nowMs - fxTickMs_ >= 13.0) {        // the effects' real-time routine, ~77 Hz
         fxTickMs_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
         if (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1) {
