@@ -46,6 +46,11 @@ struct HostConfig {
     bool compileEffects = true;   // the effect's ESP program as native code (<library>/esp-cache)
 };
 
+// A folder inside an image as the browser names it: <image>/#03/#07 (img: the image, sub "03 07",
+// "" its root); false: not inside an image (img = dir). imgFolderName: that folder's name.
+bool imgSplit(const std::string &dir, std::string &img, std::string &sub);
+std::string imgFolderName(const Disk &d, const std::string &sub);
+
 class Host {
 public:
     static constexpr int kTracks = 16;
@@ -208,6 +213,13 @@ private:
     std::string tcName_;                     // RENAME: the name being edited
     void tcChar(int k, int d);
     void tcRun();
+    // SAVE / SAVE AS (eps_host_session.cpp): over the file it came from or as a new file in its
+    // folder; inside a raw image (floppy or SCSI) into the image, else an EFE
+    bool saveInstrument(int k, bool asNew, const std::string &name, std::string &where, std::string &err);
+    bool deleteChosen(std::string &what, std::string &err);   // DELETE FILE: the browser's choice
+    // after a write into an image: the tracks' instrument numbers follow their files
+    std::vector<std::pair<int, std::string>> imgHold(const std::string &img);
+    void imgFollow(const std::string &img, const std::vector<std::pair<int, std::string>> &held);
     // Play in EDIT (eps_host_track.cpp): the trigger of the track; ARP runs from tick
     int trigTrack_ = -1, trigStep_ = 0;
     double trigNextMs_ = 0;

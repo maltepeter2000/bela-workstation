@@ -43,26 +43,6 @@ bool epsFile(const std::string &n) {
     for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
     return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso" || e == "edm" || e == "hfe";
 }
-// A folder inside an image: <image>/#03/#07 for the folder whose entries are "03 07 nn" (the
-// browser goes up by cutting at the last '/'). img: the image, sub: "03 07" ("" its root).
-bool imgSplit(const std::string &dir, std::string &img, std::string &sub) {
-    const size_t at = dir.find("/#");
-    img = dir.substr(0, at);
-    sub.clear();
-    if (at == std::string::npos) return false;
-    for (size_t i = at; i < dir.size();) {
-        const size_t j = dir.find("/#", i + 2);
-        sub += (sub.empty() ? "" : " ") + dir.substr(i + 2, j == std::string::npos ? std::string::npos : j - i - 2);
-        i = j == std::string::npos ? dir.size() : j;
-    }
-    return true;
-}
-// the name of the folder sub in an image ("" its root)
-std::string imgFolderName(const Disk &d, const std::string &sub) {
-    for (const DirEntry &e : d.files()) if (e.path == sub) return e.name;
-    return "";
-}
-
 std::string baseName(const std::string &p) {
     const size_t s = p.find_last_of('/');
     return s == std::string::npos ? p : p.substr(s + 1);
@@ -96,6 +76,27 @@ void findSystem(const std::string &dir, std::vector<uint8_t> &rom, std::vector<u
     }
 }
 }  // namespace
+
+// A folder inside an image: <image>/#03/#07 for the folder whose entries are "03 07 nn" (the
+// browser goes up by cutting at the last '/'). img: the image, sub: "03 07" ("" its root).
+bool imgSplit(const std::string &dir, std::string &img, std::string &sub) {
+    const size_t at = dir.find("/#");
+    img = dir.substr(0, at);
+    sub.clear();
+    if (at == std::string::npos) return false;
+    for (size_t i = at; i < dir.size();) {
+        const size_t j = dir.find("/#", i + 2);
+        sub += (sub.empty() ? "" : " ") + dir.substr(i + 2, j == std::string::npos ? std::string::npos : j - i - 2);
+        i = j == std::string::npos ? dir.size() : j;
+    }
+    return true;
+}
+// the name of the folder sub in an image ("" its root)
+std::string imgFolderName(const Disk &d, const std::string &sub) {
+    for (const DirEntry &e : d.files()) if (e.path == sub) return e.name;
+    return "";
+}
+
 
 Host::Host(const HostConfig &c) : cfg_(c) {
     for (int k = 0; k < kTracks; ++k) tracks_[k].channel = k + 1;
@@ -360,8 +361,7 @@ void Host::browseStep(int d) {
     // After a pause of 2 s the folder is read again (files and folders copied in while epsp
     // runs show up), and the first press only shows what is chosen: from the start of a
     // folder the first item (a folder) is not stepped over.
-    const double now = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now().time_since_epoch()).count();
+    const double now = nowMs_;                       // the control clock (the surface's time)
     const bool fresh = now - browseMs_ > 2000.0;
     browseMs_ = now;
     if (fresh) {

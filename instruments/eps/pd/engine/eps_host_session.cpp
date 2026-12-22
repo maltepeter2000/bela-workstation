@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 
@@ -182,39 +183,179 @@ void Host::loadSession() {
 }
 
 // SAVE: the first press asks, the second (within 3 s) saves.
+// ---- saving into files and images -----------------------------------------------------------
+
+namespace {
+// the image a track's instrument came from, if this writer can write it (a raw Ensoniq image:
+// floppy, SCSI / ZuluSCSI); the entry's path ("03 07") of its instrument number
+bool writableImage(const std::string &file, int index, std::string &entry) {
+    if (file.empty() || lowerExt(file) == "efe") return false;
+    Disk d;
+    std::string err;
+    if (!d.open(file, err) || d.format() != ImageFormat::Raw) return false;
+    const auto l = d.instruments();
+    if (index < 0 || index >= int(l.size())) return false;
+    entry = l[size_t(index)]->path;
+    return true;
+}
+std::string parentOf(const std::string &entry) {
+    const size_t sp = entry.find_last_of(' ');
+    return sp == std::string::npos ? "" : entry.substr(0, sp);
+}
+int slotOf(const std::string &entry) {
+    const size_t sp = entry.find_last_of(' ');
+    return std::atoi(entry.c_str() + (sp == std::string::npos ? 0 : sp + 1));
+}
+std::string baseOf(const std::string &p) {
+    const size_t sl = p.find_last_of('/');
+    return sl == std::string::npos ? p : p.substr(sl + 1);
+}
+}  // namespace
+
+std::vector<std::pair<int, std::string>> Host::imgHold(const std::string &img) {
+    std::vector<std::pair<int, std::string>> v;
+    Disk d;
+    std::string err;
+    if (!d.open(img, err)) return v;
+    const auto l = d.instruments();
+    for (int k = 0; k < kTracks; ++k)
+        if (tracks_[k].sampler && tracks_[k].file == img && tracks_[k].index >= 0 && tracks_[k].index < int(l.size()))
+            v.push_back({k, l[size_t(tracks_[k].index)]->path});
+    return v;
+}
+
+void Host::imgFollow(const std::string &img, const std::vector<std::pair<int, std::string>> &held) {
+    Disk d;
+    std::string err;
+    const bool ok = d.open(img, err);
+    const auto l = ok ? d.instruments() : std::vector<const DirEntry *>();
+    for (const auto &h : held) {
+        Track &T = tracks_[h.first];
+        int at = -1;
+        for (size_t i = 0; i < l.size(); ++i) if (l[i]->path == h.second) at = int(i);
+        if (at >= 0) T.index = at;
+        else { T.file.clear(); T.index = 0; }       // its file is gone: the sound stays, unsaved
+    }
+    changed();
+}
+
+bool Host::saveInstrument(int k, bool asNew, const std::string &name, std::string &where, std::string &err) {
+    Track &T = tracks_[k];
+    Instrument in = T.sampler->instrument();
+    if (!name.empty()) in.name = name;
+    std::vector<uint8_t> data;
+    std::string entry;
+    if (writableImage(T.file, T.index, entry)) {     // into the image
+        const std::string img = T.file;
+        Volume v;
+        if (!v.open(img, err)) return false;
+        v.setJournal(img + ".undo");                 // the old blocks (eps_fs_tool undo)
+        uint32_t dir = 0;
+        const std::string parent = parentOf(entry);
+        if (!v.dirOfPath(parent, false, dir, err)) return false;
+        const std::string nm = ensoniqName(in.name);
+        in.name = nm;
+        if (!encodeInstrument(in, data, err)) return false;
+        int slot = -1;
+        bool exists = false;
+        const auto held = imgHold(img);
+        if (!v.writeFile(dir, nm, kInstrument, data, asNew ? -1 : slotOf(entry), slot, exists, err)) {
+            if (exists) err = nm + " EXISTS";
+            return false;
+        }
+        v.close();
+        imgFollow(img, held);
+        char num[8];
+        std::snprintf(num, sizeof num, "%02d", slot);
+        const std::string mine = parent.empty() ? num : parent + " " + num;
+        Disk d;
+        if (d.open(img, err)) {
+            const auto l = d.instruments();
+            for (size_t i = 0; i < l.size(); ++i) if (l[i]->path == mine) T.index = int(i);
+            where = imgFolderName(d, parent);
+        }
+        T.file = img;
+        where = "IN " + baseOf(img) + (where.empty() ? "" : "/" + where);
+    } else {                                         // an EFE (beside an image this writer cannot write)
+        if (!encodeInstrument(in, data, err)) return false;
+        std::string path;
+        if (!asNew && lowerExt(T.file) == "efe") path = T.file;
+        else {
+            const size_t sl = T.file.find_last_of('/');
+            path = (sl == std::string::npos ? cfg_.library : T.file.substr(0, sl)) + "/" + fileSafe(in.name) + ".efe";
+            if (asNew && std::ifstream(path).good()) { err = fileSafe(in.name) + ".EFE EXISTS"; return false; }
+        }
+        if (!writeEfe(path, in.name, kInstrument, data, err)) return false;
+        const std::string ext = extensionText(in);   // beside the file: what the EPS file cannot hold
+        if (ext.empty()) std::remove((path + ".epsx").c_str());
+        else std::ofstream(path + ".epsx") << ext;
+        T.file = path;
+        T.index = 0;
+        const std::string dirp = path.substr(0, path.find_last_of('/'));
+        where = "IN " + baseOf(dirp) + "/" + baseOf(path);
+    }
+    T.sampler->editInstrument().name = in.name;
+    T.name = in.name;
+    changed();
+    return true;
+}
+
+bool Host::deleteChosen(std::string &what, std::string &err) {
+    if (pick_ < 0 || pick_ >= int(items_.size())) { err = "NOTHING CHOSEN"; return false; }
+    const Item it = items_[size_t(pick_)];
+    what = it.name;
+    std::string img, sub;
+    if (it.kind == 'I' || (it.kind == 'D' && imgSplit(it.path, img, sub))) {
+        std::string entry;
+        if (it.kind == 'I') {
+            img = it.path;
+            if (!writableImage(img, it.index, entry)) { err = "IMAGE NOT WRITABLE"; return false; }
+        } else {
+            entry = sub;
+            Disk d;
+            if (!d.open(img, err) || d.format() != ImageFormat::Raw) { err = "IMAGE NOT WRITABLE"; return false; }
+        }
+        Volume v;
+        if (!v.open(img, err)) return false;
+        v.setJournal(img + ".undo");
+        uint32_t dir = 0;
+        if (!v.dirOfPath(parentOf(entry), false, dir, err)) return false;
+        const auto held = imgHold(img);
+        if (!v.deleteFile(dir, slotOf(entry), err)) return false;
+        v.close();
+        imgFollow(img, held);
+    } else if (it.kind == 'F' && lowerExt(it.path) == "efe") {
+        if (std::remove(it.path.c_str()) != 0) { err = "CANNOT DELETE"; return false; }
+        std::remove((it.path + ".epsx").c_str());
+        for (int k = 0; k < kTracks; ++k)
+            if (tracks_[k].file == it.path) { tracks_[k].file.clear(); tracks_[k].index = 0; changed(); }
+    } else {
+        err = it.kind == 'D' ? "ONLY FOLDERS IN IMAGES" : "ONLY EFE FILES";
+        return false;
+    }
+    const int was = pick_;
+    listDir();
+    pick_ = std::clamp(was, 0, int(items_.size()) - 1);
+    return true;
+}
+
 void Host::saveAsk(double nowMs) {
     Track &T = tracks_[sel_];
     if (T.plug) { pop("SAVE", "NOT FOR PLUGINS YET"); return; }
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
+    std::string entry;
+    const bool img = writableImage(T.file, T.index, entry);
     if (nowMs - saveArmMs_ > 3000.0) {
         saveArmMs_ = nowMs;
         const bool efe = lowerExt(T.file) == "efe";
-        show("SAVE " + T.name, efe ? "REPLACE FILE?" : "AS NEW EFE?", "RECORD AGAIN = YES");
+        show("SAVE " + T.name, img ? "REPLACE IN IMAGE?" : efe ? "REPLACE FILE?" : "AS NEW EFE?", "RECORD AGAIN = YES");
         return;
     }
     saveArmMs_ = -1e9;
-    std::string err, path;
-    const Instrument in = T.sampler->instrument();
-    std::vector<uint8_t> data;
-    if (!encodeInstrument(in, data, err)) { show("SAVE " + T.name, "FAILED", err); return; }
-    if (lowerExt(T.file) == "efe") path = T.file;
-    else {
-        const size_t sl = T.file.find_last_of('/');
-        path = (sl == std::string::npos ? cfg_.library : T.file.substr(0, sl)) + "/" + fileSafe(in.name) + ".efe";
-    }
-    if (!writeEfe(path, in.name, kInstrument, data, err)) { show("SAVE " + T.name, "FAILED", err); return; }
-    {   // beside the file: what the EPS file cannot hold
-        const std::string ext = extensionText(in);
-        if (ext.empty()) std::remove((path + ".epsx").c_str());
-        else std::ofstream(path + ".epsx") << ext;
-    }
-    T.file = path;
-    T.index = 0;
-    changed();
-    const size_t sl = path.find_last_of('/');
-    show("SAVED " + T.name, "IN " + (sl == std::string::npos ? path : path.substr(0, sl).substr(path.substr(0, sl).find_last_of('/') + 1)),
-         path.substr(sl + 1));
-    say("saved " + path);
+    std::string err, where;
+    if (!saveInstrument(sel_, false, "", where, err)) { show("SAVE " + T.name, "FAILED", err); return; }
+    show("SAVED " + T.name, where, "");
+    say("saved " + T.name + " " + where);
 }
 
 }  // namespace eps
