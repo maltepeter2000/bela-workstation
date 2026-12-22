@@ -1,8 +1,11 @@
 # The native host (engine/eps_host) with the LCXL3 surface: make test runs this on the fixtures.
 lcxstart
 expect shown EMPTY
-# the browser (TRACK MODE, Track > <): folders first, ending in /; the first press shows what is chosen
+# the browser (TRACK MODE, Track > <): PERFS/ and PLUGINS/ on top, folders first, ending in /;
+# the first press shows what is chosen
 lcx 182 30 1
+lcx 176 102 127
+expect value PERFS/
 lcx 176 102 127
 expect value PLUGINS/
 lcx 176 102 127
@@ -734,3 +737,16 @@ expect popname ENV 1
 wait 300
 picture ../build/epsp-p8env.pbm
 plugin 9 -
+# performances: the state saved as PERF01, INIT empties every track, PERF01 brings it back
+load 1 $LIB/test.efe 1
+lcx 182 30 1
+lcx 176 37 127
+expect value EPS
+perf save
+perf load INIT
+lcx 176 37 127
+expect shown EMPTY
+perf load PERF01
+lcx 176 37 127
+expect value EPS
+expect title TRACK 1

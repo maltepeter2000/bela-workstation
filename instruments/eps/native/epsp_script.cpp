@@ -12,6 +12,7 @@
 //   input <hz> <amp>                            a sine at the audio inputs (0 0: silence)
 //   picture <file.pbm>                          the last picture sent to the display
 //   session save|load                           the session file ($EPSP_SESSION)
+//   perf save | perf load <NAME|INIT>           a performance (<library>/PERFS/<NAME>.PRF)
 //   show                                        print the display (stationary and overlay)
 //   expect <title|shown|value|pop|popname> <text>           fails unless the display's name / its value line /
 //                                               the value of the control turned last is text
@@ -120,6 +121,11 @@ int main(int argc, char **argv) {
             std::string w;
             s >> w;
             if (w == "save") host.saveSession(); else host.loadSession();
+        } else if (cmd == "perf") {                // perf save | perf load <NAME|INIT>
+            std::string w, nm, err;
+            s >> w >> nm;
+            if (w == "save") { if (!host.perfSave(nm, err)) { std::printf("line %d: perf save: %s\n", ln, err.c_str()); ++bad; } else std::printf("perf saved %s\n", nm.c_str()); }
+            else if (!host.perfLoad(nm == "INIT" ? "" : cfg.library + "/PERFS/" + nm + ".PRF", err)) { std::printf("line %d: perf load: %s\n", ln, err.c_str()); ++bad; }
         } else if (cmd == "picture") {             // picture <file.pbm>: the last display picture
             std::string f;
             s >> f;

@@ -176,12 +176,7 @@ void Host::tcRun() {
         return;
     }
     if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start
-        if (T.sampler) trash_.push_back(std::move(T.sampler));
-        plugDrop(sel_);
-        const int ch = sel_ + 1;
-        T.name.clear(); T.file.clear(); T.index = 0;
-        T.channel = ch; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0; T.drive = 0;
-        T.out = kOutWs; T.fx = true; T.mout = 0; T.trigger = 1;
+        trackReset(sel_);
         changed();
         show("TRACK " + std::to_string(sel_ + 1), "DELETED", "EMPTY");
         return;
