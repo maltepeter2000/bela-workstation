@@ -145,7 +145,7 @@ MENUS = [
 # TRACK MODE: the mixer pages; each row one setting, its eight encoders the tracks of the group.
 MIXER = [
     ("S1", ["t:send1", "t:send2", "t:send3"]),
-    ("S2", ["-", "-", "-"]),                 # INSERT 1, INSERT 2, OVERDRIVE (native only)
+    ("S2", ["-", "-", "t:drive"]),           # INSERT 1, INSERT 2 (not yet), OVERDRIVE (LXR-02 distortion)
     ("S3", ["t:pan", "t:ch", "t:mout"]),
     ("S4", ["t:out", "t:fx", None]),
 ]
@@ -156,7 +156,7 @@ MIXER_NAMES = {"S1": ["SEND 1", "SEND 2", "SEND 3"], "S2": ["INSERT 1", "INSERT 
 PADS = ["PERFORM", "INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX",
         "FXEDIT", "MOD", "", ""]   # PERFORM on pad 1 (Peter 2026-12-22), the others one pad on
 
-TRACK_KEYS = ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "mout", "send1", "send2", "send3")
+TRACK_KEYS = ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "mout", "send1", "send2", "send3", "drive")
 
 
 def check():

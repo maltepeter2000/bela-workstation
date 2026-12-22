@@ -471,6 +471,9 @@ void Host::mix(int row, int k, int d) {
     } else if (n == "fx") {
         T.fx = d > 0;
         val = T.fx ? "ON" : "OFF";
+    } else if (n == "drive") {
+        T.drive = std::clamp(T.drive + amtStep(d), 0, 127);
+        val = T.drive ? std::to_string(T.drive) : "OFF";
     }
     pop("T" + std::to_string(k + 1) + " " + c.name, val);
     changed();

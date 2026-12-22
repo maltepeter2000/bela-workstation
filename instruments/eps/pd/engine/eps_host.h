@@ -55,11 +55,12 @@ public:
         int index = 0;                      // which instrument of the file
         int channel = 0;                    // MIDI IN 1-16, 0: plays when selected
         int vol = 127, pan = 0;             // 0..127, -64..63
-        int send[3] = {0, 0, 0};            // 1 / 2: the FX track (not yet), 3: bus 1 of the EPS effect
+        int send[3] = {0, 0, 0};            // 1 / 2: the effect tracks FX 1 / 2, 3: bus 1 of the EPS effect
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
         int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
+        int drive = 0;                      // OVERDRIVE 0..127 (0 off): the LXR-02 channel distortion
     };
 
     // an effect file (EFE type 24) of the library, or one inside an image (entry: its index
@@ -119,6 +120,7 @@ private:
     Track tracks_[kTracks];
     int sel_ = 0;
     long missed_ = 0;
+    float driveK_[kTracks] = {};             // the audio thread's smoothed distortion shape per track
     std::atomic<int> audioCpu_{-1};      // the core render() runs on (the control thread keeps off it)
     int controlAvoids_ = -1;
     Editor editor_;
