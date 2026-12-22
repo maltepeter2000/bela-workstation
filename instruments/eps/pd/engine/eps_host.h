@@ -289,6 +289,8 @@ private:
     int gfxKind_ = 0, gfxEnvNow_ = 2;
     std::string gfxTitle_;
     double gfxSentMs_ = 0;
+    double gfxTurnMs_ = -1;                 // when the control behind the next picture turned (log)
+    int gfxLogs_ = 0;                       // the first pictures after the start: their delay logged
     int gfxKind(const LcxCell &c) const;
     int gfxEnv(const LcxCell &c) const;
     void gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out);

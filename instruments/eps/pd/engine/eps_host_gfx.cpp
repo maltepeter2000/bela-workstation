@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace eps {
@@ -165,6 +166,7 @@ void Host::gfxCell(const LcxCell &c, const std::string &name, const std::string 
     const int kind = gfxKind(c);
     if (!kind || lcx_.mode != Lcx3::Edit || lcx_.cmdOpen) return;
     gfxKind_ = kind;
+    if (gfxTurnMs_ < 0) gfxTurnMs_ = nowMs_;
     gfxEnvNow_ = gfxEnv(c);
     gfxTitle_ = up20(name + " " + value);
     gfxPending_ = true;
@@ -179,6 +181,12 @@ void Host::gfxTick(double nowMs) {
     gfxSentMs_ = nowMs;
     gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
     send(b);
+    if (gfxTurnMs_ >= 0 && gfxLogs_ < 8) {           // (device test 2026-12-22: the first took ~5 s)
+        ++gfxLogs_;
+        std::printf("epsp: picture %d sent %.0f ms after the turn\n", gfxKind_, nowMs - gfxTurnMs_);
+        std::fflush(stdout);
+    }
+    gfxTurnMs_ = -1;
     gfxShowing_ = true;
     flush();
 }
