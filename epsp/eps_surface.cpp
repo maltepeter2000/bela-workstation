@@ -14,7 +14,7 @@ bool reserved(int cc) {
 
 // pad colours (launchkey_firmware cfw/drum_pads.c)
 constexpr int kOff = 16;          // black, dimmed: dark (0 would give the pad back to the Launchkey)
-constexpr int kWhite = 1, kRed = 2, kOrange = 3, kYellow = 4, kGreen = 5, kCyan = 6, kBlue = 7,
+[[maybe_unused]] constexpr int kWhite = 1, kRed = 2, kOrange = 3, kYellow = 4, kGreen = 5, kCyan = 6, kBlue = 7,
               kPurple = 8, kPink = 9;
 constexpr int kDim = 16, kFlash = 32, kPulse = 64;
 // EDIT, top row: a colour of its own for each area (dimmed, bright when its page is shown):
