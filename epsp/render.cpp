@@ -194,6 +194,7 @@ void control() {
     bool started = false;
     const double t0 = nowMs();
     while (gRun.load()) {
+      try {                                          // an error is reported, the program goes on
         for (size_t k = 0; k < gKeys.size(); ++k)
             for (int b; (b = gKeys[k]->getInput()) >= 0;)
                 keyParsers[k].feed(b, [](int s, int a, int c) { gHost->midi(s, a, c); });
@@ -223,6 +224,9 @@ void control() {
             if (o != lastOver) std::printf("epsp: %ld effect blocks late (its core too slow)\n", o - lastOver);
             lastOver = o;
         }
+      } catch (const std::exception &e) {
+        std::printf("epsp: error: %s\n", e.what());
+      }
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
 }
