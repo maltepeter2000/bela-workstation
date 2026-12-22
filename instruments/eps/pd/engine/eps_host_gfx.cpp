@@ -185,6 +185,13 @@ void Host::gfxTick(double nowMs) {
     gfxSentMs_ = nowMs;
     gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
     gfxAcked_.store(false);
+    // a temporary display still up (a control without a picture turned, the overlay: the device
+    // keeps it a few seconds) would hide the picture: the stationary display to the front first
+    // (04 35 1F, the trigger), then the picture (device test 2026-12-22)
+    if (nowMs - tempShownMs_ < 8000.0) {
+        send(Lcx3::layout(Lcx3::kStationary, 0x1F));
+        tempShownMs_ = -1e9;
+    }
     send(b);
     // the first 8 and every slow one (device test 2026-12-22: a first picture took ~5 s)
     if (gfxTurnMs_ >= 0 && (gfxLogs_ < 8 || nowMs - gfxTurnMs_ > 150.0)) {
