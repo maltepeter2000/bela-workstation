@@ -146,6 +146,9 @@ test: $(MUSASHI_O) $(PLUG_O) $(SAN_O) $(wildcard engine/*.h) $(wildcard $(TESTDI
 	../build/test_lcxl3
 	$(CXX) $(SAN) -Iengine -o ../build/epsp_script_t ../native/epsp_script.cpp $(SAN_O) $(MUSASHI_O) $(PLUG_O) $(MUSASHI_FLAGS) $(PLUGFLAGS) -pthread -ldl
 	../build/epsp_script_t $(TESTDIR)/epsp_host.txt ../build/epsp_host.wav $(FIX)
+	rm -rf ../build/sess && mkdir -p ../build/sess
+	EPSP_SESSION=../build/sess/epsp-session.txt ../build/epsp_script_t $(TESTDIR)/epsp_session_a.txt ../build/sess/a.wav $(FIX)
+	EPSP_SESSION=../build/sess/epsp-session.txt ../build/epsp_script_t $(TESTDIR)/epsp_session_b.txt ../build/sess/b.wav $(FIX)
 	$(CXX) $(SAN) -Iengine -o ../build/test_surface $(TESTDIR)/test_surface.cpp engine/eps_surface.cpp
 	../build/test_surface
 	$(CXX) $(SAN) -Iengine -o ../build/test_fxcat $(TESTDIR)/test_fxcat.cpp

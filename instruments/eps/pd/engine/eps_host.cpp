@@ -218,6 +218,7 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     std::unique_ptr<Sampler> s(new Sampler(set));
     if (!s->load(inst, err)) return false;
     if (disk.format() == ImageFormat::Mirage) s->setEngine(Sampler::kEngineMirage);   // a Mirage sound
+    const uint64_t clean = instHash(s->instrument());   // as loaded: not edited
     std::unique_ptr<Sampler> old;
     {
         std::lock_guard<std::mutex> g(mu_);
@@ -227,6 +228,8 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
         tracks_[k].name = inst.name;
         tracks_[k].file = path;
         tracks_[k].index = index;
+        tracks_[k].cleanHash = clean;
+        tracks_[k].check = true;
         if (k == sel_) {
             editor_.fit(tracks_[k].sampler->instrument());
             fit();
@@ -701,6 +704,10 @@ void Host::tick(double nowMs) {
         rec_.shownMs = nowMs;
         { std::lock_guard<std::mutex> g(mu_); recShow(false); }
         flush();
+    }
+    {   // the surface moved on (mode, menu, selection, page, folder): the session follows
+        std::string ui = uiState();
+        if (ui != uiLast_) { uiLast_ = std::move(ui); sessionDirty_ = true; dirtyMs_ = -1; }
     }
     if (sessionDirty_) {                             // written a second after the last change
         if (dirtyMs_ < 0) dirtyMs_ = nowMs;

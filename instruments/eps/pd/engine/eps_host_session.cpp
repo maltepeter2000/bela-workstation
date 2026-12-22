@@ -22,6 +22,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
+#include <sys/stat.h>
 #include <sstream>
 
 namespace eps {
@@ -33,6 +35,10 @@ std::string lowerExt(const std::string &p) {
     for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
     return e;
 }
+bool isDirPath(const std::string &p) {
+    struct stat st;
+    return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
+}
 std::string fileSafe(std::string n) {
     while (!n.empty() && n.back() == ' ') n.pop_back();
     for (char &c : n)
@@ -41,16 +47,90 @@ std::string fileSafe(std::string n) {
 }
 }  // namespace
 
-void Host::changed() { sessionDirty_ = true; dirtyMs_ = -1; }
+void Host::changed() {
+    sessionDirty_ = true;
+    dirtyMs_ = -1;
+    tracks_[sel_].check = true;                      // the selected track may have been edited
+}
+
+// ---- the state as it was: work copies of edited instruments, the surface -------------------
+
+std::string Host::workDir() const {
+    const size_t sl = cfg_.session.find_last_of('/');
+    return (sl == std::string::npos ? std::string(".") : cfg_.session.substr(0, sl)) + "/epsp-work";
+}
+
+// The instrument as the EPS file holds it, plus what the .epsx holds (FNV-1a 64).
+uint64_t Host::instHash(const Instrument &in) {
+    std::vector<uint8_t> d;
+    std::string err;
+    if (!encodeInstrument(in, d, err)) return 1;
+    const std::string x = extensionText(in) + "|" + in.name;
+    uint64_t h = 1469598103934665603ull;
+    for (uint8_t b : d) { h ^= b; h *= 1099511628211ull; }
+    for (char c : x) { h ^= uint8_t(c); h *= 1099511628211ull; }
+    return h ? h : 2;
+}
+
+// An instrument that differs from its file goes to a work copy (epsp-work/T<n>.efe, with its
+// .epsx); one back as it was loaded or saved, or a track emptied, loses it. Only this (the
+// control) thread changes instruments, so they are read here without the lock.
+void Host::workUpdate() {
+    for (int k = 0; k < kTracks; ++k) {
+        Track &T = tracks_[k];
+        const Sampler *s = T.sampler.get();
+        if (!T.check && s == T.seen) continue;
+        T.check = false;
+        T.seen = s;
+        const std::string path = workDir() + "/T" + std::to_string(k + 1) + ".efe";
+        if (!s) {
+            if (!T.work.empty()) { std::remove(T.work.c_str()); std::remove((T.work + ".epsx").c_str()); T.work.clear(); }
+            continue;
+        }
+        const Instrument &in = s->instrument();
+        const uint64_t h = instHash(in);
+        if (h == T.cleanHash) {                      // as its file: no work copy
+            if (!T.work.empty()) { std::remove(T.work.c_str()); std::remove((T.work + ".epsx").c_str()); T.work.clear(); }
+            T.workHash = 0;
+            continue;
+        }
+        if (h == T.workHash && !T.work.empty()) continue;
+        std::vector<uint8_t> data;
+        std::string err;
+        if (!encodeInstrument(in, data, err)) continue;
+        mkdir(workDir().c_str(), 0755);
+        const std::string tmp = path + ".new";
+        if (!writeEfe(tmp, in.name, kInstrument, data, err) || std::rename(tmp.c_str(), path.c_str()) != 0) {
+            say("work copy T" + std::to_string(k + 1) + ": " + err);
+            continue;
+        }
+        const std::string ext = extensionText(in);
+        if (ext.empty()) std::remove((path + ".epsx").c_str());
+        else std::ofstream(path + ".epsx") << ext;
+        T.work = path;
+        T.workHash = h;
+    }
+}
+
+// What the surface showed: mode, EDIT menu, layer, WS, envelope, mixer page, the folder.
+std::string Host::uiState() const {
+    std::ostringstream o;
+    o << (lcx_.mode == Lcx3::Edit ? 2 : 1) << '\t' << lcx_.current().id << '\t' << editor_.layer << '\t' << editor_.ws
+      << '\t' << lcx_.env << '\t' << lcx_.mixPage << '\t' << dir_;
+    return o.str();
+}
 
 void Host::saveSession() {
     if (cfg_.session.empty()) return;
+    workUpdate();                                    // (this thread alone changes instruments)
     std::ostringstream o;
     {
         std::lock_guard<std::mutex> g(mu_);
+        for (int k = 0; k < kTracks; ++k)            // before its track line: loaded in place of the file
+            if (tracks_[k].sampler && !tracks_[k].work.empty()) o << "work\t" << k + 1 << '\t' << tracks_[k].work << '\n';
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
-            if (!T.sampler && !T.plug && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
+            if (!T.sampler && !T.plug && T.work.empty() && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
                 !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1 && !T.drive)
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
@@ -60,6 +140,7 @@ void Host::saveSession() {
               << '\n';
         }
         o << "selected\t" << sel_ + 1 << '\n';
+        o << "ui\t" << uiState() << '\n';
         for (int k = 0; k < kTracks; ++k)
             if (tracks_[k].drive) o << "drive\t" << k + 1 << '\t' << tracks_[k].drive << '\n';
         for (int k = 0; k < kTracks; ++k) {
@@ -87,13 +168,23 @@ void Host::saveSession() {
 void Host::loadSession() {
     if (cfg_.session.empty()) return;
     std::ifstream f(cfg_.session);
-    std::string line;
+    std::string line, ui;
     int selected = 1;
+    std::map<int, std::string> work;                 // track -> its work copy
     while (std::getline(f, line)) {
         std::istringstream s(line);
         std::string what;
         s >> what;
         if (what == "selected") { s >> selected; continue; }
+        if (what == "work") {
+            int k = 0;
+            std::string p;
+            s >> k;
+            std::getline(s >> std::ws, p);
+            if (k >= 1 && k <= kTracks) work[k - 1] = p;
+            continue;
+        }
+        if (what == "ui") { std::getline(s >> std::ws, ui); continue; }
         if (what == "fx") {
             int m = 1;
             s >> m;
@@ -167,7 +258,21 @@ void Host::loadSession() {
         std::getline(s >> std::ws, file);            // the rest: the path (may hold spaces)
         if (n < 1 || n > kTracks) continue;
         const int k = n - 1;
-        if (!file.empty()) {
+        const auto wk = work.find(k);
+        if (wk != work.end()) {                      // the edited instrument; its file stays its file
+            std::string err;
+            if (load(k, wk->second, 0, err)) {
+                std::lock_guard<std::mutex> g(mu_);
+                Track &T = tracks_[k];
+                T.workHash = T.cleanHash;
+                T.cleanHash = 0;
+                T.work = wk->second;
+                T.file = file;
+                T.index = index;
+                T.seen = T.sampler.get();
+                T.check = false;
+            } else say("session: T" + std::to_string(n) + " work copy: " + err);
+        } else if (!file.empty()) {
             std::string err;
             if (!load(k, file, index, err)) say("session: T" + std::to_string(n) + " " + file + ": " + err);
         }
@@ -178,7 +283,28 @@ void Host::loadSession() {
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);
+    if (!ui.empty()) {                               // the surface as it was
+        std::istringstream u(ui);
+        int mode = 1, layer = 0, ws = 1, env = 0, page = 0;
+        std::string menu, dir;
+        u >> mode >> menu >> layer >> ws >> env >> page;
+        std::getline(u >> std::ws, dir);
+        std::lock_guard<std::mutex> g(mu_);
+        lcx_.mode = mode == 2 ? Lcx3::Edit : Lcx3::Track;
+        const int m = Lcx3::findMenu(menu.c_str());
+        if (m >= 0) lcx_.menu = m;
+        lcx_.env = std::clamp(env, 0, 2);
+        lcx_.mixPage = std::clamp(page, 0, kLcxMixerCount - 1);
+        if (const Sampler *sp = tracks_[sel_].sampler.get()) {
+            editor_.layer = layer;
+            editor_.ws = ws;
+            editor_.fit(sp->instrument());
+        }
+        if (!dir.empty() && (isDirPath(dir) || dir.compare(0, plugRoot().size(), plugRoot()) == 0)) { dir_ = dir; listDir(); }
+    }
     fxFollow();
+    for (Track &T : tracks_) { T.seen = T.sampler.get(); T.check = false; }
+    uiLast_ = uiState();
     sessionDirty_ = false;
 }
 
@@ -296,6 +422,8 @@ bool Host::saveInstrument(int k, bool asNew, const std::string &name, std::strin
     }
     T.sampler->editInstrument().name = in.name;
     T.name = in.name;
+    T.cleanHash = instHash(T.sampler->instrument());   // saved: no work copy any more
+    T.check = true;
     changed();
     return true;
 }

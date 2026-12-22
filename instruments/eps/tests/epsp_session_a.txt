@@ -1,0 +1,12 @@
+# The state comes back as it was (run with EPSP_SESSION; epsp_session_b.txt checks it): an edited
+# instrument (CUT 1 down, unsaved) through its work copy, its file stays its file; EDIT, FILTER.
+lcxstart
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 176 42 127
+expect shown FILTER
+lcx 191 78 63
+lcx 191 78 63
+expect pop 78
+wait 1200
+session save

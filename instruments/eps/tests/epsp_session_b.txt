@@ -1,0 +1,7 @@
+# After epsp_session_a.txt, a new start: EDIT FILTER of TEST SYNTH, CUT 1 as it was left.
+session load
+lcxstart
+expect title T1 L1 WS1
+expect shown FILTER
+lcx 191 78 65
+expect pop 79
