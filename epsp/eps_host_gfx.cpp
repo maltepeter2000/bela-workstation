@@ -106,6 +106,13 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
             if (n.size() > 10) n.resize(10);
             lkg_text(&g, (e / 4) * 67, 10 + (e % 4) * 9, n.c_str());
         }
+    } else if (kind == 7) {                          // a plugin row's 8 names: 2 columns of 4, as kind 6
+        for (int e = 0; e < 8; ++e) {
+            std::string n = gfxNames_[e].empty() ? "-" : gfxNames_[e];
+            for (char &ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
+            if (n.size() > 10) n.resize(10);
+            lkg_text(&g, (e / 4) * 67, 10 + (e % 4) * 9, n.c_str());
+        }
     } else if (kind == 4) {                          // SAMPLE: the level, -57 .. 0 dB over the width
         const int wd = std::clamp(int((gfxLevelDb_ + 57.f) / 57.f * LKG_W), 0, LKG_W);
         lkg_rect(&g, 0, 12, LKG_W, 16);

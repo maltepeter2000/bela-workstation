@@ -10,7 +10,8 @@
 //             as an EPS track.
 //   MIDI      the track's channel goes to the plugin (juno / tx81z the bytes, pdoly8 notes).
 //   EDIT      pads 1.. the plugin's rows (epsp_plugins.h, as the controller layer); a pad shows
-//             its row on encoder row 1 and the next two on rows 2 and 3; an encoder turns
+//             its row on encoder row 1 and the next two on rows 2 and 3, and the display its 8
+//             parameters as a picture (the preview, every plugin: Peter 2026-12-22); an encoder turns
 //             `n <name> <0-127>`, its value as the plugin reports it.
 //   Session   plugin <k> <name> <preset> and pset <k> <name> <value> (the parameters turned).
 //
@@ -134,6 +135,14 @@ void Host::plugRowSel(int i) {
     T.plug->poll();
     plugSurface();
     plugShow();
+    // the preview: the row's 8 parameters on the display
+    const PlugDef *d = T.plug->def();
+    for (int e = 0; e < 8; ++e) gfxNames_[e] = d->row[T.prow].names[e];
+    gfxKind_ = 7;
+    gfxTitle_ = upperOf(T.plug->name()) + " " + d->row[T.prow].title;
+    if (gfxTitle_.size() > 21) gfxTitle_.resize(21);
+    gfxPending_ = true;
+    gfxSentMs_ = 0;                                  // at once
 }
 
 void Host::plugTurn(int row, int enc, int d) {

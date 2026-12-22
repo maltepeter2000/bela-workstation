@@ -281,6 +281,7 @@ private:
     void gfxMenu();
     float gfxLevelDb_ = -99.f;
     int gfxLegendRow_ = 1;
+    std::string gfxNames_[8];               // kind 7: a plugin row's 8 parameter names
     double pulseMs_ = 0;
     std::string gfxLine2_;
     // the effect tracks FX 1 / FX 2 (eps_host_fxtrk.cpp): SEND 1 / 2 of every track into bus 1
