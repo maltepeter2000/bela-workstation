@@ -173,6 +173,18 @@ void Host::gfxCell(const LcxCell &c, const std::string &name, const std::string 
 }
 
 void Host::gfxTick(double nowMs) {
+    // after pictures in the overlay: once turning stops, the last one also on the stationary
+    // display (what stays when the overlay times out)
+    if (!gfxPending_ && gfxStatDirty_ && nowMs - gfxSentMs_ > 300.0 && (!cfg_.pictureAck || gfxAcked_.load())) {
+        Lcx3::Bytes b;
+        gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
+        gfxStatDirty_ = false;
+        gfxSentMs_ = nowMs;
+        gfxAcked_.store(false);
+        send(b);
+        flush();
+        return;
+    }
     if (!gfxPending_ || nowMs - gfxSentMs_ < 60.0) return;
     // one picture at a time: the LCXL3 takes a while for each (1225 bytes); sent faster, they pile
     // up in its input, the writes wait and the control thread with them (device test 2026-12-22:
@@ -186,11 +198,15 @@ void Host::gfxTick(double nowMs) {
     gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
     gfxAcked_.store(false);
     // a temporary display still up (a control without a picture turned, the overlay: the device
-    // keeps it a few seconds) would hide the picture: the stationary display to the front first
-    // (04 35 1F, the trigger), then the picture (device test 2026-12-22)
-    if (nowMs - tempShownMs_ < 8000.0) {
-        send(Lcx3::layout(Lcx3::kStationary, 0x1F));
+    // keeps it a few seconds over the stationary display) would hide the picture: then it goes
+    // into the overlay itself (target 0x36), as long as that keeps showing pictures (device test
+    // 2026-12-22; the trigger 04 35 1F did not bring the stationary display back)
+    if (nowMs - tempShownMs_ < 8000.0 || nowMs - gfxOverlayMs_ < 4000.0) {
+        if (b.size() > 7) b[7] = uint8_t(Lcx3::kOverlay);
+        gfxOverlayMs_ = nowMs;
         tempShownMs_ = -1e9;
+        gfxStatDirty_ = true;
+        popShown_ = false;                           // (the overlay's text is gone)
     }
     send(b);
     // the first 8 and every slow one (device test 2026-12-22: a first picture took ~5 s)

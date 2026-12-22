@@ -290,7 +290,9 @@ private:
     // pictures (eps_host_gfx.cpp)
     bool gfxPending_ = false, gfxShowing_ = false;
     std::atomic<bool> gfxAcked_{true};
-    double tempShownMs_ = -1e9;             // when a temporary display (a control's, the overlay) last came up      // (cfg_.pictureAck) the device took the last picture
+    double tempShownMs_ = -1e9;             // when a temporary display (a control's, the overlay) last came up
+    double gfxOverlayMs_ = -1e9;            // the last picture sent into the overlay
+    bool gfxStatDirty_ = false;             // the stationary display still lacks the last picture      // (cfg_.pictureAck) the device took the last picture
     int gfxKind_ = 0, gfxEnvNow_ = 2;
     std::string gfxTitle_;
     double gfxSentMs_ = 0;
