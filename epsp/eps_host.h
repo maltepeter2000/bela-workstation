@@ -73,6 +73,13 @@ public:
         int pidx = -1;                      // its preset chosen in the browser, -1 none
         int prow = 0;                       // EDIT: the first of the three rows shown (kPlugDefs)
         std::map<std::string, int> pset;    // the parameters turned since (kept in the session)
+        // unsaved edits survive switching off (eps_host_session.cpp): a work copy of the
+        // instrument as it plays, beside the session; the file it came from stays its file
+        uint64_t cleanHash = 0;             // the instrument as loaded / saved (0: not known)
+        uint64_t workHash = 0;              // as the work copy holds it
+        std::string work;                   // the work copy, "" none
+        const Sampler *seen = nullptr;      // the sampler last looked at
+        bool check = false;                 // edited since: compare again
     };
     static constexpr int kPlugFirst = 8;    // tracks 9-16 can hold a plugin
 
@@ -225,6 +232,12 @@ private:
     // after a write into an image: the tracks' instrument numbers follow their files
     std::vector<std::pair<int, std::string>> imgHold(const std::string &img);
     void imgFollow(const std::string &img, const std::vector<std::pair<int, std::string>> &held);
+    // the work copies (eps_host_session.cpp): kept up to date when the session is written
+    std::string workDir() const;
+    void workUpdate();
+    static uint64_t instHash(const Instrument &in);
+    std::string uiState() const;            // mode, menu, selection, mixer page, folder
+    std::string uiLast_;
     // Play in EDIT (eps_host_track.cpp): the trigger of the track; ARP runs from tick
     int trigTrack_ = -1, trigStep_ = 0;
     double trigNextMs_ = 0;
