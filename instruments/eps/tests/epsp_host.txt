@@ -433,7 +433,7 @@ lcx 191 77 63
 expect pop 3LP/1LP
 lcx 191 98 65
 expect pop 4
-# PITCH: MAKE SCALE (12 just degrees, then 7), INST: REDUCE TO SIMPLE (OLD / NEW, KEEP)
+# PITCH: MAKE SCALE (12 just degrees, then 7)
 load 1 $LIB/test.efe 1
 lcx 182 30 2
 lcx 182 63 127
@@ -455,21 +455,6 @@ lcx 191 80 63
 expect pop 256/243 LIMMA
 lcx 176 116 127
 expect pop 7 DEGREES
-lcx 182 63 127
-lcx 176 37 127
-lcx 182 63 0
-lcx 191 77 65
-lcx 191 77 65
-lcx 191 77 65
-lcx 191 77 65
-expect shown REDUCE TO SIMPLE
-lcx 176 116 127
-expect value NEW  PLAY=KEEP
-lcx 176 116 127
-midi 144 72 100
-wait 300
-midi 128 72 0
-expectpeak 0.005 1
 # FX: CATEGORY (R1 E4) ALL -> SINGLE; the ROM / file selectors then step only through it
 lcx 182 30 2
 lcx 176 47 127

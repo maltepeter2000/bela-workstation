@@ -2,7 +2,8 @@
 // order Peter set on 2026-12-21 (epsp-kommandos-2026-12-21.txt): everything that changes sample
 // data under WAVE, in groups (Page Up / Down), the command on R1 E1, its parameters on E2-E8.
 // Play runs it; then Track < / > compare OLD / NEW, Play keeps, Shift + Play cancels.
-// Every command of the list is native (REDUCE TO SIMPLE and MAKE SCALE last, 2026-12-21).
+// Every command of the list is native (MAKE SCALE last, 2026-12-21; REDUCE TO SIMPLE dropped:
+// there is no SIMPLE instrument any more, Peter 2026-12-22).
 #include "eps_host.h"
 #include "eps_wave.h"
 #include "eps_envtpl.h"
@@ -30,7 +31,7 @@ enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth,
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
                kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore, kPtScale,
-               kChop, kSnapZero, kCopyLayerParams, kResample, kReduce };
+               kChop, kSnapZero, kCopyLayerParams, kResample };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -90,8 +91,7 @@ const std::vector<CmdDef> &notYet(const char *menu) {
     static std::vector<CmdDef> inst = {{"INST", "CREATE NEW INST", sp(kInstNew), {}},
                                        {"INST", "COPY INSTRUMENT", sp(kInstCopy), {Arg::ToTrack}},
                                        {"INST", "DELETE INSTRUMENT", sp(kInstDelete), {}},
-                                       {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}},
-                                       {"INST", "REDUCE TO SIMPLE", sp(kReduce), {}}};
+                                       {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}}};
     static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", sp(kPtEdit), {Arg::PtKey, Arg::PtNote, Arg::PtFine}},
                                         {"PITCH", "COPY PITCH TABLE", sp(kPtCopy), {Arg::ToTrack}},
                                         {"PITCH", "DELETE PITCH TABLE", sp(kPtDelete), {}},
@@ -120,37 +120,6 @@ const std::vector<CmdDef> &cmdsOf(const char *menu) {
     if (!std::strcmp(menu, "WAVE")) return waveCmds();
     if (!std::strcmp(menu, "LAYER")) return layerCmds();
     return notYet(menu);
-}
-
-// REDUCE TO SIMPLE (EPS-SIMPLE: 1 sample, 1 layer): the selected layer with only the selected
-// wavesample, on every key (its root stays: it plays at the same pitch); the data of a copy is
-// taken over; the other layers and wavesamples go, every patch plays the layer.
-bool reduceToSimple(Instrument &in, int layer, int ws, std::string &err) {
-    if (layer < 0 || layer >= int(in.layers.size())) { err = "NO LAYER"; return false; }
-    auto it = in.waveSamples.find(ws);
-    if (it == in.waveSamples.end()) { err = "NO WS"; return false; }
-    WaveSample w = it->second;
-    const WaveSample *o = in.pcmOwner(w);
-    if (!o || o->pcm.empty()) { err = "NO SAMPLE DATA"; return false; }
-    if (w.copyOfWaveSample) {
-        w.pcm = o->pcm;
-        w.copyOfWaveSample = 0;
-        w.copyOfLayer = 0;
-        w.fileOffset = 0;
-        w.imageWord = 0;
-    }
-    w.keyLow = 21;
-    w.keyHigh = 108;
-    Layer l = in.layers[size_t(layer)];
-    l.index = 1;
-    for (uint8_t &k : l.keyMap) k = uint8_t(ws);
-    in.layers.assign(1, l);
-    in.waveSamples.clear();
-    in.waveSamples[ws] = w;
-    for (int &m : in.patches) m = 1;
-    in.keyDownLayers = 1;
-    in.keyUpLayers = 0;
-    return true;
 }
 
 const char *argName(Arg a) {
@@ -438,7 +407,7 @@ void Host::cmdRun() {
     Sampler *s = tracks_[sel_].sampler.get();
     if (!c || cmdOld_) return;
     if (c->wave == -1) { pop(c->name, "NOT YET"); return; }
-    if (c->wave <= -2 && c->wave != sp(kChop) && c->wave != sp(kReduce)) { cmdSpecial(-2 - c->wave, c->name); return; }
+    if (c->wave <= -2 && c->wave != sp(kChop)) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
     // on a copy: the instrument as it plays stays until KEEP
@@ -471,9 +440,6 @@ void Host::cmdRun() {
                 ok = true;
             } else if (err.empty()) err = "NOTHING TO CHOP";
         }
-    } else if (c->wave == sp(kReduce)) {             // REDUCE TO SIMPLE: one layer, one wavesample
-        ok = reduceToSimple(base, layer, sel, err);
-        selLayer = 0;
     } else ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer);
     ok = ok && buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
     std::unique_ptr<Sampler> made;
@@ -642,7 +608,7 @@ void Host::cmdSpecial(int id, const char *name) {
             say("saved " + path);
             return;
         }
-        case kChop: case kReduce: return;            // run through cmdRun (OLD / NEW)
+        case kChop: return;                          // runs through cmdRun (OLD / NEW)
         case kResample: {                            // played and recorded in real time (eps_host_rec)
             if (!s) { pop(name, "NO INSTRUMENT"); return; }
             const Instrument &in = s->instrument();
