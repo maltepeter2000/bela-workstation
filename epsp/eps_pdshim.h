@@ -27,6 +27,8 @@ class PdObject {
     // the first two signal outlets (stereo); the signal inlets get silence. n: a multiple of
     // the block (else silence)
     void process(float *l, float *r, int n);
+    // an effect: inL / inR into its first two signal inlets
+    void processIO(const float *inL, const float *inR, float *l, float *r, int n);
     // what came out of the message outlets since the last call ("display T1 VALUE", ...)
     std::vector<std::string> take();
     // its clocks (clock_delay), on the control thread: nowMs from the host

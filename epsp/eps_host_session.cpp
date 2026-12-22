@@ -7,6 +7,7 @@
 //   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
 // plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>", per effect track
 //   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
+//   fxnative <k 1-2> <type 1-4> <preset> <place of each control...>   (after its fxtrack line)
 // and per plugin track "plugin <k> <name> <preset, -1 none>" and "pset <k> <parameter> <0-127>"
 // (the parameters turned since the preset)
 // The instruments themselves are not in it: edits are lost unless saved (also FX track edits).
@@ -154,6 +155,11 @@ void Host::saveSession() {
             const FxTrack &t = fxt_[k];
             o << "fxtrack\t" << k + 1 << '\t' << t.rom << '\t' << t.ret << '\t' << (t.bypass ? 1 : 0) << '\t'
               << (t.rom < 0 ? t.filePath : "") << '\n';
+            if (t.nfx) {
+                o << "fxnative\t" << k + 1 << '\t' << t.type << '\t' << t.nfx->preset();
+                for (int i = 0; i < t.nfx->def().n; ++i) o << '\t' << t.nfx->place(i);
+                o << '\n';
+            }
         }
     }
     const std::string tmp = cfg_.session + ".new";
@@ -220,6 +226,19 @@ void Host::loadSession() {
             s >> k >> v;
             std::lock_guard<std::mutex> g(mu_);
             if (k >= 1 && k <= kTracks) tracks_[k - 1].drive = std::clamp(v, 0, 127);
+            continue;
+        }
+        if (what == "fxnative") {
+            int k = 0, type = 0, pre = 0;
+            s >> k >> type >> pre;
+            if (k < 1 || k > kFxTracks) continue;
+            std::lock_guard<std::mutex> g(mu_);
+            fxtSetType(k - 1, type);
+            NativeFx *f = fxt_[k - 1].nfx.get();
+            if (!f) continue;
+            f->setPreset(pre);
+            int v = 0;
+            for (int i = 0; i < f->def().n && (s >> v); ++i) f->setPlace(i, v);
             continue;
         }
         if (what == "fxtrack") {

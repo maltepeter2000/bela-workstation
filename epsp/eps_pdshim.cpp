@@ -16,6 +16,7 @@
 #include <unistd.h>
 
 #include "pdshim/m_pd.h"
+#include "pdshim/g_canvas.h"
 
 // ---- Pd's types the header leaves opaque ---------------------------------------------------
 
@@ -331,6 +332,21 @@ int sys_fclose(FILE *f) { return std::fclose(f); }
 int sys_close(int fd) { return ::close(fd); }
 int sys_open(const char *path, int oflag, ...) { return ::open(path, oflag, 0644); }
 
+// canvas_update_dsp: an object changed its signal setup (sverb~ mono / stereo); the objects
+// prepare again after the message that asked for it (PdObject::send)
+static int g_dspGen = 0;
+void canvas_update_dsp(void) { ++g_dspGen; }
+// the object whose dsp method runs: every signal inlet of it counts as connected (the host
+// feeds them all), the traverser shows one line into each
+static t_object *g_dspObj = nullptr;
+void linetraverser_start(t_linetraverser *t, t_canvas *) { std::memset(t, 0, sizeof *t); t->tr_inno = -1; }
+void *linetraverser_next(t_linetraverser *t) {
+    if (!g_dspObj || t->tr_inno >= 7) return nullptr;
+    ++t->tr_inno;
+    t->tr_ob2 = g_dspObj;
+    return t;
+}
+
 // dsp_add: the object being prepared collects its perform routines
 static std::vector<std::vector<t_int>> *g_chain = nullptr;
 void dsp_add(t_perfroutine f, int n, ...) {
@@ -358,6 +374,8 @@ struct PdObject::Impl {
     std::vector<std::vector<t_sample>> sig;          // the signal vectors: inlets, then outlets
     std::vector<t_signal> sigs;
     int nIn = 0, nOut = 0;
+    int dspGen = 0;
+    float sr = 44100.f;
 
     void message(t_pd *dest, t_symbol *s, int argc, t_atom *argv) {
         t_class *c = *dest;
@@ -388,7 +406,9 @@ struct PdObject::Impl {
         }
     }
 
-    void prepare(float sr) {
+    void prepare(float rate) {
+        sr = rate;
+        dspGen = g_dspGen;
         nIn = (cls->sigOnset >= 0 ? 1 : 0);
         for (t_inlet *in = obj->te_inlet; in; in = in->next) if (in->signal) ++nIn;
         nOut = 0;
@@ -406,8 +426,10 @@ struct PdObject::Impl {
         }
         chain.clear();
         g_chain = &chain;
+        g_dspObj = obj;
         for (const ShimMethod &m : cls->methods)
             if (m.sel == gensym("dsp")) ((void (*)(void *, t_signal **))m.fn)(obj, sp.data());
+        g_dspObj = nullptr;
         g_chain = nullptr;
     }
 };
@@ -415,6 +437,8 @@ struct PdObject::Impl {
 }  // namespace eps
 // the setup functions of the externals linked into the host (weak: a test links only some)
 extern "C" __attribute__((weak)) void juno_tilde_setup(void);
+extern "C" __attribute__((weak)) void d50rev_tilde_setup(void);
+extern "C" __attribute__((weak)) void sverb_tilde_setup(void);
 extern "C" __attribute__((weak)) void tx81zn_tilde_setup(void);
 extern "C" __attribute__((weak)) void pdoly8_tilde_setup(void);
 namespace eps {
@@ -434,6 +458,8 @@ void setupAll() {
     if (juno_tilde_setup) juno_tilde_setup();
     if (tx81zn_tilde_setup) tx81zn_tilde_setup();
     if (pdoly8_tilde_setup) pdoly8_tilde_setup();
+    if (d50rev_tilde_setup) d50rev_tilde_setup();
+    if (sverb_tilde_setup) sverb_tilde_setup();
 }
 std::vector<t_atom> words(const std::string &msg, t_symbol *&sel) {
     std::istringstream is(msg);
@@ -497,6 +523,7 @@ void PdObject::send(const std::string &msg) {
     t_symbol *sel = nullptr;
     auto v = words(msg, sel);
     p_->toInlet(0, sel, int(v.size()), v.data());
+    if (p_->dspGen != g_dspGen) p_->prepare(p_->sr);   // it asked for canvas_update_dsp
 }
 void PdObject::sendFloat(int inlet, float f) {
     t_atom a;
@@ -515,6 +542,22 @@ void PdObject::process(float *l, float *r, int n) {
     if (m.nOut < 2 || n % b) { std::memset(l, 0, sizeof(float) * size_t(n)); std::memset(r, 0, sizeof(float) * size_t(n)); return; }
     for (int o = 0; o < n; o += b) {                 // in blocks of the object's size
         for (int i = 0; i < m.nIn; ++i) std::memset(m.sig[size_t(i)].data(), 0, sizeof(t_sample) * size_t(b));
+        for (auto &w : m.chain) ((t_perfroutine)w[0])(w.data());
+        std::memcpy(l + o, m.sig[size_t(m.nIn)].data(), sizeof(float) * size_t(b));
+        std::memcpy(r + o, m.sig[size_t(m.nIn) + 1].data(), sizeof(float) * size_t(b));
+    }
+}
+
+void PdObject::processIO(const float *inL, const float *inR, float *l, float *r, int n) {
+    Impl &m = *p_;
+    const int b = m.block;
+    if (m.nOut < 2 || n % b) { std::memset(l, 0, sizeof(float) * size_t(n)); std::memset(r, 0, sizeof(float) * size_t(n)); return; }
+    for (int o = 0; o < n; o += b) {
+        for (int i = 0; i < m.nIn; ++i) {
+            const float *src = i == 0 ? inL : i == 1 ? inR : nullptr;
+            if (src) std::memcpy(m.sig[size_t(i)].data(), src + o, sizeof(t_sample) * size_t(b));
+            else std::memset(m.sig[size_t(i)].data(), 0, sizeof(t_sample) * size_t(b));
+        }
         for (auto &w : m.chain) ((t_perfroutine)w[0])(w.data());
         std::memcpy(l + o, m.sig[size_t(m.nIn)].data(), sizeof(float) * size_t(b));
         std::memcpy(r + o, m.sig[size_t(m.nIn) + 1].data(), sizeof(float) * size_t(b));

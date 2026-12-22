@@ -28,6 +28,7 @@
 #include "eps_lcxl3.h"
 #include "eps_fxcat.h"
 #include "eps_loader.h"
+#include "eps_nfx.h"
 #include "eps_plugin.h"
 #include "eps_sampler.h"
 #include "eps_wave.h"
@@ -311,6 +312,9 @@ private:
         int ret = 100;                           // RETURN 0..127
         bool bypass = false;
         bool espTold = false;
+        int type = 0;                            // 0 the EPS effect, else NativeFx (D50 REV, SVERB, VRS ...)
+        std::unique_ptr<NativeFx> nfx;
+        bool on() const { return (nfx || run.m.loaded()) && !bypass; }
     };
     const FxTrack &fxTrack(int k) const { return fxt_[k]; }
     int fxTrackSelected() const { return fxSel_; }
@@ -325,6 +329,9 @@ private:
     std::string fxtStep(const char *which, int d);
     std::string fxtText(const char *which) const;
     std::string fxtName(int k) const;
+    std::string fxtCellName(const char *which) const;   // TYPE's own control names (tp<page><slot>)
+    void fxtSetType(int k, int type);             // the lock held
+    void fxtProcess(int k, const float *const *in, int n, float *l, float *r);
     // the effect's worker thread (its own core)
     struct FxWorker {
         std::thread th;

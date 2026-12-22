@@ -169,7 +169,7 @@ void Host::fxWorkerLoop() {
             for (int k = 0; k < kFxTracks; ++k)      // the effect tracks: SEND k on bus 1
                 if (W.tOn[k]) {
                     const float *in[6] = {W.tin[k][0].data(), W.tin[k][1].data(), zero_.data(), zero_.data(), zero_.data(), zero_.data()};
-                    fxt_[k].run.process(cfg_.sampleRate, in, W.n, W.tout[k][0].data(), W.tout[k][1].data());
+                    fxtProcess(k, in, W.n, W.tout[k][0].data(), W.tout[k][1].data());
                 }
             W.state.store(2, std::memory_order_release);
             continue;
@@ -531,7 +531,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     bool any = false, send3 = false;
     bool tOn[kFxTracks];
     for (int t = 0; t < kFxTracks; ++t) {
-        tOn[t] = fxt_[t].run.m.loaded() && !fxt_[t].bypass;
+        tOn[t] = fxt_[t].on();
         if (tOn[t]) { std::fill(fs_[t][0].begin(), fs_[t][0].begin() + n, 0.f); std::fill(fs_[t][1].begin(), fs_[t][1].begin() + n, 0.f); }
     }
     for (int k = 0; k < kTracks; ++k) {
@@ -633,7 +633,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         for (int t = 0; t < kFxTracks; ++t)
             if (tOn[t]) {
                 const float *in[6] = {fs_[t][0].data(), fs_[t][1].data(), zero_.data(), zero_.data(), zero_.data(), zero_.data()};
-                fxt_[t].run.process(cfg_.sampleRate, in, n, twet_[t][0].data(), twet_[t][1].data());
+                fxtProcess(t, in, n, twet_[t][0].data(), twet_[t][1].data());
                 tGot[t] = true;
             }
     }

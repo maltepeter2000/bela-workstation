@@ -87,7 +87,7 @@ void Host::gfxDraw(int kind, int env, const std::string &title, Lcx3::Bytes &out
     } else if (kind == 6) {                          // a row's names: 2 columns of 4 (encoders 1-4, 5-8)
         for (int e = 0; e < 8; ++e) {
             const LcxCell &c = lcx_.cell(std::clamp(gfxLegendRow_ - 1, 0, 2), e);
-            std::string n = c.kind ? c.name : "-";
+            std::string n = !c.kind ? "-" : c.kind == 'y' && !std::strncmp(c.target, "tp", 2) && c.target[2] != 'r' ? fxtCellName(c.target) : c.name;
             for (char &ch : n) ch = char(std::toupper(static_cast<unsigned char>(ch)));
             if (n.size() > 10) n.erase(std::remove(n.begin(), n.end(), ' '), n.end());   // LOOPMODSRC
             if (n.size() > 10) n.resize(10);
