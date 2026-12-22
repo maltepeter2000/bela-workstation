@@ -43,6 +43,26 @@ bool epsFile(const std::string &n) {
     for (char &c : e) c = char(std::tolower(static_cast<unsigned char>(c)));
     return e == "efe" || e == "ede" || e == "eda" || e == "gkh" || e == "img" || e == "iso" || e == "edm" || e == "hfe";
 }
+// A folder inside an image: <image>/#03/#07 for the folder whose entries are "03 07 nn" (the
+// browser goes up by cutting at the last '/'). img: the image, sub: "03 07" ("" its root).
+bool imgSplit(const std::string &dir, std::string &img, std::string &sub) {
+    const size_t at = dir.find("/#");
+    img = dir.substr(0, at);
+    sub.clear();
+    if (at == std::string::npos) return false;
+    for (size_t i = at; i < dir.size();) {
+        const size_t j = dir.find("/#", i + 2);
+        sub += (sub.empty() ? "" : " ") + dir.substr(i + 2, j == std::string::npos ? std::string::npos : j - i - 2);
+        i = j == std::string::npos ? dir.size() : j;
+    }
+    return true;
+}
+// the name of the folder sub in an image ("" its root)
+std::string imgFolderName(const Disk &d, const std::string &sub) {
+    for (const DirEntry &e : d.files()) if (e.path == sub) return e.name;
+    return "";
+}
+
 std::string baseName(const std::string &p) {
     const size_t s = p.find_last_of('/');
     return s == std::string::npos ? p : p.substr(s + 1);
@@ -275,19 +295,45 @@ void Host::listDir() {
     items_.clear();
     pick_ = 0;
     if (dir_.empty()) return;
-    if (dir_ != cfg_.library) items_.push_back({"EXIT TO " + upper(baseName(dir_.substr(0, dir_.find_last_of('/'))), 20), "", 'U', -1});
+    std::string img, sub;
+    const bool inImg = imgSplit(dir_, img, sub);
+    if (dir_ != cfg_.library) {
+        const std::string up = dir_.substr(0, dir_.find_last_of('/'));
+        std::string upName = baseName(up), ui, us;
+        if (imgSplit(up, ui, us)) {                  // up to a folder of the image
+            Disk d;
+            std::string e;
+            if (d.open(ui, e)) upName = imgFolderName(d, us);
+        }
+        items_.push_back({"EXIT TO " + upper(upName, 20), "", 'U', -1});
+    }
     if (dir_.compare(0, plugRoot().size(), plugRoot()) == 0) {   // PLUGINS (not on disk)
         plugBrowse(items_);
         if (items_.size() > 1) pick_ = 1;
         return;
     }
     if (dir_ == cfg_.library) items_.push_back({"PLUGINS/", plugRoot(), 'D', -1});
-    if (!isDir(dir_)) {                              // a file with several instruments
+    if (inImg || !isDir(dir_)) {                     // an image: its folders, then its instruments
         Disk d;
         std::string err;
-        if (d.open(dir_, err)) {
+        if (d.open(img, err)) {
+            // the entries of this folder: path "<sub> nn" (root: "nn"); index = place among all
+            // instruments (as load() and the session count)
             const auto l = d.instruments();
-            for (size_t i = 0; i < l.size(); ++i) items_.push_back({l[i]->name, dir_, 'I', int(i)});
+            std::vector<Item> dirs, insts;
+            for (const DirEntry &e : d.files()) {
+                const size_t sp = e.path.find_last_of(' ');
+                const std::string parent = sp == std::string::npos ? "" : e.path.substr(0, sp);
+                if (parent != sub) continue;
+                const std::string num = e.path.substr(sp == std::string::npos ? 0 : sp + 1);
+                if (e.type == kSubdir) dirs.push_back({e.name + "/", dir_ + "/#" + num, 'D', -1});
+                else if (e.type == kInstrument)
+                    for (size_t i = 0; i < l.size(); ++i)
+                        if (l[i] == &e) insts.push_back({e.name, img, 'I', int(i)});
+            }
+            items_.insert(items_.end(), dirs.begin(), dirs.end());
+            items_.insert(items_.end(), insts.begin(), insts.end());
+            if (items_.size() > 1 && items_[0].kind == 'U') pick_ = 1;
         }
         return;
     }
@@ -333,8 +379,14 @@ void Host::browseStep(int d) {
 void Host::browseUp() {
     if (dir_ == cfg_.library || dir_.empty()) return;
     const bool plug = dir_.compare(0, plugRoot().size(), plugRoot()) == 0;
-    const std::string from = dir_ == plugRoot() ? "PLUGINS/" : plug ? upper(baseName(dir_), 40) + "/"
-                                                                   : baseName(dir_) + (isDir(dir_) ? "/" : "");
+    std::string from = dir_ == plugRoot() ? "PLUGINS/" : plug ? upper(baseName(dir_), 40) + "/"
+                                                             : baseName(dir_) + (isDir(dir_) ? "/" : "");
+    std::string img, sub;
+    if (imgSplit(dir_, img, sub)) {                  // out of a folder of an image: back onto it
+        Disk d;
+        std::string e;
+        if (d.open(img, e)) from = imgFolderName(d, sub) + "/";
+    }
     dir_ = dir_.substr(0, dir_.find_last_of('/'));
     listDir();
     for (size_t i = 0; i < items_.size(); ++i)
@@ -363,7 +415,9 @@ void Host::browseOpen() {
     Disk d;                                          // a file: one instrument loads, several open
     if (!d.open(it.path, err)) { say(err); return; }
     const auto l = d.instruments();
-    if (l.size() == 1) { if (!load(sel_, it.path, 0, err)) say(err); return; }
+    bool folders = false;
+    for (const DirEntry &e : d.files()) folders = folders || e.type == kSubdir;
+    if (l.size() == 1 && !folders) { if (!load(sel_, it.path, 0, err)) say(err); return; }
     dir_ = it.path;
     listDir();
 }
