@@ -722,4 +722,11 @@ wait 300
 midi 136 64 0
 wait 100
 expectpeak 0.01 1
+# pdoly8 in EDIT: readable names (PLAY row: TIMBRE 1 ... ENV 1 ...), its own envelope picture
+lcx 176 37 127
+expect shown PLAY
+lcx 191 81 65
+expect popname ENV 1
+wait 300
+picture ../build/epsp-p8env.pbm
 plugin 9 -

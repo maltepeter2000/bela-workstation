@@ -362,6 +362,63 @@ def plugin_rows():
     return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
 
 
+# Readable names of the plugins' parameters in epsp (encoder display and the row picture; at
+# most 10 characters, Peter 2026-12-22: "viele edits sind sehr kryptisch"). The parameter's own
+# name stays its message.
+PLUG_LABELS = {
+    "juno": {"cutoff": "CUTOFF", "res": "RESONANCE", "env": "VCF ENV", "attack": "ATTACK", "decay": "DECAY",
+             "sustain": "SUSTAIN", "release": "RELEASE", "chorus": "CHORUS", "range": "DCO RANGE",
+             "pulse": "PULSE", "saw": "SAW", "sub": "SUB OSC", "noise": "NOISE", "pwm": "PWM",
+             "pwmmode": "PWM SOURCE", "dcolfo": "DCO LFO", "lforate": "LFO RATE", "lfodelay": "LFO DELAY",
+             "vcflfo": "VCF LFO", "kybd": "VCF KEYB", "envpol": "ENV POLAR", "hpf": "HIGH PASS",
+             "level": "VCA LEVEL", "vcamode": "VCA MODE", "volume": "VOLUME", "tune": "TUNE",
+             "bend": "BEND RANGE", "octave": "OCTAVE", "vellevel": "VEL>LEVEL", "velcutoff": "VEL>CUTOFF",
+             "model": "MODEL", "calibrate": "CALIBRATE", "chorusnoise": "CHOR HISS", "assign": "ASSIGN",
+             "detune": "DETUNE"},
+    "tx81z": {"moda": "BRIGHTNESS", "fdbk": "FEEDBACK", "atkc": "ATTACK", "relc": "RELEASE",
+              "lpmd": "VIBRATO", "dtun": "DETUNE", "mix": "MIX", "vol": "VOLUME",
+              "lfw": "LFO WAVE", "lfs": "LFO SPEED", "amd": "LFO>AMP", "pmd": "LFO>PITCH",
+              "rev": "REV RATE", "port": "PORTAMENTO", "alg": "ALGORITHM", "fb": "FEEDBACK",
+              "lfd": "LFO DELAY", "sync": "LFO SYNC", "trps": "TRANSPOSE", "pms": "PITCH SENS",
+              "ams": "AMP SENS", "pbr": "BEND RANGE", "mwp": "WHEEL>PTCH", "mwa": "WHEEL>AMP"},
+    "pdoly8": {"har1": "TIMBRE 1", "oct1": "OCTAVE 1", "har2": "TIMBRE 2", "oct2": "OCTAVE 2",
+               "env1": "ENV 1", "env2": "ENV 2", "lev1": "LEVEL 1", "lev2": "LEVEL 2",
+               "cut": "CUTOFF", "res": "RESONANCE", "egi": "ENV>CUTOFF", "kbd": "KEY TRACK",
+               "env3": "FILT ENV", "vcut": "VEL>CUTOFF", "drv": "DRIVE", "drvp": "DRIVE POS",
+               "intv": "INTERVAL", "detn": "DETUNE", "pw1": "PULSEWID 1", "pw2": "PULSEWID 2",
+               "pwm1": "PWM 1", "pwm2": "PWM 2", "drft": "DRIFT", "nois": "NOISE",
+               "wsh1": "WALSH 1", "wsh2": "WALSH 2", "wmx1": "WALSH MIX1", "wmx2": "WALSH MIX2",
+               "wse": "ENV>WALSH", "wsm": "LFO>WALSH", "ring": "RING MOD", "rmf": "RING SRC",
+               "sync": "SYNC", "swp2": "OSC2 PITCH", "swe": "ENV>PITCH2", "swm": "LFO>PITCH2",
+               "xmod": "CROSS MOD", "extfm": "EXT FM", "xme": "ENV>XMOD", "xmm": "LFO>XMOD",
+               "mgr": "LFO RATE", "mgd": "LFO DELAY", "mgi": "VIBRATO", "mgv": "LFO>CUTOFF",
+               "hmg": "LFO>TIMBRE", "mgw": "LFO WAVE", "mgk": "LFO RETRIG",
+               "dtim": "DELAY TIME", "dfb": "DLY FDBACK", "dmf": "DLY MOD SP", "dmi": "DLY MOD DP",
+               "dlev": "DLY LEVEL", "dgld": "DLY CHANGE", "treb": "TREBLE", "bass": "BASS",
+               "port": "PORTAMENTO", "pmod": "GLIDE MODE", "mono": "POLY/MONO", "retr": "RETRIGGER",
+               "vamp": "VEL>LEVEL", "bnd": "BEND RANGE", "sprd": "STEREO", "mrph": "SMOOTHING",
+               "atk": "ATTACK ALL", "rel": "REL ALL", "vol": "VOLUME", "tone": "OUT STAGE",
+               "leak": "LEAK", "pol": "ENV POLAR", "trg": "ENV3 TRIG", "dsyn": "DELAY SYNC"},
+}
+# tx81z per operator: <name><op 1-4> -> "<label> <op>"
+TX_OP_LABELS = {"out": "LEVEL", "osw": "WAVE", "crs": "COARSE", "fin": "FINE", "ar": "ATTACK",
+                "d1r": "DECAY1", "d1l": "D1 LEVEL", "kvs": "VEL SENS", "d2r": "DECAY2", "rr": "RELEASE",
+                "rs": "RATE SCL", "fix": "FIXED", "ls": "LEVEL SC", "det": "DETUNE", "ame": "AM ON",
+                "sh": "EG SHIFT", "ebs": "EG BIAS"}
+
+
+def plug_label(plugin, name):
+    """the readable name of a plugin parameter (PLUG_LABELS, tx81z operators TX_OP_LABELS)"""
+    if not name:
+        return ""
+    lab = PLUG_LABELS.get(plugin, {}).get(name)
+    if lab is None and plugin == "tx81z" and name[-1] in "1234" and name[:-1] in TX_OP_LABELS:
+        lab = TX_OP_LABELS[name[:-1]] + " " + name[-1]
+    assert lab is not None, f"{plugin}: no label for {name}"
+    assert len(lab) <= 10, f"{plugin}: label {lab} longer than 10"
+    return lab
+
+
 # The area colours of the plugins' rows, as eps~ EDIT (engine/eps_surface.cpp, palette of
 # launchkey_firmware): white PERFORM, yellow oscillator / voice, green filter, amber amp,
 # magenta envelopes, sky modulation, cyan effects, teal setup
@@ -394,7 +451,8 @@ def write_rows_header(path):
          "// EDIT on a plugin track (epsp): the rows of each plugin's controller layer (pads 1-14),",
          "// eight parameter names each (the names of `n <name> <0-127>`), \"\" = none.",
          "#pragma once",
-         "struct PlugRow { const char *title; const char *names[8]; };",
+         "// labels: the readable names (gen_epsp.py PLUG_LABELS), at most 10 characters",
+         "struct PlugRow { const char *title; const char *names[8]; const char *labels[8]; };",
          "// colour: pad colour of each row by its area (palette of launchkey_firmware, ROW_AREAS)",
          "struct PlugDef { const char *name; int rows; PlugRow row[14]; int colour[14]; };",
          "static const PlugDef kPlugDefs[] = {"]
@@ -403,7 +461,8 @@ def write_rows_header(path):
         cells = []
         for title, names in rs:
             ns = list(names) + [None] * (8 - len(names))
-            cells.append("{\"" + title + "\", {" + ", ".join(f'"{n or ""}"' for n in ns) + "}}")
+            cells.append("{\"" + title + "\", {" + ", ".join(f'"{n or ""}"' for n in ns) + "}, {"
+                         + ", ".join(f'"{plug_label(nm, n)}"' for n in ns) + "}}")
         cs = (colours.get(nm, []) + [0] * 14)[:14]
         L.append(f'    {{"{nm}", {len(rs)}, {{' + ", ".join(cells) + "}, {" + ", ".join(map(str, cs)) + "}},")
     L.append("};")

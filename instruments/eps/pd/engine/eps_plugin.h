@@ -8,6 +8,7 @@
 // Threads as PdObject: made on the control thread; messages and poll() with the host's lock
 // held, process() on the audio thread.
 #pragma once
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -46,6 +47,10 @@ class Plugin {
     std::map<std::string, int> pval;                    // a parameter's position 0-127
     std::map<std::string, std::string> ptext;           // ... and its value as text
     std::string shown;                                  // what it plays (name / voice), "" none yet
+    // its own pictures (the envelope, timbre, filter ... it draws for the Launchkey: "lkgfx"
+    // SysEx pieces of a 128 x 48 picture), put together here; picNew: a whole one came ("show")
+    uint8_t pic[6][128] = {};
+    bool picNew = false;
     std::string turning;                                // the parameter being turned (its position
     double turningMs = -1e9;                            //   stays the encoder's for a second)
     double nowMs = 0;

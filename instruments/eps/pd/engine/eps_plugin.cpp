@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <vector>
 
 #include "epsp_p8factory.h"
 
@@ -71,7 +72,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
         if (name == kPlugDefs[i].name) p->def_ = &kPlugDefs[i];
     p->obj_ = PdObject::create(cls, args, dir, sampleRate, p->block_, err);
     if (!p->obj_) return nullptr;
-    p->obj_->send("lkgfx 0");                        // no Launchkey pictures
+    // its own pictures stay on (lkgfx): poll puts them together, the host shows them (envelopes ...)
     if (name == "pdoly8") p->obj_->send("ch1 0");    // as epsp-slot: omni
     p->presets_ = presetList(name);
     p->poll();
@@ -149,6 +150,20 @@ void Plugin::poll() {
             if (!(is >> i) || i < 0 || i > 1023) continue;
             if (int(presets_.size()) <= i) presets_.resize(size_t(i + 1));
             presets_[size_t(i)] = afterWords(m, 2);
+        } else if (w == "lkgfx") {                    // F0 7D 4C 4B 02 <page> <x> <n> <7-bit packed> F7 | ... 03 F7
+            std::vector<int> b;
+            int v;
+            while (is >> v) b.push_back(v);
+            if (b.size() >= 6 && b[0] == 0xF0 && b[1] == 0x7D && b[4] == 0x03) { picNew = true; continue; }
+            if (b.size() < 9 || b[0] != 0xF0 || b[1] != 0x7D || b[4] != 0x02) continue;
+            const int page = b[5], x = b[6], n = b[7];
+            if (page < 0 || page >= 6 || x < 0 || n <= 0 || x + n > 128) continue;
+            size_t k = 8;
+            for (int i = 0; i < n && k < b.size(); i += 7) {   // groups: the high bits, then up to 7 bytes
+                const int hi = b[k++];
+                for (int j = 0; j < 7 && i + j < n && k < b.size(); ++j)
+                    pic[page][x + i + j] = uint8_t((b[k++] & 0x7F) | ((hi >> j & 1) << 7));
+            }
         } else if (w == "name" || w == "voice") {     // tx81z: A04 <its name>
             shown = (w == "voice" && !code_.empty() ? code_ + " " : "") + afterWords(m, 1);
         }

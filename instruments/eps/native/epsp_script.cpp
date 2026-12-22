@@ -13,7 +13,7 @@
 //   picture <file.pbm>                          the last picture sent to the display
 //   session save|load                           the session file ($EPSP_SESSION)
 //   show                                        print the display (stationary and overlay)
-//   expect <title|shown|value|pop> <text>             fails unless the display's name / its value line /
+//   expect <title|shown|value|pop|popname> <text>           fails unless the display's name / its value line /
 //                                               the value of the control turned last is text
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 //   peakreset                                   expectpeak from here on
@@ -141,7 +141,7 @@ int main(int argc, char **argv) {
             s >> what;
             std::getline(s, rest);
             t = rest.empty() ? "" : rest.substr(1);
-            const std::string &got = what == "pop" ? host.popValue : what == "value" ? host.shownValue :
+            const std::string &got = what == "pop" ? host.popValue : what == "popname" ? host.popName : what == "value" ? host.shownValue :
                                      what == "title" ? host.shownTitle : host.shownName;
             if (got != t) { std::printf("line %d: expected %s '%s', got '%s'\n", ln, what.c_str(), t.c_str(), got.c_str()); ++bad; }
         } else if (cmd == "peakreset") {
