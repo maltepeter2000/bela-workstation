@@ -119,6 +119,8 @@ private:
     Track tracks_[kTracks];
     int sel_ = 0;
     long missed_ = 0;
+    std::atomic<int> audioCpu_{-1};      // the core render() runs on (the control thread keeps off it)
+    int controlAvoids_ = -1;
     Editor editor_;
     FxRunner fx_;
     std::vector<uint8_t> fxLoaded_;         // the block in the ESP now

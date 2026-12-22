@@ -395,6 +395,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     }
     // never wait on the audio thread: if the control thread holds the lock (a few
     // microseconds for an edit, a swap after a load), this block stays silent
+    audioCpu_.store(sched_getcpu(), std::memory_order_relaxed);
     // the control thread holds the lock only briefly (a load swaps a pointer, a command its
     // result): try again for up to 0.3 ms (it runs on another core) before this block stays silent
     std::unique_lock<std::mutex> g(mu_, std::try_to_lock);
@@ -540,6 +541,18 @@ void Host::tick(double nowMs) {
     // Only what the audio thread reads takes the lock (the samplers, the mixer, the effects):
     // the surface's state, the trash and the pictures belong to the control thread alone. Every
     // lock taken is a chance for render() to find it held and leave a block silent.
+    {   // this (the control) thread off the audio thread's core: there the audio thread would
+        // interrupt it while it holds the lock, and find the lock held
+        const int ac = audioCpu_.load(std::memory_order_relaxed);
+        const int cores = int(std::thread::hardware_concurrency());
+        if (ac >= 0 && ac != controlAvoids_ && cores > 1) {
+            controlAvoids_ = ac;
+            cpu_set_t set;
+            CPU_ZERO(&set);
+            for (int c = 0; c < cores; ++c) if (c != ac) CPU_SET(c, &set);
+            pthread_setaffinity_np(pthread_self(), sizeof set, &set);
+        }
+    }
     send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     trash.swap(trash_);                              // (filled by this thread only)
