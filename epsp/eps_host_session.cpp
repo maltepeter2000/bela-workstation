@@ -5,7 +5,9 @@
 // the engine) and read at the start: every track gets its instrument and settings back. One line
 // per track, tab-separated:
 //   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
-// plus "selected <n>". The instruments themselves are not in it: edits are lost unless saved.
+// plus "selected <n>", "fx <mode> <bank file>" and per effect track
+//   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
+// The instruments themselves are not in it: edits are lost unless saved (also FX track edits).
 //
 // SAVE (Record in TRACK MODE, pressed twice within 3 s): the selected track's instrument as it
 // is now, as an EFE. Loaded from an EFE: that file is replaced. From an image (EDE, IMG ...):
@@ -56,6 +58,11 @@ void Host::saveSession() {
         }
         o << "selected\t" << sel_ + 1 << '\n';
         o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
+        for (int k = 0; k < kFxTracks; ++k) {
+            const FxTrack &t = fxt_[k];
+            o << "fxtrack\t" << k + 1 << '\t' << t.rom << '\t' << t.ret << '\t' << (t.bypass ? 1 : 0) << '\t'
+              << (t.rom < 0 ? t.filePath : "") << '\n';
+        }
     }
     const std::string tmp = cfg_.session + ".new";
     {
@@ -84,6 +91,35 @@ void Host::loadSession() {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "fxtrack") {
+            int k = 0, rom = -1, ret = 100, byp = 0;
+            s >> k >> rom >> ret >> byp;
+            std::string file;
+            std::getline(s >> std::ws, file);
+            if (k < 1 || k > kFxTracks) continue;
+            std::lock_guard<std::mutex> g(mu_);
+            FxTrack &t = fxt_[k - 1];
+            t.ret = std::clamp(ret, 0, 127);
+            t.bypass = byp != 0;
+            std::vector<uint8_t> block;
+            if (rom >= 0 && size_t(rom) < romFx_.size()) {
+                const RomEffect &r = romFx_[size_t(rom)];
+                if (r.offset + r.size <= rom_.size()) block.assign(rom_.begin() + long(r.offset), rom_.begin() + long(r.offset + r.size));
+                t.rom = rom;
+            } else if (!file.empty()) {
+                for (size_t i = 0; i < fxFiles_.size(); ++i) {
+                    const FxFile &ff = fxFiles_[i];
+                    if (ff.path + (ff.entry >= 0 ? "#" + std::to_string(ff.entry) : "") != file) continue;
+                    std::string err;
+                    if (fxReadFile(int(i), block, err)) {
+                        t.rom = -1; t.file = int(i); t.fileName = ff.name; t.filePath = file;
+                    }
+                    break;
+                }
+            }
+            fxtLoad(k - 1, block);
             continue;
         }
         if (what != "track") continue;

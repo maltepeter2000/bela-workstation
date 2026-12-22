@@ -86,7 +86,7 @@ void Host::fxScanFiles() {
 // Edits of the INST effect into the instrument before it is left (called with the lock).
 void Host::fxPark() {
     fxSync();
-    if (!fxEdited_ || !fx_.m.loaded()) return;
+    if (fxSel_ >= 0 || !fxEdited_ || !fx_.m.loaded()) return;
     if (fxMode_ == 1) {
         if (Sampler *s = tracks_[sel_].sampler.get()) {
             Instrument &in = s->editInstrument();
@@ -116,6 +116,7 @@ std::string Host::fxMacro(int d) {
 // CATEGORY (which effects the two step through: ALL or one category of eps_fxcat.h).
 std::string Host::fxSelect(const char *which, int d) {
     const int s = d > 0 ? 1 : -1;
+    if (which[0] == 't') return fxtStep(which, d);    // the FX TRACK menu
     if (!std::strcmp(which, "cat")) {
         fxCat_ = std::clamp(fxCat_ + s, -1, kFxCategories - 1);
         return fxCatText();
@@ -153,8 +154,21 @@ std::string Host::fxCatText() const { return fxCat_ < 0 ? "ALL" : fxCategoryName
 
 // LOAD EFFECT: the file into the BANK effect, mode BANK.
 bool Host::fxLoadFile(int k, std::string &err) {
-    if (k < 0 || k >= int(fxFiles_.size())) { err = "NO FILE"; return false; }
     std::vector<uint8_t> d;
+    if (!fxReadFile(k, d, err)) return false;
+    fxPark();
+    fxBank_ = d;
+    fxBankName_ = fxFiles_[size_t(k)].name;
+    fxBankFile_ = fxFiles_[size_t(k)].path;
+    fxMode_ = 2;
+    changed();
+    return true;
+}
+
+// The effect block of an effect file of the list (an EFE, or a file inside an image).
+bool Host::fxReadFile(int k, std::vector<uint8_t> &d, std::string &err) {
+    if (k < 0 || k >= int(fxFiles_.size())) { err = "NO FILE"; return false; }
+    d.clear();
     const FxFile &ff = fxFiles_[size_t(k)];
     if (ff.entry >= 0) {                             // inside an image
         Disk disk;
@@ -173,12 +187,6 @@ bool Host::fxLoadFile(int k, std::string &err) {
     }
     const uint32_t len = (uint32_t(d[2] << 8 | d[3]) >> 4) << 12 | (uint32_t(d[0] << 8 | d[1]) >> 4);
     if (len >= 0x100 && len <= d.size()) d.resize((len + 1) & ~1u);
-    fxPark();
-    fxBank_ = d;
-    fxBankName_ = fxFiles_[size_t(k)].name;
-    fxBankFile_ = fxFiles_[size_t(k)].path;
-    fxMode_ = 2;
-    changed();
     return true;
 }
 
@@ -202,7 +210,7 @@ bool Host::fxSaveBank(std::string &err, std::string &path) {
 std::vector<int> Host::fxCells() const {
     std::vector<std::string> names;
     std::vector<bool> var;
-    for (const auto &p : fx_.m.params()) { names.push_back(p.name); var.push_back(p.variation); }
+    for (const auto &p : fxM().params()) { names.push_back(p.name); var.push_back(p.variation); }
     std::vector<int> v;
     for (const FxPage &p : fxPages(names, var))
         for (int c : p.cell) v.push_back(c);

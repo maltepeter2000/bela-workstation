@@ -129,6 +129,11 @@ void Host::showMenu() {
         labelControls();
         return;
     }
+    if (fxSel_ >= 0) {                               // an effect track
+        show("FX" + std::to_string(fxSel_ + 1), lcx_.current().title, fxtName(fxSel_));
+        labelControls();
+        return;
+    }
     std::string ctx = "T" + std::to_string(sel_ + 1);
     if (T.sampler)
         ctx += " L" + std::to_string(editor_.layer + 1) + " WS" + std::to_string(editor_.wsPosition(T.sampler->instrument()));
@@ -191,6 +196,7 @@ std::string Host::text(const char *name) {
 std::string Host::cellText(const LcxCell &c) {
     if (c.kind == 'e') return text(c.target);
     if (c.kind == 'y') {
+        if (c.target[0] == 't') return fxtText(c.target);   // FX TRACK
         if (!std::strcmp(c.target, "cat")) return fxCatText();
         if (!std::strcmp(c.target, "sel")) return fxMode_ >= 3 && size_t(fxMode_ - 3) < romFx_.size() ? romFx_[size_t(fxMode_ - 3)].name : fxModeText();
         return fxFiles_.empty() ? "NO FILES" : fxFiles_[size_t(std::clamp(fxFilePick_, 0, int(fxFiles_.size()) - 1))].name;
@@ -199,8 +205,9 @@ std::string Host::cellText(const LcxCell &c) {
         const std::vector<int> cells = fxCells();
         const int i = std::atoi(c.target);
         const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
-        if (!fx_.m.loaded() || k < 0 || k >= int(fx_.m.params().size())) return "--";
-        const auto &p = fx_.m.params()[size_t(k)];
+        const FxMachine &m = fxM();
+        if (!m.loaded() || k < 0 || k >= int(m.params().size())) return "--";
+        const auto &p = m.params()[size_t(k)];
         if (!p.items.empty() && p.value - p.lo >= 0 && p.value - p.lo < int(p.items.size())) return p.items[size_t(p.value - p.lo)];
         return std::to_string(p.value);
     }
@@ -394,24 +401,31 @@ void Host::cell(int row, int enc, int d) {
         const std::vector<int> cells = fxCells();
         const int i = std::atoi(c.target);
         const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
-        if (fx_.m.loaded() && k >= 0 && k < int(fx_.m.params().size())) {
-            if (fxMode_ >= 3) {                      // a ROM effect edited becomes the bank effect
+        FxMachine &m = fxM();
+        if (m.loaded() && k >= 0 && k < int(m.params().size())) {
+            if (fxSel_ < 0 && fxMode_ >= 3) {        // a ROM effect edited becomes the bank effect
                 fxBank_ = fx_.m.block();
                 fxBankName_ = romFx_[size_t(fxMode_ - 3)].name;
                 fxBankFile_.clear();
                 fxMode_ = 2;
                 fxLoaded_ = fxBank_;
             }
-            const auto &p = fx_.m.params()[size_t(k)];
+            const auto &p = m.params()[size_t(k)];
             const int span = p.hi - p.lo;
-            fx_.m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
-            fxEdited_ = true;
+            m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
+            if (fxSel_ < 0) fxEdited_ = true;        // (an FX track's edits stay in its effect)
             name = p.name;
         }
         val = cellText(c);
     } else if (c.kind == 'y') {
         val = fxSelect(c.target, d);
-        if (!std::strcmp(c.target, "cat")) name = "CATEGORY";
+        if (!std::strcmp(c.target, "cat") || !std::strcmp(c.target, "tret") || !std::strcmp(c.target, "tbyp"))
+            name = c.name;
+        else if (c.target[0] == 't') {
+            std::string buses;
+            const int cat = fxCats_.category(val, &buses);
+            name = "FX" + std::to_string(fxSel_ + 1) + " " + fxCategoryName(cat) + (buses.empty() ? "" : " " + buses);
+        }
         else {
             // the category and what the buses do (FX1 / FX2), from eps_fxcat.h
             std::string buses;
@@ -495,8 +509,26 @@ void Host::lcxDo(const Lcx3::Out &o) {
         const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
         // what changes the selection or loads takes the lock itself
         if ((a == "@track" || a == "@trackstep") && cmdOld_) { std::lock_guard<std::mutex> g(mu_); cmdEnd(false); }
-        if (a == "@track") { select(n1); std::lock_guard<std::mutex> g(mu_); showMenu(); continue; }
-        if (a == "@trackstep") { select(std::clamp(sel_ + n1, 0, kTracks - 1)); std::lock_guard<std::mutex> g(mu_); lcx_.track = sel_; showMenu(); continue; }
+        if (a == "@track") {
+            { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
+            select(n1);
+            std::lock_guard<std::mutex> g(mu_);
+            showMenu();
+            continue;
+        }
+        if (a == "@trackstep") {                     // tracks 1-16, then FX 1, FX 2
+            const int pos = std::clamp((fxSel_ >= 0 ? kTracks + fxSel_ : sel_) + n1, 0, kTracks + kFxTracks - 1);
+            if (pos >= kTracks) { std::lock_guard<std::mutex> g(mu_); fxtSelect(pos - kTracks); }
+            else {
+                { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
+                select(pos);
+            }
+            std::lock_guard<std::mutex> g(mu_);
+            lcx_.track = sel_;
+            showMenu();
+            continue;
+        }
+        if (a == "@mode" && lcx_.mode == Lcx3::Track && fxSel_ >= 0) { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
         // TRACK MODE: settings open / a track command waiting
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
