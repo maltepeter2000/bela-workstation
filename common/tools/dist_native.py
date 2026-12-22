@@ -119,6 +119,12 @@ def epsp_project(dst):
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)
     shutil.copy2(os.path.join(mus, "m68kfpu.c"), os.path.join(dst, "m68kfpu.inc"))
+    # Musashi's generated code has unused variables: no warnings for them in the Bela build
+    quiet = "#pragma GCC diagnostic ignored \"-Wunused-variable\"\n#pragma GCC diagnostic ignored \"-Wunused-but-set-variable\"\n"
+    for f in ("m68kcpu.c", "m68kops.c"):
+        q = os.path.join(dst, f)
+        body = open(q).read()
+        open(q, "w").write(quiet + body)
     cpu = os.path.join(dst, "m68kcpu.c")
     t = open(cpu).read()
     assert '#include "m68kfpu.c"' in t
