@@ -1,3 +1,5 @@
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 #include <stdio.h>
 #include "m68kcpu.h"
 extern void m68040_fpu_op0(void);
