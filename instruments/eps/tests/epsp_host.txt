@@ -24,6 +24,20 @@ lcx 176 116 127
 lcx 176 116 127
 lcx 182 63 0
 expect value PLUGINS/
+# an image: its folders (with /), in them the instruments; up returns onto the folder
+lcx 176 102 127
+lcx 176 102 127
+expect value TEST.EDE
+lcx 176 116 127
+expect value SOUNDS/
+lcx 176 116 127
+expect value TEST SYNTH
+lcx 182 63 127
+lcx 176 116 127
+expect value SOUNDS/
+lcx 176 116 127
+expect value TEST.EDE
+lcx 182 63 0
 load 1 $LIB/test.efe 1
 lcx 182 30 1
 expect shown TEST SYNTH
