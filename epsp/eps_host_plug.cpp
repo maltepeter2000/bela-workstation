@@ -153,7 +153,8 @@ void Host::plugTurn(int row, int enc, int d) {
     if (!*nm) return;
     auto it = T.plug->pval.find(nm);
     const int was = it != T.plug->pval.end() ? it->second : 64;
-    const int v = std::clamp(was + d, 0, 127);
+    const int a = std::abs(d), by = a <= 2 ? 1 : a <= 5 ? 2 : 3;   // as tame() in eps_host_lcx
+    const int v = std::clamp(was + (d > 0 ? by : -by), 0, 127);
     T.plug->nowMs = nowMs_;
     T.plug->param(nm, v);
     T.plug->poll();
