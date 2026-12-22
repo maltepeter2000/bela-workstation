@@ -34,6 +34,8 @@
 //                       Juno-106 banks (.syx) beside the external
 //   user n              a slot of the user bank, 0..55
 //   init / reload       the init patch / the same patch again, edits dropped
+//   random <kind> [seed] a new patch by chance, of a kind: pluck bass lead brass pad
+//                       strings total (seed: the same patch again; 0 or none: a new one)
 //   store [n]           the playing patch into user slot n (in memory); without
 //                       n the user slot selected or stored last
 //   save                store [no n] and userwrite in one
@@ -345,6 +347,68 @@ void select_program(t_juno* x, int pgm) {
     else y.select_patch(pgm);
 }
 
+// random <kind> [seed]: a patch by chance in the character of the kind (as pdoly8~ and tx81zn~
+// have it): the init patch, then each control drawn within a range that suits the kind.
+bool random_patch(juno::Synth& y, const char* kind, unsigned seed) {
+    static const char* const kKinds[7] = {"pluck", "bass", "lead", "brass", "pad", "strings", "total"};
+    int k = -1;
+    for (int i = 0; i < 7; ++i) if (!std::strcmp(kind, kKinds[i])) k = i;
+    if (k < 0) return false;
+    unsigned r = seed ? seed * 2654435761u | 1u : 0x9E3779B9u;
+    auto next = [&r]() { r ^= r << 13; r ^= r >> 17; r ^= r << 5; return r; };
+    auto ri = [&](int lo, int hi) { return lo + int(next() % unsigned(hi - lo + 1)); };
+    auto chance = [&](int pct) { return ri(0, 99) < pct; };
+    auto set = [&](const char* name, int v) {
+        if (const juno::Control* c = juno::find_control(name)) y.set_control(*c, std::max(c->lo, std::min(c->hi, v)));
+    };
+    y.select_init();
+    const bool saw = chance(70), pulse = !saw || chance(40);
+    set("saw", saw); set("pulse", pulse);
+    set("pwmmode", chance(60) ? 0 : 1); set("pwm", ri(0, 90));
+    set("sub", ri(0, 100)); set("noise", chance(15) ? ri(0, 50) : 0);
+    set("lforate", ri(10, 90)); set("lfodelay", ri(0, 80)); set("dcolfo", chance(25) ? ri(0, 20) : 0);
+    set("vcflfo", chance(30) ? ri(0, 40) : 0); set("kybd", ri(40, 127)); set("envpol", chance(10));
+    set("hpf", ri(0, 1)); set("vcamode", 0); set("level", ri(70, 110));
+    set("chorus", chance(60) ? ri(1, 3) : 0); set("range", 1);
+    switch (k) {
+        case 0:   // pluck: closed filter opened by a short decay, no sustain
+            set("cutoff", ri(10, 50)); set("res", ri(10, 70)); set("env", ri(50, 110));
+            set("attack", 0); set("decay", ri(20, 55)); set("sustain", ri(0, 15)); set("release", ri(15, 45));
+            break;
+        case 1:   // bass: low, sub, fast
+            set("range", 0); set("sub", ri(60, 127)); set("chorus", 0);
+            set("cutoff", ri(10, 55)); set("res", ri(0, 80)); set("env", ri(30, 100));
+            set("attack", 0); set("decay", ri(25, 60)); set("sustain", ri(0, 70)); set("release", ri(0, 25));
+            break;
+        case 2:   // lead: bright, held, some vibrato
+            set("range", ri(1, 2)); set("cutoff", ri(50, 100)); set("res", ri(10, 70)); set("env", ri(10, 60));
+            set("attack", ri(0, 20)); set("decay", ri(30, 70)); set("sustain", ri(70, 127)); set("release", ri(15, 45));
+            set("dcolfo", ri(5, 18)); set("lfodelay", ri(40, 90));
+            break;
+        case 3:   // brass: saw, swell in the filter
+            set("saw", 1); set("pulse", chance(30)); set("cutoff", ri(25, 60)); set("res", ri(0, 35)); set("env", ri(40, 90));
+            set("attack", ri(10, 40)); set("decay", ri(40, 75)); set("sustain", ri(60, 110)); set("release", ri(20, 50));
+            break;
+        case 4:   // pad: slow, wide, chorus
+            set("chorus", ri(1, 3)); set("cutoff", ri(30, 80)); set("res", ri(0, 50)); set("env", ri(0, 50));
+            set("attack", ri(50, 100)); set("decay", ri(50, 100)); set("sustain", ri(70, 127)); set("release", ri(60, 110));
+            set("vcflfo", ri(0, 30));
+            break;
+        case 5:   // strings: saw, chorus, soft attack, PWM
+            set("saw", 1); set("pulse", chance(50)); set("pwmmode", 0); set("pwm", ri(30, 80)); set("chorus", ri(1, 3));
+            set("cutoff", ri(45, 95)); set("res", ri(0, 25)); set("env", ri(0, 30)); set("hpf", ri(1, 2));
+            set("attack", ri(30, 70)); set("decay", ri(50, 90)); set("sustain", ri(80, 127)); set("release", ri(45, 85));
+            break;
+        default:  // total: anything
+            set("range", ri(0, 2)); set("cutoff", ri(0, 127)); set("res", ri(0, 127)); set("env", ri(0, 127));
+            set("envpol", chance(30)); set("hpf", ri(0, 3)); set("noise", ri(0, 127));
+            set("attack", ri(0, 127)); set("decay", ri(0, 127)); set("sustain", ri(0, 127)); set("release", ri(0, 127));
+            set("dcolfo", ri(0, 60)); set("vcflfo", ri(0, 80)); set("vcamode", chance(20));
+            break;
+    }
+    return true;
+}
+
 void juno_command(t_juno* x, t_symbol* s, int argc, t_atom* argv) {
     juno::Synth& y = *x->synth;
     const char* c = s->s_name;
@@ -410,6 +474,13 @@ void juno_command(t_juno* x, t_symbol* s, int argc, t_atom* argv) {
     } else if (is("init")) {
         y.select_init();
         x->shown->source = -2;
+    } else if (is("random")) {
+        static unsigned count = 0;
+        const char* kind = argc > 0 && argv[0].a_type == A_SYMBOL ? atom_getsymbol(argv)->s_name : "total";
+        const unsigned seed = argc > 1 && atom_getfloat(argv + 1) != 0 ? unsigned(atom_getfloat(argv + 1))
+                                                                       : unsigned(clock_getlogicaltime()) + ++count * 7919u;
+        if (!random_patch(y, kind, seed)) pd_error(x, "juno~: random pluck / bass / lead / brass / pad / strings / total");
+        else for (int i = 0; i < juno::control_count(); ++i) out_info(x, i);
     } else if (is("reload")) {
         y.reload();
         x->shown->source = -2;

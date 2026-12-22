@@ -73,6 +73,8 @@ public:
         // tracks 9-16: a plugin instead of an EPS instrument (eps_host_plug.cpp)
         std::unique_ptr<Plugin> plug;       // nullptr: none
         int pidx = -1;                      // its preset chosen in the browser, -1 none
+        int prkind = -1;                    // a random patch instead (RANDOM/): its kind, -1 none
+        unsigned prseed = 0;                // ... and its seed (the same patch again)
         int prow = 0;                       // EDIT: the first of the three rows shown (kPlugDefs)
         std::map<std::string, int> pset;    // the parameters turned since (kept in the session)
         // unsaved edits survive switching off (eps_host_session.cpp): a work copy of the
@@ -131,6 +133,7 @@ public:
 
     // A plugin (juno, tx81z, pdoly8; "" none) into track 9-16, and its preset i.
     bool setPlugin(int track, const std::string &name, std::string &err);
+    bool plugRandom(int track, int kind, unsigned seed, std::string &err);
     bool plugPreset(int track, int i, std::string &err);
     const Plugin *plugin(int track) const { return tracks_[size_t(track)].plug.get(); }
 

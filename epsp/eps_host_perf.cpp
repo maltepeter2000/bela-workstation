@@ -56,7 +56,7 @@ void Host::trackReset(int k) {
     T.name.clear(); T.file.clear(); T.index = 0;
     T.channel = k + 1; T.vol = 127; T.pan = 0; T.send[0] = T.send[1] = T.send[2] = 0; T.drive = 0;
     T.out = kOutWs; T.fx = true; T.mout = 0; T.trigger = 1;
-    T.pidx = -1; T.pset.clear(); T.prow = 0;
+    T.pidx = -1; T.prkind = -1; T.prseed = 0; T.pset.clear(); T.prow = 0;
     T.check = true;                                  // (its work copy goes)
 }
 

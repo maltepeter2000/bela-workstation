@@ -35,6 +35,9 @@ class Plugin {
     // the presets (juno: its names once it reported them, tx81z A01-D32 I01-I32, pdoly8 PROG 11-88)
     const std::vector<std::string> &presets() const { return presets_; }
     void preset(int i);
+    // a patch by chance (random <kind> <seed>: the same seed gives the same patch)
+    static const std::vector<std::string> &randomKinds();   // PLUCK BASS LEAD BRASS PAD STRINGS TOTAL
+    void random(int kind, unsigned seed);
     void param(const std::string &name, int v);         // n <name> <v>
     void ask(const std::string &name);                  // its value reported (row shown)
     void askAll();                                      // all values reported
