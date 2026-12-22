@@ -540,7 +540,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
             if (a == "@mix" && tsTrack_ >= 0 && n1 == 0) { ctlTarget_ = Lcx3::kEncoderTarget + n2 % 8; tsStep(n2 % 8, n3); ctlTarget_ = -1; }
-            else if (a == "@mix" && tcOpen_ && tcPick_ == 3 && (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
+            else if (a == "@mix" && tcOpen_ && (tcPick_ == 3 || tcPick_ == 4) && (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
             else if (a == "@mix" && tcOpen_ && n1 == 0 && n2 % 8 == 0) tcTarget(n3);
             else if (a == "@mix") {}
             else if (a == "@open" && tcOpen_) tcRun();

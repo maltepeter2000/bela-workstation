@@ -8,7 +8,10 @@
 //   Shift + Record     the track commands, each press the next: COPY TO (R1 E1 the track),
 //                      DUPLICATE (into the next empty track), DELETE (the track empty, its
 //                      settings as at the start), RENAME (12 characters on R1 E1-E8 and R2 E1-E4,
-//                      the instrument's name); Play runs it.
+//                      the instrument's name), SAVE AS (a name as RENAME: a new file in the folder
+//                      the instrument came from, inside a raw image into the image), DELETE FILE
+//                      (what the browser has chosen: an instrument or an empty folder in an image,
+//                      an EFE file); Play runs it.
 #include "eps_host.h"
 
 #include <algorithm>
@@ -18,7 +21,7 @@ namespace eps {
 
 namespace {
 const char *const kTs[8] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX"};
-const char *const kTc[4] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME"};
+const char *const kTc[6] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE"};
 const int kChord[4] = {60, 63, 67, 70};              // C3 minor 7 (60 = C3, as the EPS)
 const int kArp[5] = {60, 63, 67, 70, 72};             // up to C4
 }  // namespace
@@ -86,7 +89,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 // ---- track commands -------------------------------------------------------------------------
 
 void Host::tcNext() {
-    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 4 : 0;
+    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 6 : 0;
     tcName_.clear();
     tcOpen_ = true;
     if (tcTo_ < 0) tcTo_ = (sel_ + 1) % kTracks;
@@ -96,7 +99,9 @@ void Host::tcNext() {
 void Host::tcShow() {
     std::string v = "PLAY = RUN";
     if (tcPick_ == 0) v = "TO TRACK " + std::to_string(tcTo_ + 1) + "  PLAY";
-    if (tcPick_ == 3) {
+    if (tcPick_ == 5)                                // the browser's choice
+        v = (pick_ >= 0 && pick_ < int(items_.size()) ? items_[size_t(pick_)].name : std::string("NOTHING")) + "  PLAY";
+    if (tcPick_ == 3 || tcPick_ == 4) {
         if (tcName_.empty()) {                       // the instrument's name, padded to 12
             tcName_ = tracks_[sel_].name;
             tcName_.resize(12, ' ');
@@ -136,6 +141,24 @@ void Host::tcRun() {
         T.name = n;
         changed();
         show("TRACK " + std::to_string(sel_ + 1), "RENAMED", n);
+        return;
+    }
+    if (tcPick_ == 4) {                              // SAVE AS: a new file named so
+        std::string n = tcName_;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        tcName_.clear();
+        if (!T.sampler || n.empty()) { pop("SAVE AS", T.plug ? "NOT FOR PLUGINS" : T.sampler ? "NO NAME" : "TRACK EMPTY"); return; }
+        std::string where, err;
+        if (!saveInstrument(sel_, true, n, where, err)) { show("SAVE AS " + n, "FAILED", err); return; }
+        show("SAVED " + T.name, where, "");
+        say("saved " + T.name + " " + where);
+        return;
+    }
+    if (tcPick_ == 5) {                              // DELETE FILE: the browser's choice
+        std::string what, err;
+        if (!deleteChosen(what, err)) { show("DELETE " + what, "FAILED", err); return; }
+        show("DELETED", what, "");
+        say("deleted " + what);
         return;
     }
     if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start
