@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <sys/stat.h>
 #include <initializer_list>
 #include <sstream>
 
@@ -287,9 +288,16 @@ bool codeHeader(Codec &c, Instrument &in, std::string &name) {
 }
 
 bool readWholeFile(const std::string &path, std::vector<uint8_t> &out, std::string &err) {
+    struct stat st;                                  // a folder opens as a stream but throws on reading
+    if (stat(path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) { err = "cannot open " + path; return false; }
     std::ifstream f(path, std::ios::binary);
     if (!f) { err = "cannot open " + path; return false; }
-    out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    try {
+        out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    } catch (const std::exception &e) {
+        err = "cannot read " + path;
+        return false;
+    }
     return true;
 }
 

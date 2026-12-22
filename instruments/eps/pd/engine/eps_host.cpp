@@ -80,10 +80,12 @@ void findSystem(const std::string &dir, std::vector<uint8_t> &rom, std::vector<u
 // A folder inside an image: <image>/#03/#07 for the folder whose entries are "03 07 nn" (the
 // browser goes up by cutting at the last '/'). img: the image, sub: "03 07" ("" its root).
 bool imgSplit(const std::string &dir, std::string &img, std::string &sub) {
-    const size_t at = dir.find("/#");
+    // the first "/#" after a file (a folder of the library may have a name starting with #)
+    size_t at = dir.find("/#");
+    while (at != std::string::npos && isDir(dir.substr(0, at))) at = dir.find("/#", at + 2);
     img = dir.substr(0, at);
     sub.clear();
-    if (at == std::string::npos) return false;
+    if (at == std::string::npos) { img = dir; return false; }
     for (size_t i = at; i < dir.size();) {
         const size_t j = dir.find("/#", i + 2);
         sub += (sub.empty() ? "" : " ") + dir.substr(i + 2, j == std::string::npos ? std::string::npos : j - i - 2);
