@@ -301,11 +301,6 @@ bool readWholeFile(const std::string &path, std::vector<uint8_t> &out, std::stri
     return true;
 }
 
-std::string lower(std::string s) {
-    for (auto &ch : s) ch = char(tolower((unsigned char)ch));
-    return s;
-}
-
 } // namespace
 
 const char *fileTypeName(int t) {
