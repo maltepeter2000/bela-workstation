@@ -556,7 +556,14 @@ void Host::lcxDo(const Lcx3::Out &o) {
             continue;
         }
         if (a == "@cmd" && w.size() > 1 && w[1] == "run") { cmdRun(); continue; }
-        std::lock_guard<std::mutex> g(mu_);
+        // Turning a parameter changes a number the audio thread reads at its next block (single
+        // values, no structure): that goes without the lock, so render() never finds it held
+        // while a knob turns. Loads, commands, macros that rebuild something keep the lock.
+        const char ck = a == "@cell" ? lcx_.cell(n1, n2 % 8).kind : 0;
+        const bool free = (a == "@cell" && (ck == 'e' || ck == 'f' || ck == 'r' || ck == 'c')) ||
+                          a == "@mix" || a == "@vol" || a == "@fader" || a == "@legend" || a == "@browse";
+        std::unique_lock<std::mutex> g(mu_, std::defer_lock);
+        if (!free) g.lock();
         ctlTarget_ = a == "@cell" || a == "@mix" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
                    : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
         if (a == "@cell") cell(n1, n2, n3);
@@ -619,10 +626,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         fxAfter_ = false;
         fxFollow();
     }
-    {
-        std::lock_guard<std::mutex> g(mu_);
-        leds(false);
-    }
+    leds(false);                                     // the surface only: no lock
     flush();
 }
 
