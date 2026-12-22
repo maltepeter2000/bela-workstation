@@ -130,6 +130,7 @@ void Host::pop(const std::string &name, const std::string &value) {
         popName = up(name, 20);
         popValue = up(value, 20);
         if (t < 64 && ctlPic_[t]) return;            // (its picture shows it)
+        tempShownMs_ = nowMs_;                       // the device shows this control's display a while
         const std::string n = up(name, 16);
         if (n != ctlName_[t]) { ctlName_[t] = n; send(Lcx3::text(t, 1, n)); }
         send(Lcx3::text(t, 2, up(value, 16)));
@@ -140,6 +141,7 @@ void Host::pop(const std::string &name, const std::string &value) {
     popName = n;
     popValue = v;
     popShown_ = true;
+    tempShownMs_ = nowMs_;
     if (!same) {
         send(Lcx3::layout(Lcx3::kOverlay, 1));
         send(Lcx3::text(Lcx3::kOverlay, 0, popName));
