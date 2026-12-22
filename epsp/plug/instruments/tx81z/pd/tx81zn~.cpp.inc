@@ -384,7 +384,7 @@ static void midi_byte(t_txn *x, uint8_t b)
 	channel_msg(x, x->status, x->d);
 }
 
-static void txn_bytes(t_txn *x, int argc, t_atom *argv)
+[[maybe_unused]] static void txn_bytes(t_txn *x, int argc, t_atom *argv)
 {
 	for (int i = 0; i < argc; i++) midi_byte(x, b7(atom_getfloat(&argv[i])) | (atom_getfloat(&argv[i]) >= 128 ? 0x80 : 0));
 }
