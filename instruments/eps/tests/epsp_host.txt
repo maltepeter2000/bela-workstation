@@ -60,7 +60,7 @@ lcx 176 42 127
 lcx 176 37 127
 expect shown PERFORM TW
 lcx 191 87 66
-expect pop 92
+expect pop 91
 lcx 191 88 63
 expect pop ENV1
 # INST: ENGINE to CLASSIC
@@ -150,88 +150,101 @@ lcx 182 63 127
 lcx 176 116 127
 lcx 182 63 0
 expect shown WAVE
-# ENV3 TYPE / SCALE (PERFORM TW, R1 E5 / E6): from EIGENE down to the last form, then between two
+# ENV3 TYPE / SCALE (PERFORM TW, R1 E5 / E6): a morph 0..127 as pdoly8's (Peter 2026-12-22): up
+# from EIGENE to the gate, the short pluck, SCALE; between two forms their names; down below 0
+# EIGENE; turned fast two steps; at the top the complex, repeating forms
 lcx 176 37 127
-lcx 191 81 63
-expect pop TW CYCLE
-lcx 191 81 63
-expect pop REPEAT R>87%
-lcx 191 82 65
-expect pop X 1.12
-# SHORT BLIP: a short note
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
-lcx 191 81 1
+lcx 191 81 65
 expect pop GATE
 lcx 191 81 65
+expect pop SHORT PLUCK
+lcx 191 82 65
+expect pop X 1.12
 lcx 191 81 65
 lcx 191 81 65
 lcx 191 81 65
+expect pop SHORT P>PLUCK
+lcx 191 81 63
+lcx 191 81 63
+lcx 191 81 63
+lcx 191 81 63
+expect pop GATE
+lcx 191 81 63
+expect pop EIGENE
 lcx 191 81 65
 lcx 191 81 65
-lcx 191 81 65
-lcx 191 81 65
-expect pop SHORT BLIP
-lcx 191 5 127
+expect pop SHORT PLUCK
 midi 144 62 100
 wait 400
 midi 128 62 0
 wait 100
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+lcx 191 81 70
+expect pop REPEAT RAMP
+wait 100
+picture ../build/epsp-envrep.pbm
+
 # SAMPLE (EDIT, Record): level, arm (threshold off: records at once), stop, PLAY ROOT KEY (C3), new WS
 lcx 182 30 2
 lcx 176 118 127
@@ -421,13 +434,6 @@ expect shown RENAME
 lcx 191 77 65
 lcx 176 116 127
 expect shown RENAMED
-# the WAVE menu: the waveform with the loop points
-load 1 $LIB/test.efe 1
-lcx 182 30 2
-lcx 176 40 127
-lcx 191 80 63
-wait 100
-picture ../build/epsp-wave.pbm
 # the names of row 1 (PERFORM pressed again): a picture, 2 columns of 4
 lcx 182 30 2
 lcx 176 37 127
@@ -523,7 +529,25 @@ lcx 182 30 1
 lcx 176 37 127
 lcx 176 107 127
 lcx 191 93 70
-expect pop 24
+expect pop 6
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
+lcx 191 93 75
 lcx 191 93 75
 lcx 191 93 75
 lcx 191 93 75
@@ -533,6 +557,25 @@ wait 300
 midi 128 60 0
 wait 100
 expectpeak 0.05 1
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
+lcx 191 93 50
 lcx 191 93 50
 lcx 191 93 50
 lcx 191 93 50

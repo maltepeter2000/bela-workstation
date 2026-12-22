@@ -19,7 +19,15 @@ std::string up(std::string s, size_t n) {
 const char *const kDest[5] = {"PITCH", "FILTER", "AMP", "PAN", "LOOP"};
 const char *const kLh[5] = {"e_l0h", "e_l1h", "e_l2h", "e_l3h", "e_l4h"};
 const char *const kLs[5] = {"e_l0s", "e_l1s", "e_l2s", "e_l3s", "e_l4s"};
-int amtStep(int d) { return d * (std::abs(d) >= 3 ? 4 : 1); }
+// The encoders' speed (Peter, 2026-12-22: too fast to set, envelopes above all): the device sends
+// a bigger delta the faster it turns; one detent is one step, turned fast two, very fast three.
+// Sample points keep the device's speed (eps_edit: a step there is 1/512 of the sample).
+int tame(int d) {
+    const int a = std::abs(d);
+    const int n = a <= 2 ? 1 : a <= 5 ? 2 : 3;
+    return d > 0 ? n : d < 0 ? -n : 0;
+}
+int amtStep(int d) { return d * (std::abs(d) >= 3 ? 2 : 1); }
 std::vector<std::string> words(const std::string &s) {
     std::vector<std::string> w;
     std::string cur;
@@ -386,6 +394,11 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
 
 void Host::cell(int row, int enc, int d) {
     const LcxCell &c = lcx_.cell(row, enc);
+    {   // tamed, but not the sample points
+        const int pid = c.kind == 'e' ? Editor::find(c.target) : -1;
+        const char sc = pid >= 0 ? kEditParams[pid].scope : 0;
+        if (sc != 'p' && sc != 'f') d = tame(d);
+    }
     if (c.kind == 'f' || c.kind == 'y' || (c.kind == 'm' && !std::strcmp(c.target, "fxmode"))) fxSync();   // the effect: its worker idle
     Instrument *in = editInstrument();
     std::string name = c.name, val;
@@ -394,7 +407,7 @@ void Host::cell(int row, int enc, int d) {
     else if (c.kind == 'e') {
         const int id = Editor::find(c.target);
         if (in && id >= 0) {
-            editor_.step(*in, id, d, std::abs(d) >= 3);
+            editor_.step(*in, id, d, std::abs(d) >= 3 && kEditParams[id].hi - kEditParams[id].lo > 255);
             const std::string pn = c.target;
             if (autoLoop_ && (pn == "w_lend" || pn == "w_lendf" || pn == "w_lst" || pn == "w_lstf"))
                 autoLoopSnap(*in, editor_.ws, pn == "w_lend" || pn == "w_lendf");
@@ -448,6 +461,7 @@ void Host::cell(int row, int enc, int d) {
 }
 
 void Host::mix(int row, int k, int d) {
+    d = tame(d);
     const LcxCell &c = kLcxMixer[lcx_.mixPage].row[row];
     if (!c.kind) return;
     if (c.kind == '-') { pop(c.name, "NOT YET"); return; }
