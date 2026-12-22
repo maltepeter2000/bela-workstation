@@ -318,7 +318,15 @@ void Host::listDir() {
         if (items_.size() > 1) pick_ = 1;
         return;
     }
-    if (dir_ == cfg_.library) items_.push_back({"PLUGINS/", plugRoot(), 'D', -1});
+    if (dir_ == perfRoot()) {                       // PERFS: INIT and the performances
+        perfBrowse(items_);
+        if (items_.size() > 1) pick_ = 1;
+        return;
+    }
+    if (dir_ == cfg_.library) {
+        items_.push_back({"PERFS/", perfRoot(), 'D', -1});
+        items_.push_back({"PLUGINS/", plugRoot(), 'D', -1});
+    }
     if (inImg || !isDir(dir_)) {                     // an image: its folders, then its instruments
         Disk d;
         std::string err;
@@ -350,7 +358,7 @@ void Host::listDir() {
             if (n.empty() || n[0] == '.' || n == "esp-cache") continue;
             // the library's own PLUGINS folder holds the plugins' files (TX81Z ROM): the browser
             // shows only the PLUGINS above, with the plugins and their presets
-            if (dir_ == cfg_.library && upper(n, 40) == "PLUGINS") continue;
+            if (dir_ == cfg_.library && (upper(n, 40) == "PLUGINS" || upper(n, 40) == "PERFS")) continue;
             const std::string p = dir_ + "/" + n;
             if (isDir(p)) dirs.push_back({n + "/", p, 'D', -1});   // folders end in /
             else if (epsFile(n)) files.push_back({n, p, 'F', -1});
@@ -387,7 +395,7 @@ void Host::browseStep(int d) {
 void Host::browseUp() {
     if (dir_ == cfg_.library || dir_.empty()) return;
     const bool plug = dir_.compare(0, plugRoot().size(), plugRoot()) == 0;
-    std::string from = dir_ == plugRoot() ? "PLUGINS/" : plug ? upper(baseName(dir_), 40) + "/"
+    std::string from = dir_ == perfRoot() ? "PERFS/" : dir_ == plugRoot() ? "PLUGINS/" : plug ? upper(baseName(dir_), 40) + "/"
                                                              : baseName(dir_) + (isDir(dir_) ? "/" : "");
     std::string img, sub;
     if (imgSplit(dir_, img, sub)) {                  // out of a folder of an image: back onto it
@@ -407,6 +415,23 @@ void Host::browseOpen() {
     std::string err;
     if (it.kind == 'U') { browseUp(); return; }
     if (it.kind == 'D') { dir_ = it.path; listDir(); return; }
+    if (it.kind == 'P') {                            // a performance (INIT: path ""): asked first
+        const std::string what = it.path.empty() ? "INIT PERFORMANCE?" : "LOAD " + it.name + "?";
+        browseSaid_ = true;
+        if (perfArmPath_ != it.path || nowMs_ - perfArmMs_ > 3000.0) {
+            perfArmPath_ = it.path;
+            perfArmMs_ = nowMs_;
+            std::lock_guard<std::mutex> g(mu_);
+            show("PERFS", what, "OPEN AGAIN = YES");
+            return;
+        }
+        perfArmMs_ = -1e9;
+        if (!perfLoad(it.path, err)) { std::lock_guard<std::mutex> g(mu_); show("PERFS", it.name, err); return; }
+        say((it.path.empty() ? "init performance" : "performance " + it.name));
+        std::lock_guard<std::mutex> g(mu_);
+        show("PERFS", it.path.empty() ? "INIT" : it.name, "LOADED");
+        return;
+    }
     if (it.kind == 'Q') {                            // a plugin's preset: into the selected track
         if (sel_ < kPlugFirst) {
             show("TRACK " + std::to_string(sel_ + 1), "PLUGINS", "TRACKS 9-16 ONLY");
@@ -692,6 +717,21 @@ void Host::tick(double nowMs) {
         flush();
     }
     trigTick(nowMs);
+    if (perfSaveReq_) {                              // a performance to save (Record twice in PERFS)
+        perfSaveReq_ = false;
+        std::string name, err;
+        const bool ok = perfSave(name, err);
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            if (ok) {
+                listDir();
+                for (size_t i = 0; i < items_.size(); ++i) if (items_[i].name == name) pick_ = int(i);
+                show("PERFS", "SAVED", name);
+            } else show("PERFS", "SAVE FAILED", err);
+        }
+        if (ok) say("saved performance " + name);
+        flush();
+    }
     if (nowMs - plugTickMs_ >= 5.0) { plugTickMs_ = nowMs; plugTick(nowMs); flush(); }
     if (ptKeyNew_) {
         { std::lock_guard<std::mutex> g(mu_); ptKeyNew_ = false; cmdShow(); }

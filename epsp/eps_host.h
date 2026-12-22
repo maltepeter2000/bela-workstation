@@ -368,6 +368,12 @@ private:
   public:
     void saveSession();
     void loadSession();                      // at the start: the tracks of the last run back
+    // performances (eps_host_perf.cpp): <library>/PERFS/<NAME>.PRF in the session's format;
+    // the browser's PERFS/ shows INIT and them
+    std::string perfRoot() const { return cfg_.library + "/:PERFS"; }
+    std::string perfDir() const { return cfg_.library + "/PERFS"; }
+    bool perfLoad(const std::string &path, std::string &err);   // "" = INIT: everything as at the start
+    bool perfSave(std::string &name, std::string &err);         // a new PERFnn
   private:
     // SAMPLE (eps_host_rec.cpp)
     enum { kRecOff = 0, kRecLevel = 1, kRecArmed = 2, kRecRecording = 3, kRecRootKey = 4, kRecPlacing = 5 };
@@ -437,6 +443,14 @@ private:
     void plugTurn(int row, int enc, int d);
     void plugTick(double nowMs);
     void plugBrowse(std::vector<Item> &out) const;
+    void perfBrowse(std::vector<Item> &out) const;
+    void perfReset();                        // every track empty, mixer, FX tracks and effect as at the start
+    void trackReset(int k);                  // (lock held) empty, settings as at the start
+    std::string sessionText(const std::map<int, std::string> *work);
+    void loadState(const std::string &path, bool perf);
+    double perfArmMs_ = -1e9;               // OPEN / SAVE in PERFS: the first press asks
+    std::string perfArmPath_;
+    bool perfSaveReq_ = false;              // Record twice in PERFS: saved by tick (no lock held)
     void fxFollow();                        // the effect of the selected instrument into the ESP
   public:
     bool fxNative() { return fx_.m.loaded() && fx_.m.esp().usingCompiled(); }

@@ -124,11 +124,28 @@ std::string Host::uiState() const {
 void Host::saveSession() {
     if (cfg_.session.empty()) return;
     workUpdate();                                    // (this thread alone changes instruments)
+    const std::string text = sessionText(nullptr);
+    const std::string tmp = cfg_.session + ".new";
+    {
+        std::ofstream f(tmp);
+        if (!f) { say("session: cannot write " + tmp); return; }
+        f << text;
+    }
+    if (std::rename(tmp.c_str(), cfg_.session.c_str()) != 0) say("session: cannot write " + cfg_.session);
+}
+
+// The state as text (the session, a performance); work: the work copies to name instead of
+// the tracks' own (a performance keeps copies of its own), nullptr: the tracks' own.
+std::string Host::sessionText(const std::map<int, std::string> *work) {
     std::ostringstream o;
     {
         std::lock_guard<std::mutex> g(mu_);
-        for (int k = 0; k < kTracks; ++k)            // before its track line: loaded in place of the file
-            if (tracks_[k].sampler && !tracks_[k].work.empty()) o << "work\t" << k + 1 << '\t' << tracks_[k].work << '\n';
+        for (int k = 0; k < kTracks; ++k) {          // before its track line: loaded in place of the file
+            if (!tracks_[k].sampler || tracks_[k].work.empty()) continue;
+            std::string w = tracks_[k].work;
+            if (work) { auto it = work->find(k); if (it == work->end()) continue; w = it->second; }
+            o << "work\t" << k + 1 << '\t' << w << '\n';
+        }
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.sampler && !T.plug && T.work.empty() && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
@@ -162,18 +179,19 @@ void Host::saveSession() {
             }
         }
     }
-    const std::string tmp = cfg_.session + ".new";
-    {
-        std::ofstream f(tmp);
-        if (!f) { say("session: cannot write " + tmp); return; }
-        f << o.str();
-    }
-    if (std::rename(tmp.c_str(), cfg_.session.c_str()) != 0) say("session: cannot write " + cfg_.session);
+    return o.str();
 }
 
 void Host::loadSession() {
     if (cfg_.session.empty()) return;
-    std::ifstream f(cfg_.session);
+    loadState(cfg_.session, false);
+}
+
+// The state from a file: the session (at the start), or a performance (perf: on the cleared
+// state; its surface line is not taken, its instrument copies stay its own: the tracks get
+// work copies of their own).
+void Host::loadState(const std::string &path, bool perf) {
+    std::ifstream f(path);
     std::string line, ui;
     int selected = 1;
     std::map<int, std::string> work;                 // track -> its work copy
@@ -190,7 +208,7 @@ void Host::loadSession() {
             if (k >= 1 && k <= kTracks) work[k - 1] = p;
             continue;
         }
-        if (what == "ui") { std::getline(s >> std::ws, ui); continue; }
+        if (what == "ui") { if (!perf) std::getline(s >> std::ws, ui); continue; }
         if (what == "fx") {
             int m = 1;
             s >> m;
@@ -285,11 +303,12 @@ void Host::loadSession() {
                 Track &T = tracks_[k];
                 T.workHash = T.cleanHash;
                 T.cleanHash = 0;
-                T.work = wk->second;
+                T.work = perf ? "" : wk->second;      // (a performance's copy is never removed)
+                if (perf) T.workHash = 0;
                 T.file = file;
                 T.index = index;
                 T.seen = T.sampler.get();
-                T.check = false;
+                T.check = perf;
             } else say("session: T" + std::to_string(n) + " work copy: " + err);
         } else if (!file.empty()) {
             std::string err;
@@ -319,12 +338,13 @@ void Host::loadSession() {
             editor_.ws = ws;
             editor_.fit(sp->instrument());
         }
-        if (!dir.empty() && (isDirPath(dir) || dir.compare(0, plugRoot().size(), plugRoot()) == 0)) { dir_ = dir; listDir(); }
+        if (!dir.empty() && (isDirPath(dir) || dir == perfRoot() || dir.compare(0, plugRoot().size(), plugRoot()) == 0)) { dir_ = dir; listDir(); }
     }
     fxFollow();
-    for (Track &T : tracks_) { T.seen = T.sampler.get(); T.check = false; }
+    for (Track &T : tracks_) { T.seen = T.sampler.get(); T.check = perf; }
     uiLast_ = uiState();
-    sessionDirty_ = false;
+    sessionDirty_ = perf;                            // a performance loaded: the session follows
+    dirtyMs_ = -1;
 }
 
 // SAVE: the first press asks, the second (within 3 s) saves.
@@ -487,6 +507,18 @@ bool Host::deleteChosen(std::string &what, std::string &err) {
 }
 
 void Host::saveAsk(double nowMs, bool fromCmd) {
+    if (dir_ == perfRoot() && !fromCmd) {            // in PERFS: the state as a new performance
+        if (nowMs - perfArmMs_ > 3000.0 || perfArmPath_ != ":save") {
+            perfArmMs_ = nowMs;
+            perfArmPath_ = ":save";
+            show("PERFS", "SAVE AS NEW?", "RECORD AGAIN = YES");
+            return;
+        }
+        perfArmMs_ = -1e9;
+        perfSaveReq_ = true;                         // (tick saves: it reads the state under the lock itself)
+        show("PERFS", "SAVING", "");
+        return;
+    }
     Track &T = tracks_[sel_];
     if (T.plug) { pop("SAVE", "NOT FOR PLUGINS YET"); return; }
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
