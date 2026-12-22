@@ -216,6 +216,7 @@ private:
     std::string fxSelect(const char *which, int d);
     std::vector<int> fxCells() const;
     bool fxLoadFile(int k, std::string &err);
+    bool fxReadFile(int k, std::vector<uint8_t> &d, std::string &err);
     bool fxSaveBank(std::string &err, std::string &path);
     std::vector<uint8_t> rom_;               // the EPS ROM (envelope templates), if in the library
     std::vector<EnvTemplate> envTpls_;
@@ -227,7 +228,7 @@ private:
     // the ESP program as native code (es5510_compile), cache <library>/esp-cache
     std::unique_ptr<EspCompiler> espc_;
     bool espTold_ = false;
-    double espAskMs_ = 0;
+    double espAskMs_ = 0, espAskMs2_ = 0;
     std::mutex outMu_;
     std::vector<Lcx3::Bytes> outbox_;   // MIDI for the LCXL3, written by flush() outside the lock
     void flush();
@@ -246,6 +247,34 @@ private:
     int gfxLegendRow_ = 1;
     double pulseMs_ = 0;
     std::string gfxLine2_;
+    // the effect tracks FX 1 / FX 2 (eps_host_fxtrk.cpp): SEND 1 / 2 of every track into bus 1
+    // of an EPS effect of their own (a ROM effect or an effect file), its output back to the
+    // main out at RETURN; in EDIT after track 16 (Track >), menus FX TRACK and FX EDIT
+  public:
+    static constexpr int kFxTracks = 2;
+    struct FxTrack {
+        FxRunner run;
+        std::vector<uint8_t> loaded;             // the block in its ESP
+        int rom = -1;                            // the ROM effect playing, -1: none or a file
+        int file = -1;                           // the effect file (fxFiles_), when rom is -1
+        std::string fileName, filePath;          // that file (kept for the session)
+        int ret = 100;                           // RETURN 0..127
+        bool bypass = false;
+        bool espTold = false;
+    };
+    const FxTrack &fxTrack(int k) const { return fxt_[k]; }
+    int fxTrackSelected() const { return fxSel_; }
+  private:
+    FxTrack fxt_[kFxTracks];
+    int fxSel_ = -1;                             // EDIT on FX track k, -1: an instrument track
+    std::vector<float> fs_[kFxTracks][2], twet_[kFxTracks][2], zero_;
+    FxMachine &fxM() { return fxSel_ >= 0 ? fxt_[fxSel_].run.m : fx_.m; }   // what FX EDIT edits
+    const FxMachine &fxM() const { return fxSel_ >= 0 ? fxt_[fxSel_].run.m : fx_.m; }
+    void fxtSelect(int k);                       // EDIT: FX track k (-1: back to the instrument track)
+    void fxtLoad(int k, const std::vector<uint8_t> &block);
+    std::string fxtStep(const char *which, int d);
+    std::string fxtText(const char *which) const;
+    std::string fxtName(int k) const;
     // the effect's worker thread (its own core)
     struct FxWorker {
         std::thread th;
@@ -253,6 +282,9 @@ private:
         std::atomic<bool> quit{false};
         std::atomic<int> audioCpu{-1};           // the audio thread's core (the worker avoids it)
         std::vector<float> in[6], out[2];
+        bool mainOn = false;                     // the block has the main effect
+        bool tOn[kFxTracks] = {false, false};    // ... and the FX tracks
+        std::vector<float> tin[kFxTracks][2], tout[kFxTracks][2];
         int n = 0;
         long overruns = 0;
     };

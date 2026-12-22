@@ -120,6 +120,12 @@ MENUS = [
         row(N, N, N, N, N, N, N, N),
         row(N, N, N, N, N, N, N, N)]),
     ("FXEDIT", "FX EDIT", [row(*[("FX %d" % (k + 1), "f:%d" % k) for k in range(r * 8, r * 8 + 8)]) for r in range(3)]),
+    # the effect tracks FX 1 / FX 2 (EDIT, Track > after track 16): pad 11 opens this, pad 12 FX EDIT
+    ("FXTRK", "FX TRACK", [
+        row(("ROM EFFECT", "y:tsel"), ("EFFECT FILE", "y:tfile"), ("CATEGORY", "y:cat"), ("RETURN", "y:tret"),
+            ("BYPASS", "y:tbyp"), N, N, N),
+        row(N, N, N, N, N, N, N, N),
+        row(N, N, N, N, N, N, N, N)]),
     ("SAMPLE", "SAMPLE", [
         row(("RATE", "r:rate"), ("THRESHOLD", "r:thresh"), ("PRE TRIG", "r:pre"), ("INPUT", "r:input"),
             ("CHOP SENS", "r:chopsens"), ("CHOP LIMIT", "r:choplimit"), ("MONITOR", "r:monitor"), ("IN FILTER", "r:filter")),
@@ -168,7 +174,7 @@ def check():
                 k, _, n = tg.partition(":")
                 assert tg == "-" or (k == "e" and n in E.P) or (k == "c" and n in T.CONTROLS) or \
                     (k == "r" and n in REC) or (k == "q" and n in ("src", "note", "frac")) or \
-                    (k == "y" and n in ("sel", "file", "cat")) or (k == "f" and n.isdigit()) or \
+                    (k == "y" and n in ("sel", "file", "cat", "tsel", "tfile", "tret", "tbyp")) or (k == "f" and n.isdigit()) or \
                     (k == "m" and n in MACROS), (mid, c)
     for _, cells in MIXER:
         for tg in cells:

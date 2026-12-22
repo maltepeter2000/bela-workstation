@@ -67,6 +67,7 @@ public:
     bool pulse = false;        // the legend's row: white / its colour (the host toggles it)
     int env = 0;               // ENV1..3 for the ENV menu
     int track = 0;             // 0-15
+    int fxTrack = -1;          // EDIT on effect track FX 1 / FX 2 (0 / 1): pad 11 FX TRACK, 12 FX EDIT
     int mixPage = 0;           // kLcxMixer index
     bool shift = false;
     bool cmdOpen = false;      // a command page is open

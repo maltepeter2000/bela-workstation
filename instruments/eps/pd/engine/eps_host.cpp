@@ -92,6 +92,11 @@ Host::Host(const HostConfig &c) : cfg_(c) {
     if ((rom.empty() || os.empty()) && !c.library.empty()) findSystem(c.library, rom, os);
     std::string err;
     if (!rom.empty() && !os.empty() && !fx_.m.setSystem(rom, os, err)) say("effects: " + err);
+    for (FxTrack &t : fxt_)                          // the effect tracks: an effect machine each
+        if (!rom.empty() && !os.empty()) t.run.m.setSystem(rom, os, err);
+    for (auto &b : fs_) for (auto &v : b) v.assign(n, 0.f);
+    for (auto &b : twet_) for (auto &v : b) v.assign(n, 0.f);
+    zero_.assign(n, 0.f);
     rom_ = rom;
     romFx_ = findRomEffects(rom_);
     dir_ = c.library;
@@ -102,6 +107,8 @@ Host::Host(const HostConfig &c) : cfg_(c) {
         fxw_.reset(new FxWorker());
         for (auto &v : fxw_->in) v.assign(n, 0.f);
         for (auto &v : fxw_->out) v.assign(n, 0.f);
+        for (auto &b : fxw_->tin) for (auto &v : b) v.assign(n, 0.f);
+        for (auto &b : fxw_->tout) for (auto &v : b) v.assign(n, 0.f);
         fxw_->th = std::thread(&Host::fxWorkerLoop, this);
     }
 }
@@ -131,8 +138,15 @@ void Host::fxWorkerLoop() {
             if (cores > 1) pthread_setaffinity_np(pthread_self(), sizeof set, &set);
         }
         if (W.state.load(std::memory_order_acquire) == 1) {
-            const float *in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
-            fx_.process(cfg_.sampleRate, in, W.n, W.out[0].data(), W.out[1].data());
+            if (W.mainOn) {
+                const float *in[6] = {W.in[0].data(), W.in[1].data(), W.in[2].data(), W.in[3].data(), W.in[4].data(), W.in[5].data()};
+                fx_.process(cfg_.sampleRate, in, W.n, W.out[0].data(), W.out[1].data());
+            }
+            for (int k = 0; k < kFxTracks; ++k)      // the effect tracks: SEND k on bus 1
+                if (W.tOn[k]) {
+                    const float *in[6] = {W.tin[k][0].data(), W.tin[k][1].data(), zero_.data(), zero_.data(), zero_.data(), zero_.data()};
+                    fxt_[k].run.process(cfg_.sampleRate, in, W.n, W.tout[k][0].data(), W.tout[k][1].data());
+                }
             W.state.store(2, std::memory_order_release);
             continue;
         }
@@ -385,15 +399,23 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     if (!g.owns_lock()) { ++missed_; return; }
     // the effect on its own core: the block it was given at the end of the last render is done
     // by now (it had a whole block for it); taken here, never waited for
-    bool fxGot = false;
+    bool fxGot = false, tGot[kFxTracks] = {false, false};
     if (fxw_) {
         fxw_->audioCpu.store(sched_getcpu(), std::memory_order_relaxed);
         const int st = fxw_->state.load(std::memory_order_acquire);
         if (st == 2 && fxw_->n == n) {
-            std::copy(fxw_->out[0].begin(), fxw_->out[0].begin() + n, wet_[0].begin());
-            std::copy(fxw_->out[1].begin(), fxw_->out[1].begin() + n, wet_[1].begin());
+            if (fxw_->mainOn) {
+                std::copy(fxw_->out[0].begin(), fxw_->out[0].begin() + n, wet_[0].begin());
+                std::copy(fxw_->out[1].begin(), fxw_->out[1].begin() + n, wet_[1].begin());
+                fxGot = true;
+            }
+            for (int k = 0; k < kFxTracks; ++k)
+                if (fxw_->tOn[k]) {
+                    std::copy(fxw_->tout[k][0].begin(), fxw_->tout[k][0].begin() + n, twet_[k][0].begin());
+                    std::copy(fxw_->tout[k][1].begin(), fxw_->tout[k][1].begin() + n, twet_[k][1].begin());
+                    tGot[k] = true;
+                }
             fxw_->state.store(0, std::memory_order_release);
-            fxGot = true;
         } else if (st == 2) fxw_->state.store(0, std::memory_order_release);
         else if (st == 1) ++fxw_->overruns;          // still busy: this block without its output
     }
@@ -407,6 +429,11 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     std::fill(s3l, s3l + n, 0.f);
     std::fill(s3r, s3r + n, 0.f);
     bool any = false, send3 = false;
+    bool tOn[kFxTracks];
+    for (int t = 0; t < kFxTracks; ++t) {
+        tOn[t] = fxt_[t].run.m.loaded() && !fxt_[t].bypass;
+        if (tOn[t]) { std::fill(fs_[t][0].begin(), fs_[t][0].begin() + n, 0.f); std::fill(fs_[t][1].begin(), fs_[t][1].begin() + n, 0.f); }
+    }
     for (int k = 0; k < kTracks; ++k) {
         Track &T = tracks_[k];
         Sampler *s = T.sampler.get();
@@ -417,6 +444,15 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         any = true;
         const float gv = trackGain(T.vol);
         const float gl = (T.pan > 0 ? 1.f - T.pan / 64.f : 1.f) * gv, gr = (T.pan < 0 ? 1.f + T.pan / 64.f : 1.f) * gv;
+        for (int t = 0; t < kFxTracks; ++t)          // SEND 1 / 2: the effect tracks
+            if (tOn[t] && T.send[t]) {
+                const float sg = T.send[t] / 127.f;
+                float *fl = fs_[t][0].data(), *fr = fs_[t][1].data();
+                for (int i = 0; i < n; ++i) {
+                    fl[i] += (tc[0][i] + tc[2][i] + tc[4][i] + tc[6][i]) * gl * sg;
+                    fr[i] += (tc[1][i] + tc[3][i] + tc[5][i] + tc[7][i]) * gr * sg;
+                }
+            }
         if (T.fx && T.send[2]) {                     // SEND 3: bus 1 of the EPS effect
             send3 = true;
             const float sg = T.send[2] / 127.f;
@@ -446,14 +482,28 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         if (cfg_.fxWait && !fxGot && fxw_->state.load(std::memory_order_acquire) == 1) {   // offline: wait for it
             while (fxw_->state.load(std::memory_order_acquire) == 1) {}
         }
-        if (esp && fxw_->state.load(std::memory_order_acquire) == 0) {   // this block: done by the next render
-            for (int k = 0; k < 6; ++k) std::copy(in6[k], in6[k] + n, fxw_->in[k].begin());
+        const bool tAny = tOn[0] || tOn[1];
+        if ((esp || tAny) && fxw_->state.load(std::memory_order_acquire) == 0) {   // done by the next render
+            fxw_->mainOn = esp;
+            if (esp) for (int k = 0; k < 6; ++k) std::copy(in6[k], in6[k] + n, fxw_->in[k].begin());
+            for (int t = 0; t < kFxTracks; ++t) {
+                fxw_->tOn[t] = tOn[t];
+                if (tOn[t]) for (int c = 0; c < 2; ++c) std::copy(fs_[t][c].begin(), fs_[t][c].begin() + n, fxw_->tin[t][c].begin());
+            }
             fxw_->n = n;
             fxw_->state.store(1, std::memory_order_release);
         }
-    } else if (esp) {
-        fx_.process(cfg_.sampleRate, in6, n, el, er);
-        wetHere = true;
+    } else {
+        if (esp) {
+            fx_.process(cfg_.sampleRate, in6, n, el, er);
+            wetHere = true;
+        }
+        for (int t = 0; t < kFxTracks; ++t)
+            if (tOn[t]) {
+                const float *in[6] = {fs_[t][0].data(), fs_[t][1].data(), zero_.data(), zero_.data(), zero_.data(), zero_.data()};
+                fxt_[t].run.process(cfg_.sampleRate, in, n, twet_[t][0].data(), twet_[t][1].data());
+                tGot[t] = true;
+            }
     }
     if (esp || wetHere) {
         for (int i = 0; i < n; ++i) {               // 0, 4, 6 went into the ESP, 2 (DRY, AUX) past it
@@ -467,6 +517,11 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             r[i] = ch[1][i] + ch[3][i] + ch[5][i] + ch[7][i];
         }
     }
+    for (int t = 0; t < kFxTracks; ++t)              // the effect tracks' returns
+        if (tGot[t] && !fxt_[t].bypass) {
+            const float g = fxt_[t].ret / 127.f;
+            for (int i = 0; i < n; ++i) { l[i] += twet_[t][0][i] * g; r[i] += twet_[t][1][i] * g; }
+        }
     if (sampling && rec_.input == 3) {               // RESAMPLE: the main out (L+R, L or R)
         for (int i = 0; i < n; ++i) rin[i] = rec_.rsOut == 1 ? l[i] : rec_.rsOut == 2 ? r[i] : 0.5f * (l[i] + r[i]);
         recBlock(rin, n);
@@ -524,11 +579,26 @@ void Host::tick(double nowMs) {
             say("effect not compiled (the interpreter runs): " + espc_->lastError());
         }
     }
-    if (nowMs - fxTickMs_ >= 13.0) {                 // the effect's real-time routine, ~77 Hz
+    if (espc_ && nowMs - espAskMs2_ >= 100.0) {      // the effect tracks' effects as native code
+        espAskMs2_ = nowMs;
+        std::lock_guard<std::mutex> g(mu_);
+        if (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1)
+            for (FxTrack &t : fxt_) {
+                if (!t.run.m.loaded() || t.run.m.esp().usingCompiled()) continue;
+                if (espc_->install(t.run.m.esp())) say("FX track " + t.run.m.name() + ": native code");
+                else if (!t.espTold && espc_->status(t.run.m.esp().program().key) == 3) {
+                    t.espTold = true;
+                    say("FX track effect not compiled: " + espc_->lastError());
+                }
+            }
+    }
+    if (nowMs - fxTickMs_ >= 13.0) {                 // the effects' real-time routine, ~77 Hz
         fxTickMs_ = nowMs;
         std::lock_guard<std::mutex> g(mu_);
-        if (fx_.m.loaded() && (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1)) fx_.m.tick();
-        else fxTickMs_ = nowMs - 13.0;               // busy: again at the next tick
+        if (!fxw_ || fxw_->state.load(std::memory_order_acquire) != 1) {
+            if (fx_.m.loaded()) fx_.m.tick();
+            for (FxTrack &t : fxt_) if (t.run.m.loaded()) t.run.m.tick();
+        } else fxTickMs_ = nowMs - 13.0;             // busy: again at the next tick
     }
 }
 

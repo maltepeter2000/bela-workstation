@@ -81,7 +81,10 @@ int main() {
     L.faderEdit = true;
     CHECK(acts(cc(L, 16, 6, 50)) == "@fader 1 50");
     L.faderEdit = false;
-    CHECK(acts(press(L, 102)) == "@trackstep 1" && L.track == 12);
+    CHECK(acts(press(L, 102)) == "@trackstep 1");                 // the host moves the track (and to FX 1 / 2)
+    L.fxTrack = 0;                                                // on an effect track: pads 11 / 12 only
+    CHECK(L.padMenu(10) == Lcx3::findMenu("FXTRK") && L.padMenu(11) == Lcx3::findMenu("FXEDIT") && L.padMenu(0) < 0);
+    L.fxTrack = -1;
     CHECK(acts(press(L, 118)) == "@sample");
     {
         auto o = cc(L, 1, 116, 127);

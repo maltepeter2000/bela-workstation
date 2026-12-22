@@ -59,6 +59,7 @@ int Lcx3::findMenu(const char *id) {
 
 int Lcx3::padMenu(int pad) const {
     if (pad < 0 || pad >= 16) return -1;
+    if (fxTrack >= 0) return pad == 10 ? findMenu("FXTRK") : pad == 11 ? findMenu("FXEDIT") : -1;
     const char *p = kLcxPads[pad];
     if (!*p) return -1;
     if (!std::strcmp(p, "PERFORM")) return findMenu(instType == Transwave ? "PT" : "PS");
@@ -167,10 +168,7 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
             if (mode == Track) o.acts.push_back("@browse " + num(d));
             else if (cmdOpen) o.acts.push_back(left ? "@cmd old" : "@cmd new");
             else if (shift) o.acts.push_back("@ws " + num(d));
-            else {
-                track = std::clamp(track + d, 0, 15);
-                o.acts.push_back("@trackstep " + num(d));
-            }
+            else o.acts.push_back("@trackstep " + num(d));   // the host keeps track (and FX 1 / 2)
             break;
         case kRecord:
             if (mode == Track) o.acts.push_back(shift ? "@trkcmd" : "@save");
@@ -236,7 +234,7 @@ struct Col { const char *menu; Lcx3::Rgb c; };
 const Col kCols[] = {
     {"INST", {100, 100, 100}}, {"LAYER", {110, 90, 0}}, {"WAVE", {0, 100, 110}}, {"PITCH", {127, 50, 0}},
     {"FILTER", {127, 0, 0}}, {"AMP", {0, 110, 0}}, {"LFO", {110, 0, 110}}, {"ENV", {0, 30, 127}},
-    {"FX", {60, 0, 127}}, {"FXEDIT", {60, 0, 127}}, {"PS", {127, 110, 60}}, {"PT", {127, 110, 60}},
+    {"FX", {60, 0, 127}}, {"FXEDIT", {60, 0, 127}}, {"FXTRK", {100, 0, 127}}, {"PS", {127, 110, 60}}, {"PT", {127, 110, 60}},
     {"MOD", {0, 110, 80}}, {"SAMPLE", {127, 0, 30}}, {"SAMPLEOPT", {127, 0, 30}},
 };
 Lcx3::Rgb colourOf(const char *menu) {

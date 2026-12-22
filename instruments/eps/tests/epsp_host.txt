@@ -463,3 +463,21 @@ lcx 191 80 65
 expect pop SINGLE
 lcx 191 80 63
 expect pop ALL
+# effect tracks: in EDIT Track > after track 16 = FX 1, FX 2 (menu FX TRACK); back with Track <
+lcx 182 30 1
+lcx 176 52 127
+lcx 182 30 2
+lcx 176 102 127
+expect title FX1
+expect shown FX TRACK
+lcx 191 80 65
+expect pop 101
+lcx 191 81 65
+expect pop ON
+lcx 191 81 63
+expect pop OFF
+lcx 176 102 127
+expect title FX2
+lcx 176 103 127
+lcx 176 103 127
+expect title T16
