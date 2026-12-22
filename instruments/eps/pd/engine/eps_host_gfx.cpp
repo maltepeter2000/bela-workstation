@@ -177,15 +177,14 @@ void Host::gfxCell(const LcxCell &c, const std::string &name, const std::string 
 
 void Host::gfxTick(double nowMs) {
     if (!gfxPending_ || nowMs - gfxSentMs_ < 60.0) return;
+    // without the lock: the picture only reads what this (the control) thread alone changes, and
+    // drawing a long waveform takes a while
     Lcx3::Bytes b;
-    {
-        std::lock_guard<std::mutex> g(mu_);
-        gfxPending_ = false;
-        gfxSentMs_ = nowMs;
-        gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
-        send(b);
-        gfxShowing_ = true;
-    }
+    gfxPending_ = false;
+    gfxSentMs_ = nowMs;
+    gfxDraw(gfxKind_, gfxEnvNow_, gfxTitle_, b);
+    send(b);
+    gfxShowing_ = true;
     flush();
 }
 
