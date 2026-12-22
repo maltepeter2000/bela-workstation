@@ -167,6 +167,10 @@ private:
     std::unique_ptr<Sampler> cmdOld_;    // after a command: the instrument before (OLD / NEW)
     bool cmdShowingOld_ = false;
     int cmdSel_[2] = {0, 1};             // layer and WS before the command
+    // a command that asks first ("DELETE WS 2?  PLAY = YES"): which one waits for the second Play
+    int cmdAsk_ = -1;
+    std::string cmdAskMenu_;
+    std::string cmdQuestion();           // the question of the chosen command, "" none (lock held)
     std::vector<std::unique_ptr<Sampler>> trash_;   // freed in tick, outside the lock
     const void *cmdDef() const;
     std::string cmdArgText(int k);
@@ -213,6 +217,7 @@ private:
     std::string tcName_;                     // RENAME: the name being edited
     void tcChar(int k, int d);
     void tcRun();
+    int tcAsk_ = -1;                         // a track command that asked first (REPLACE / DELETE)
     // SAVE / SAVE AS (eps_host_session.cpp): over the file it came from or as a new file in its
     // folder; inside a raw image (floppy or SCSI) into the image, else an EFE
     bool saveInstrument(int k, bool asNew, const std::string &name, std::string &where, std::string &err);
@@ -326,7 +331,7 @@ private:
     bool sessionDirty_ = false;
     double dirtyMs_ = -1, saveArmMs_ = -1e9, nowMs_ = 0;
     void changed();
-    void saveAsk(double nowMs);
+    void saveAsk(double nowMs, bool fromCmd = false);   // fromCmd: Play confirms, not Record
   public:
     void saveSession();
     void loadSession();                      // at the start: the tracks of the last run back

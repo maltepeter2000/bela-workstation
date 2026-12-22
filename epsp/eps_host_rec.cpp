@@ -200,6 +200,18 @@ void Host::recPlace() {
     g.lock();
     rec_.state.store(kRecOff);                       // done: Record starts the next one
     if (!ok || k != sel_) { show("SAMPLE", "FAILED", err); return; }
+    if (rs_.on && s && !cmdOld_) {                   // RESAMPLE W EFFECT: OLD / NEW as a WAVE command
+        cmdSel_[0] = editor_.layer; cmdSel_[1] = editor_.ws;
+        cmdOld_ = std::move(tracks_[k].sampler);
+        tracks_[k].sampler = std::move(made);
+        cmdShowingOld_ = false;
+        editor_.layer = layerOut;
+        editor_.ws = wsOut;
+        editor_.fit(tracks_[k].sampler->instrument());
+        lcx_.status.cmd = 2;
+        cmdShow();
+        return;
+    }
     trash_.push_back(std::move(tracks_[k].sampler));
     tracks_[k].sampler = std::move(made);
     tracks_[k].name = out.name;
