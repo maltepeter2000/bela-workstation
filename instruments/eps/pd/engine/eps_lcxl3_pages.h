@@ -33,7 +33,7 @@ static const LcxMixer kLcxMixer[] = {
     {"S4", {{"OUTPUT", 't', "out"}, {"FX", 't', "fx"}, {"", 0, ""}}},
 };
 constexpr int kLcxMixerCount = 4;
-static const char *const kLcxPads[16] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "PERFORM", "MOD", "", ""};
+static const char *const kLcxPads[16] = {"PERFORM", "INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "MOD", "", ""};
 struct LcxMacro { const char *name, *what; };
 static const LcxMacro kLcxMacros[] = {
     {"env1type", "ENV1 form: morph GATE .. TW CYCLE (5 levels, 6 times, mode)"},

@@ -57,9 +57,18 @@ int Lcx3::findMenu(const char *id) {
     return -1;
 }
 
+int Lcx3::firstEnvPad() {
+    for (int i = 0; i < 16; ++i)
+        if (!std::strcmp(kLcxPads[i], "ENV")) return i;
+    return 0;
+}
+
 int Lcx3::padMenu(int pad) const {
     if (pad < 0 || pad >= 16) return -1;
-    if (fxTrack >= 0) return pad == 10 ? findMenu("FXTRK") : pad == 11 ? findMenu("FXEDIT") : -1;
+    if (fxTrack >= 0) {                              // an effect track: the FX pad = FX TRACK, FX EDIT
+        const char *q = kLcxPads[pad];
+        return !std::strcmp(q, "FX") ? findMenu("FXTRK") : !std::strcmp(q, "FXEDIT") ? findMenu("FXEDIT") : -1;
+    }
     const char *p = kLcxPads[pad];
     if (!*p) return -1;
     if (!std::strcmp(p, "PERFORM")) return findMenu(instType == Transwave ? "PT" : "PS");
@@ -108,7 +117,7 @@ Lcx3::Out Lcx3::pad(int i, bool down) {
     const char *p = kLcxPads[i];
     const bool isEnv = !std::strcmp(p, "ENV");
     if (isEnv) {
-        const int e = i - 7;                         // pads 8-10 = ENV1-3
+        const int e = i - firstEnvPad();             // the three ENV pads = ENV1-3
         if (e != env || m != menu) {
             env = e;
             o.acts.push_back("@env " + num(e));
@@ -261,7 +270,7 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         }
         const Rgb c = colourOf(kLcxMenus[m].id);
         bool on = m == menu;
-        if (!std::strcmp(kLcxPads[i], "ENV")) on = on && i - 7 == env;
+        if (!std::strcmp(kLcxPads[i], "ENV")) on = on && i - firstEnvPad() == env;
         pads[i] = on ? (cmdOpen ? Rgb{127, 60, 0} : c) : dim(c, 6);
     }
     const Rgb c = cmdOpen ? Rgb{127, 60, 0} : colourOf(current().id);

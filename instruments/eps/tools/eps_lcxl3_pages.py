@@ -152,9 +152,9 @@ MIXER = [
 MIXER_NAMES = {"S1": ["SEND 1", "SEND 2", "SEND 3"], "S2": ["INSERT 1", "INSERT 2", "OVERDRIVE"],
                "S3": ["PAN", "MIDI IN", "MIDI OUT"], "S4": ["OUTPUT", "FX", ""]}
 
-# EDIT pads 1-16 (top row 1-8): the menu each opens (Peter 2026-12-21).
-PADS = ["INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT",
-        "PERFORM", "MOD", "", ""]
+# EDIT pads 1-16 (top row 1-8): the menu each opens (Peter 2026-12-21, PERFORM first 2026-12-22).
+PADS = ["PERFORM", "INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX",
+        "FXEDIT", "MOD", "", ""]   # PERFORM on pad 1 (Peter 2026-12-22), the others one pad on
 
 TRACK_KEYS = ("sel", "ch", "pan", "out", "fx", "cmd", "vol", "mout", "send1", "send2", "send3")
 

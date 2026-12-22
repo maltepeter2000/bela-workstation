@@ -56,26 +56,26 @@ int main() {
 
     // EDIT: the menus of the pads
     cc(L, 7, 30, 2);
-    const char *want[16] = {"INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "PS", "MOD", "", ""};
+    const char *want[16] = {"PS", "INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "MOD", "", ""};
     for (int i = 0; i < 16; i++) {
         const int m = L.padMenu(i);
         CHECK(want[i][0] ? m >= 0 && !std::strcmp(eps::kLcxMenus[m].id, want[i]) : m < 0);
     }
     L.instType = Lcx3::Transwave;
-    CHECK(!std::strcmp(eps::kLcxMenus[L.padMenu(12)].id, "PT"));
+    CHECK(!std::strcmp(eps::kLcxMenus[L.padMenu(0)].id, "PT"));
     L.instType = Lcx3::Standard;
 
-    CHECK(acts(pad(L, 4)) == "@menu" && !std::strcmp(L.current().id, "FILTER"));
-    CHECK(acts(pad(L, 4)) == "@legend 1");
-    CHECK(acts(pad(L, 4)) == "@legend 2");
-    CHECK(acts(pad(L, 4)) == "@legend 3");
-    CHECK(acts(pad(L, 4)) == "@menu" && L.legend == 0);
+    CHECK(acts(pad(L, 5)) == "@menu" && !std::strcmp(L.current().id, "FILTER"));
+    CHECK(acts(pad(L, 5)) == "@legend 1");
+    CHECK(acts(pad(L, 5)) == "@legend 2");
+    CHECK(acts(pad(L, 5)) == "@legend 3");
+    CHECK(acts(pad(L, 5)) == "@menu" && L.legend == 0);
     CHECK(acts(turn(L, 0, 1, -2)) == "@cell 0 1 -2");
     CHECK(!std::strcmp(L.cell(0, 1).target, "w_cut1"));
     CHECK(acts(turn(L, 1, 7, 1)).empty());                    // an empty cell
-    CHECK(acts(pad(L, 8)) == "@env 1|@menu" && L.env == 1);   // ENV2
-    CHECK(acts(pad(L, 9)) == "@env 2|@menu");                // ENV3: same menu, the new envelope shown
-    CHECK(acts(pad(L, 12)) == "@menu" && !std::strcmp(L.current().id, "PS"));
+    CHECK(acts(pad(L, 9)) == "@env 1|@menu" && L.env == 1);   // ENV2
+    CHECK(acts(pad(L, 10)) == "@env 2|@menu");                // ENV3: same menu, the new envelope shown
+    CHECK(acts(pad(L, 0)) == "@menu" && !std::strcmp(L.current().id, "PS"));
     CHECK(!std::strcmp(L.cell(0, 2).target, "env3type") && L.cell(0, 2).kind == 'm');
     CHECK(acts(cc(L, 16, 6, 50)) == "@vol 9 50");             // faders: volume until pickup is confirmed
     L.faderEdit = true;
@@ -83,7 +83,7 @@ int main() {
     L.faderEdit = false;
     CHECK(acts(press(L, 102)) == "@trackstep 1");                 // the host moves the track (and to FX 1 / 2)
     L.fxTrack = 0;                                                // on an effect track: pads 11 / 12 only
-    CHECK(L.padMenu(10) == Lcx3::findMenu("FXTRK") && L.padMenu(11) == Lcx3::findMenu("FXEDIT") && L.padMenu(0) < 0);
+    CHECK(L.padMenu(11) == Lcx3::findMenu("FXTRK") && L.padMenu(12) == Lcx3::findMenu("FXEDIT") && L.padMenu(0) < 0);
     L.fxTrack = -1;
     CHECK(acts(press(L, 118)) == "@sample");
     {
@@ -97,7 +97,7 @@ int main() {
     CHECK(acts(press(L, 118)) == "@recopt");
 
     // the command flow: Shift + WAVE
-    CHECK(acts(pad(L, 2)) == "@menu|@cmd open WAVE" && L.cmdOpen);
+    CHECK(acts(pad(L, 3)) == "@menu|@cmd open WAVE" && L.cmdOpen);
     shift(L, false);
     CHECK(acts(turn(L, 0, 0, 1)) == "@cmd pick 1");
     CHECK(acts(turn(L, 1, 3, -1)) == "@cmd arg 1 3 -1");
@@ -110,11 +110,11 @@ int main() {
     L.status.cmd = 0;
     shift(L, true);
     CHECK(acts(press(L, 116)) == "@cmd cancel" && !L.cmdOpen);
-    CHECK(acts(pad(L, 3)) == "@menu|@cmd open PITCH");
+    CHECK(acts(pad(L, 4)) == "@menu|@cmd open PITCH");
     shift(L, false);
-    CHECK(acts(pad(L, 5)) == "@cmd cancel|@menu" && !L.cmdOpen && !std::strcmp(L.current().id, "AMP"));
+    CHECK(acts(pad(L, 6)) == "@cmd cancel|@menu" && !L.cmdOpen && !std::strcmp(L.current().id, "AMP"));
     shift(L, true);
-    pad(L, 0);
+    pad(L, 1);
     shift(L, false);
     CHECK(L.cmdOpen);
     CHECK(acts(cc(L, 7, 30, 1)) == "@cmd cancel|@mode" && !L.cmdOpen);   // DAW Mixer leaves
@@ -124,7 +124,7 @@ int main() {
     auto leds = L.ledBytes(s);
     CHECK(leds.size() == 40 && leds[0].size() == 13 && leds[0][7] == 0x53 && leds[0][8] == 37);
     cc(L, 7, 30, 2);
-    pad(L, 0);                                                // INST: R3 E3-E8 empty: dark rings
+    pad(L, 1);                                                // INST: R3 E3-E8 empty: dark rings
     Lcx3::Rgb p[16], r[24];
     L.colours(s, p, r);
     CHECK(r[16].r + r[16].g + r[16].b > 0 && r[18].r + r[18].g + r[18].b == 0);
