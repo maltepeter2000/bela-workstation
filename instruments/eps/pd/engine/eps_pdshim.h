@@ -1,4 +1,4 @@
-// eps_pdshim — the plugins' Pd externals (juno~, tx81zn~, pdoly8~) inside the native host,
+// eps_pdshim — the plugins' Pd externals (juno~, tx81zn~, poly800~) inside the native host,
 // without Pd: the part of Pd's API those externals use, implemented here (m_pd.h is Pd's own
 // header, BSD). An external is created, gets its messages and renders its audio as in a patch
 // of one object; what it sends on its message outlet comes back as text lines.

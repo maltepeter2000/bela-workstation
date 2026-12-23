@@ -35,7 +35,7 @@ aligned. State: 20 Nov 2026.
 | `<x>user-bank.*` | the instrument, on save |
 | a Bela Gem project or slot | the instrument's Bela generator |
 
-**Page 1 (CC 20-27) is the same in every instrument** (except pdoly8~, which keeps its own order: page 1 PLAY, page 2 FILTER), so a hand finds it at once after
+**Page 1 (CC 20-27) is the same in every instrument** (except poly800~, which keeps its own order: page 1 PLAY, page 2 FILTER), so a hand finds it at once after
 switching instruments:
 
 | Encoder | 1 bright | 2 resonance | 3 attack | 4 release | 5 vibrato | 6 effect | 7 own | 8 volume |
@@ -47,7 +47,7 @@ switching instruments:
 | eps~ | cut | cut2 (filter 2: no resonance on the EPS) | att | rel | vib | – (no effects yet) | wave (transwave position) | volume |
 
 Volume is not stored in a sound (100 or the instrument's default = unity). d50's cut, res,
-att, rel, vib and pdoly8's atk, rel are offsets over the sound (0 = as stored) and go back to
+att, rel, vib and poly800's atk, rel are offsets over the sound (0 = as stored) and go back to
 0 when a sound is recalled; so are all controls of eps~ (offsets over the loaded Ensoniq
 instrument, kept with a user slot); the others are the sound's own settings.
 
@@ -56,9 +56,9 @@ an OSC remote on UDP, CPU measured at block size 64 on the Bela Gem.
 
 ## State per instrument
 
-| | juno | d50 | pdoly8 | tx81z | cz4 | eps |
+| | juno | d50 | poly800 | tx81z | cz4 | eps |
 |---|---|---|---|---|---|---|
-| Object | `juno~` | `d50~` | `pdoly8~` | `tx81zn~` (native); `tx81z~` firmware | `cz4~`; `cz1~` oscillator | `eps~` |
+| Object | `juno~` | `d50~` | `poly800~` | `tx81zn~` (native); `tx81z~` firmware | `cz4~`; `cz1~` oscillator | `eps~` |
 | `n` / `ninfo` / `info` | yes | yes | yes | yes, plus `fm` / `fminfo` for the FM view | yes | yes |
 | Controller layer, receive + send channel | common | common | common | common (`txcc`, `txfmcc` with own selectors) | common | common |
 | User bank | `junouser-bank.syx`, 56, Juno-106 SysEx | `d50user-bank.syx`, 64, D-50 SysEx | `p8user-bank.txt`, 64 (text: more settings than a Poly-800 II program; Poly-800 II dumps in and out through the editor) | `txuser-bank.syx`, 64, two TX81Z voice bulk dumps | `cz4user-bank.syx`, CZ SysEx | `epsuser-bank.txt`, 64, text (file, instrument, controls); the instruments themselves are a library: `eps/` beside the patch |
@@ -74,19 +74,19 @@ an OSC remote on UDP, CPU measured at block size 64 on the Bela Gem.
 
 1. **One controller layer** (`common/tools/ctlayer.py`): the send queue and selector option
    from tx81z joined with `txchannel` from cz4/juno/d50; all `<x>cc.pd` regenerated. Every
-   object takes and reports `txchannel` (pdoly8~ and tx81zn~: 0 = the receive channel).
+   object takes and reports `txchannel` (poly800~ and tx81zn~: 0 = the receive channel).
 2. **One pad layout** (`common/tools/ctpads.py`, see `launchkey/README.md`); juno, d50, cz4
    understand the pad messages and report `display`.
 3. **Bela Gem builds for all** (`make bela-gem`, cross-built with zig).
-4. **Pads for pdoly8 and tx81zn** through a Pd translator (`common/tools/ctnav.py`), same
+4. **Pads for poly800 and tx81zn** through a Pd translator (`common/tools/ctnav.py`), same
    layout, messages and display lines; tx81zn~ got the Init Voice.
 5. **Pad LEDs**: one colour code for all instruments, sent by `<x>pads.pd` (factory blue,
    user green, init orange, save red, own pads purple, free pads off; see
    `launchkey/README.md`). Firmware side: launchkey_firmware `main`.
-6. **Display of turned controls** in every object (pdoly8~ and tx81zn~ too).
+6. **Display of turned controls** in every object (poly800~ and tx81zn~ too).
 7. **User banks:** SysEx where the original has a format, text otherwise. tx81zn~ (and
    tx81z~) keep 64 voices in `txuser-bank.syx` (two TX81Z voice bulk dumps) and take the
-   pad messages themselves; the tx translator is gone. pdoly8~ stays text (its settings go
+   pad messages themselves; the tx translator is gone. poly800~ stays text (its settings go
    beyond a Poly-800 II program). All banks are named `<x>user-bank.*`, so they can lie side
    by side in the rack's folder.
 8. **One layout and the same make targets** in every instrument (`pd/`, `bin/macos`, `bela/`,
@@ -94,13 +94,13 @@ an OSC remote on UDP, CPU measured at block size 64 on the Bela Gem.
 9. **Page 1 the same everywhere** (table above). New for it: d50~ `vib`, tx81zn~ FM page PERFORM with `vol`; the other pages moved to make room.
 10. **Levels:** `common/tools/measure_levels.py` plays every instrument offline and writes
     `docs/levels.md`: a trim per instrument that brings the median sound to -20 dBFS, for
-    the rack (measured here: juno +3.9 dB, pdoly8 +2.5 dB; d50, tx81zn and cz4 need the
+    the rack (measured here: juno +3.9 dB, poly800 +2.5 dB; d50, tx81zn and cz4 need the
     ROMs or a factory bank, so they are measured on a machine that has them).
 
 11. **One object per instrument** (`common/tools/instobj.py`): `[<x>.i~ <channel> <pads
     channel>]` holds the external, its editor (the object's window), controller layer, pads
     (and translator), Launchkey display, MIDI in and out; connect it to `[dac~]` and play.
-    `juno.i~`, `d50.i~`, `cz4.i~`, `pdoly8.i~`, `tx81zn.i~` (txfm, txedit inside),
+    `juno.i~`, `d50.i~`, `cz4.i~`, `poly800.i~`, `tx81zn.i~` (txfm, txedit inside),
     `tx81z.i~`. User banks (cz4: also the operation memory) lie beside the patch that holds
     the object; until they are there, the bank beside the external is the starting point.
     Inside an `.i~` the external's own folder is "the patch's folder": ROMs and data files

@@ -7,7 +7,7 @@ in its popup when this SysEx arrives on its MIDI port:
     F0 7D 4C 4B 01 <title> 00 <value> F7     (7D = non-commercial ID, "LK", 01 = popup)
 
 Inlet: display <title> <value> (what every instrument says on its last outlet), lkgfx <bytes>: a
-complete SysEx message of a picture (pdoly8~, firmware branch display-gfx), passed on as it is;
+complete SysEx message of a picture (poly800~, firmware branch display-gfx), passed on as it is;
 everything else is ignored.
 Outlet: the bytes, one float each, for [midiout]. Characters outside ASCII become '?'.
 At most one message per THROTTLE ms: the first at once, then the newest one at the end of the

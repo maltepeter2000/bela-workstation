@@ -558,7 +558,7 @@ int lib_index(const std::string& file, const std::string& path, int index) {
 
 // The browser's folder PLUGINS (epsp): not on disk. Its entries are the plugins (folders), in
 // each the presets of that plugin ('Q', lib = the preset's number). juno reports its names
-// (plugmsg), tx81z (ROM A01-D32, internal I01-I32) and pdoly8 (programs 11-88) are numbered.
+// (plugmsg), tx81z (ROM A01-D32, internal I01-I32) and poly800 (programs 11-88) are numbered.
 const std::string kPlugDir = "<PLUGINS>";
 // The folder PERFS of the browser: the performances (epsp, SAVE PERF), text files <NAME>.PRF in
 // the library's folder PERFS. OPEN loads one; SAVE TO? -> PERFS, SAVE: a new one.
@@ -575,7 +575,7 @@ std::vector<std::string> perf_files() {
     std::sort(v.begin(), v.end());
     return v;
 }
-const char* const kPlugNames[] = {"juno", "tx81z", "pdoly8"};
+const char* const kPlugNames[] = {"juno", "tx81z", "poly800"};
 std::map<std::string, std::vector<std::string>> g_plugPresets;
 // The names of the plugins' user slots (SAVE: NAME?): <plugin>user-names.txt beside its user bank
 // (the folder of the patch), a line "<slot> <NAME>" each. tx81z also has the name in the voice.
@@ -586,7 +586,7 @@ std::string plug_names_path(const std::string& p) {
     if (g_plugHome.empty()) return "";
     if (p == "juno") return g_plugHome + "/junouser-names.txt";
     if (p == "tx81z") return g_plugHome + "/txuser-names.txt";
-    if (p == "pdoly8") return g_plugHome + "/p8user-names.txt";
+    if (p == "poly800") return g_plugHome + "/p8user-names.txt";
     return "";
 }
 std::map<int, std::string>& plug_names(const std::string& p) {
@@ -616,7 +616,7 @@ bool plug_names_write(const std::string& p, std::string& err) {
     std::fclose(f);
     return true;
 }
-// A user slot's number as shown: juno 11-78 (8 x 7 as the Juno-60), tx81z and pdoly8 01-64.
+// A user slot's number as shown: juno 11-78 (8 x 7 as the Juno-60), tx81z and poly800 01-64.
 std::string plug_slot_num(const std::string& p, int u) {
     if (p == "juno") return std::to_string((u / 8 + 1) * 10 + u % 8 + 1);
     return std::string(u < 9 ? "0" : "") + std::to_string(u + 1);
@@ -643,7 +643,7 @@ const std::vector<std::string>& plug_presets(const std::string& p) {
             std::snprintf(b, sizeof b, "%c%02d", i < 128 ? "ABCD"[i / 32] : 'I', i % 32 + 1);
             v.push_back(b);
         }
-    } else if (v.empty() && p == "pdoly8") {
+    } else if (v.empty() && p == "poly800") {
         for (int i = 0; i < 64; ++i) v.push_back("PROG " + std::to_string((i / 8 + 1) * 10 + i % 8 + 1));
     }
     return v;
@@ -676,9 +676,9 @@ std::vector<BItem> folder_items(const std::string& file, const std::string& dir)
             const std::vector<std::string>& ps = plug_presets(p);
             for (size_t i = 0; i < ps.size(); ++i) v.push_back({'Q', ps[i], "", p, int(i)});
             // then its user bank (where SAVE stores): juno 7 x 8 slots as the Juno-60, tx81z and
-            // pdoly8 64 (pdoly8: p8user in the slot, p8user-bank.txt)
+            // poly800 64 (poly800: p8user in the slot, p8user-bank.txt)
             // (a named slot: 11 NAME)
-            const int slots = p == "juno" ? 56 : (p == "tx81z" || p == "pdoly8") ? 64 : 0;
+            const int slots = p == "juno" ? 56 : (p == "tx81z" || p == "poly800") ? 64 : 0;
             for (int u = 0; u < slots; ++u) v.push_back({'Q', plug_slot_label(p, u), "", p, 1000 + u});
         }
         return v;
@@ -1085,7 +1085,7 @@ struct Part {
     int prow = 0;                        // EDIT: the row of the plugin shown (kPlugDefs)
     std::map<std::string, int> pval;     // its parameters as reported (info name 0-127 text)
     std::map<std::string, std::string> ptext;
-    std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, pdoly8 ... made by
+    std::string plugin;                  // tracks 9-16: a plugin (juno, tx81z, poly800 ... made by
                                          // epsp.i~), its audio into the plugin inlets; "" = EPS
     // the sequencer's CCs (midiin) on an EPS track: TRACK, PERFORM and PLAY as the encoders of
     // PLAY (CC 20 volume ... CC 42 FX mix). They lie over the values only while playing: neither
@@ -4091,7 +4091,7 @@ void delete_part(t_eps* x, int k, bool quiet) {
 // A MIDI message for a location that is not selected (on its channel).
 // Track k holds plugin nm ("" none): its EPS instrument goes, epsp.i~ makes / removes the plugin.
 // The user bank of a plugin in the project folder (the folder of the patch that holds epsp.i~,
-// as every <inst>.i~ keeps its bank): juno junouser-bank.syx, tx81z txuser-bank.syx, pdoly8
+// as every <inst>.i~ keeps its bank): juno junouser-bank.syx, tx81z txuser-bank.syx, poly800
 // p8user-bank.txt, the same files as the instruments on their own. "" for the bare eps~.
 std::string plug_bank(const t_eps* x, const std::string& nm) {
     const std::string& lh = *x->libhome;
@@ -4099,7 +4099,7 @@ std::string plug_bank(const t_eps* x, const std::string& nm) {
     const std::string home = lh.substr(0, lh.rfind('/'));
     if (nm == "juno") return home + "/junouser-bank.syx";
     if (nm == "tx81z") return home + "/txuser-bank.syx";
-    if (nm == "pdoly8") return home + "/p8user-bank.txt";
+    if (nm == "poly800") return home + "/p8user-bank.txt";
     return "";
 }
 
@@ -4114,11 +4114,11 @@ void plug_file_msg(t_eps* x, int k, const char* sel, const char* word, const std
 
 // A plugin track's sound into its own user bank, the bank file in the project folder (plug_bank;
 // the bare eps~: where the plugin keeps it). slot: that user slot (SAVE: NAME?); -1: the slot
-// played or stored last (pdoly8: the one played, else the first).
+// played or stored last (poly800: the one played, else the first).
 void plug_store(t_eps* x, int slot) {
     Part& P = x->parts[x->sel];
     const std::string bank = plug_bank(x, P.plugin);
-    if (P.plugin == "pdoly8") {                      // p8user: store u, then the file
+    if (P.plugin == "poly800") {                      // p8user: store u, then the file
         const int u = slot >= 0 ? slot : P.pidx >= 1000 ? P.pidx - 1000 : 0;
         t_atom a[4];
         SETFLOAT(&a[0], x->sel + 1);
@@ -4152,7 +4152,8 @@ void plug_store(t_eps* x, int slot) {
     }
 }
 
-void plug_set(t_eps* x, int k, const std::string& nm) {
+void plug_set(t_eps* x, int k, const std::string& nm0) {
+    const std::string nm = nm0 == "pdoly8" ? "poly800" : nm0;   // (its name before 2026-12-23)
     Part& P = x->parts[k];
     if (nm == P.plugin) return;
     if (!nm.empty() && part_sampler(x, k)) delete_part(x, k, true);
@@ -4167,7 +4168,7 @@ void plug_set(t_eps* x, int k, const std::string& nm) {
     {   // its user bank from the project folder, when there is one (else as the plugin starts)
         const std::string bank = plug_bank(x, nm);
         if (!bank.empty() && std::ifstream(bank).good()) {
-            if (nm == "pdoly8") plug_file_msg(x, k, "plugwrite", "read", bank);
+            if (nm == "poly800") plug_file_msg(x, k, "plugwrite", "read", bank);
             else plug_file_msg(x, k, "plugctl", "userread", bank);
         }
     }
@@ -4183,7 +4184,7 @@ void plug_set(t_eps* x, int k, const std::string& nm) {
 }
 
 // Preset i of the plugin of the selected track, from the browser: plugctl k <message> or
-// plugpre k i (pdoly8: its factory programs, made beside it) to epsp-slot.
+// plugpre k i (poly800: its factory programs, made beside it) to epsp-slot.
 void plug_preset(t_eps* x, int i) {
     const int k = x->sel;
     if (k < kPlugFirst) { out_display(x, "PLUGINS", "TRACKS 9-16 ONLY"); return; }
@@ -4203,7 +4204,7 @@ void plug_preset(t_eps* x, int i) {
         P.name = plug_slot_name(p, u);
         SETSYMBOL(&a[1], gensym("user"));
         SETFLOAT(&a[2], u);
-        if (p == "pdoly8") { sel = gensym("plugusr"); SETFLOAT(&a[1], u); na = 2; }
+        if (p == "poly800") { sel = gensym("plugusr"); SETFLOAT(&a[1], u); na = 2; }
     } else if (p == "juno") { SETSYMBOL(&a[1], gensym("preset")); SETFLOAT(&a[2], i); }
     else if (p == "tx81z") {
         char b[2] = {i < 128 ? "ABCD"[i / 32] : 'I', 0};
@@ -5211,7 +5212,7 @@ void eps_command_core(t_eps* x, t_symbol* s, int argc, t_atom* argv) {
         return;
     } else if (is("plugin")) {
         // plugin <name> [k]: track k (9-16, default the selected) holds the plugin <name>
-        // (juno, tx81z, pdoly8: epsp.i~ makes it, its audio comes into the plugin inlets);
+        // (juno, tx81z, poly800: epsp.i~ makes it, its audio comes into the plugin inlets);
         // plugin none [k]: none (the track is an EPS track again). Outlet: plugin k <name> / -
         const int k = argc >= 2 ? static_cast<int>(atom_getfloat(argv + 1)) - 1 : x->sel;
         if (argc < 1 || argv[0].a_type != A_SYMBOL) { pd_error(x, "eps~: plugin <name>|none [track]"); return; }
@@ -6117,7 +6118,7 @@ int mod_targets(const t_eps* x, int k, const char* const** names) {
     if (pl.empty()) { *names = kModEps; return 4; }
     if (pl == "tx81z") { *names = kModTx; return 6; }
     if (pl == "juno") { *names = kModJuno; return 5; }
-    if (pl == "pdoly8") { *names = kModP8; return 9; }
+    if (pl == "poly800") { *names = kModP8; return 9; }
     *names = nullptr;
     return 0;
 }
@@ -6165,9 +6166,9 @@ void mod_block(t_eps* x, int n) {
 
 bool plug_midi(t_eps* x, int k, int status, int d1, int d2);
 
-bool mod_audio_plugin(const std::string& pl) { return pl == "juno" || pl == "pdoly8" || pl == "tx81z"; }
+bool mod_audio_plugin(const std::string& pl) { return pl == "juno" || pl == "poly800" || pl == "tx81z"; }
 
-// the routes to the audio-rate plugins (juno, pdoly8): cvmod clear, cvmod <target> <cv> <amount> <bi>
+// the routes to the audio-rate plugins (juno, poly800): cvmod clear, cvmod <target> <cv> <amount> <bi>
 void mod_send_routes(t_eps* x) {
     for (int k = kPlugFirst; k < kParts; ++k) {
         if (!mod_audio_plugin(x->parts[k].plugin)) continue;

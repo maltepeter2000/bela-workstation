@@ -226,7 +226,7 @@ Ein gedrehter Wert bleibt bis zum nächsten SMPL im Display stehen. Der Speicher
 
 ### epsp: die Performance-Version
 
-**epsp.i\~** ist eps.i\~ mit 16 Tracks und Plugins: `[epsp.i~ <Kanal> <Pad-Kanal> <Library>]`. Tracks 1–8 sind die EPS-Bank, Tracks 9–16 halten EPS-Instrumente oder Plugins (juno, tx81z, pdoly8). Ein Plugin wird erst erzeugt, wenn es geladen wird; nur was spielt, kostet CPU.
+**epsp.i\~** ist eps.i\~ mit 16 Tracks und Plugins: `[epsp.i~ <Kanal> <Pad-Kanal> <Library>]`. Tracks 1–8 sind die EPS-Bank, Tracks 9–16 halten EPS-Instrumente oder Plugins (juno, tx81z, poly800). Ein Plugin wird erst erzeugt, wenn es geladen wird; nur was spielt, kostet CPU.
 
 **TRACK MODE** ist die PLAY-Ebene von epsp. TRK> und \<TRK (Pad 2 / Pad 10) wählen den Track 1–16, der lädt, auf den Tasten spielt und bearbeitet wird; die Tasten Track < / Track > des Launchkey tun dasselbe (CC 103 / 102 auf Kanal 16, am Mini Shift + Up / Down, noch nicht an der Hardware geprüft). Das Display zeigt TRK n und das Instrument.
 
@@ -243,15 +243,15 @@ Ein gedrehter Wert bleibt bis zum nächsten SMPL im Display stehen. Der Speicher
 
 ### Plugins
 
-Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein Ordner auf der Platte): JUNO, TX81Z, PDOLY8. OPEN auf einem Plugin setzt es auf den gewählten Track (nur 9–16) und zeigt seine Presets; > < spielen ein Preset sofort, EXIT geht zurück. Ein EPS-Instrument, das auf denselben Track geladen wird, ersetzt das Plugin.
+Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein Ordner auf der Platte): JUNO, TX81Z, POLY800. OPEN auf einem Plugin setzt es auf den gewählten Track (nur 9–16) und zeigt seine Presets; > < spielen ein Preset sofort, EXIT geht zurück. Ein EPS-Instrument, das auf denselben Track geladen wird, ersetzt das Plugin.
 
 | Plugin | Presets | User-Plätze | User-Bank |
 | --- | --- | --- | --- |
 | juno | Werkspresets mit Namen | USER 11–78 | junouser-bank.syx |
 | tx81z | A01–D32 (ROM), I01–I32 (Battery-RAM) | USER 01–64 | txuser-bank.syx |
-| pdoly8 | Programme 11–88 | USER 01–64 | p8user-bank.txt |
+| poly800 | Programme 11–88 | USER 01–64 | p8user-bank.txt |
 
-Die User-Bänke liegen im Projektordner, also im Ordner des Patches, der epsp.i\~ enthält – wie bei den Instrumenten für sich (juno.i\~, tx81zn.i\~, pdoly8.i\~), mit denselben Dateinamen. epsp liest die Datei, wenn das Plugin erzeugt wird; SAVE schreibt sie, das erste SAVE legt sie an.
+Die User-Bänke liegen im Projektordner, also im Ordner des Patches, der epsp.i\~ enthält – wie bei den Instrumenten für sich (juno.i\~, tx81zn.i\~, poly800.i\~), mit denselben Dateinamen. epsp liest die Datei, wenn das Plugin erzeugt wird; SAVE schreibt sie, das erste SAVE legt sie an.
 
 **Speichern auf einem Plugin-Track:** SAVE, bei SAVE TO? im Plugin-Ordner den User-Platz wählen (> < spielen dabei nichts ab), SAVE: NAME? (siehe „Speichern, Bänke, Bela“), SAVE speichert dorthin. Ohne Wahl im Browser: der Platz, der gerade spielt, sonst der erste ohne Namen. Die Namen stehen in einer eigenen Datei neben der Bank (`junouser-names.txt`, `txuser-names.txt`, `p8user-names.txt`, je Zeile `<Platz> <NAME>`); der Browser zeigt einen benannten Platz als `12 NAME`. Beim tx81z kommt der Name (10 Zeichen) auch in die Stimme.
 
@@ -263,7 +263,7 @@ Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat 
 | --- | --- |
 | juno | PERFORM, DCO, ENV / VCA, LFO / VCF, SETUP, VOICES |
 | tx81z | PERFORM (Makros, mod A = Obertongehalt), LEVEL / WAVE, COARSE / FINE, LFO / ATTACK, DECAY 1 / D1 LEVEL, VOICE / VELOCITY, DECAY 2 / RELEASE, LFO+ / RATE SCALE, FIXED / LEVEL SCALE, DETUNE / AM, EG SHIFT / BIAS, MOD / WHEEL |
-| pdoly8 | PLAY, FILTER, OSC, WALSH-RING, SYNC-XMOD, MG, DELAY-EQ, PLAY MODE, MORE |
+| poly800 | PLAY, FILTER, OSC, WALSH-RING, SYNC-XMOD, MG, DELAY-EQ, PLAY MODE, MORE |
 
 Beim tx81z folgen die Pads 2–7 den drei Farbebenen des Stereoping Synth Controller 81Z und leuchten rot, rot, grün, grün, blau, blau.
 
@@ -300,7 +300,7 @@ Slot, Pad 16 führt zurück.
 |---|---|---|
 | E1 | CV IN | CV 1–8, OFF |
 | E2 | TRACK | 1–16, SEL (der gewählte Track) |
-| E3 | ZIEL | EPS-Track: WHEEL, PEDAL, XCTRL, PRESS · TX81Z: WHEEL, BREATH, FOOT, PITCH, VCA, BRIGHT · Juno: PITCH, CUTOFF, RES, PWM, VCA · pdoly8: PITCH, CUTOFF, RES, PWM, VCA, EXTFM, XMOD, RING, TIMBRE |
+| E3 | ZIEL | EPS-Track: WHEEL, PEDAL, XCTRL, PRESS · TX81Z: WHEEL, BREATH, FOOT, PITCH, VCA, BRIGHT · Juno: PITCH, CUTOFF, RES, PWM, VCA · poly800: PITCH, CUTOFF, RES, PWM, VCA, EXTFM, XMOD, RING, TIMBRE |
 | E4 | STÄRKE | −100 … +100 % |
 | E5 | BEREICH | UNI (0 … 1) / BI (Mitte = 0) |
 
@@ -309,8 +309,8 @@ Slot, Pad 16 führt zurück.
 - TX81Z: WHEEL, BREATH, FOOT als Mod-Wheel (CC 1), Breath (CC 2), Foot (CC 4), alle 5 ms bei
   Änderung (Routing der Firmware); PITCH, VCA, BRIGHT in Audiorate im Chip-Kern (tx81zn~ Inlets 2–9):
   PITCH 4 Oktaven bei 100 %, VCA Verstärkung 0 … 2, BRIGHT die Modulator-Operatoren ±48 dB.
-- Juno und pdoly8: in Audiorate. Die CVs liegen als `s~ epsp-cvs1` … `epsp-cvs8` an den
-  Plugins an (Inlets juno~ 4–11, pdoly8~ 3–10), eps~ schickt nur die Zuordnung (`cvmod`). Stärke
+- Juno und poly800: in Audiorate. Die CVs liegen als `s~ epsp-cvs1` … `epsp-cvs8` an den
+  Plugins an (Inlets juno~ 4–11, poly800~ 3–10), eps~ schickt nur die Zuordnung (`cvmod`). Stärke
   100 % = PITCH 4 Oktaven, CUTOFF 8 Oktaven, RES/PWM/XMOD/RING der ganze Bereich, VCA Verstärkung
   0 … 2, EXTFM wie der FM-Eingang (Tiefe `extfm`), TIMBRE 127 Schritte (pro Block). Glättung dort
   nur leicht (ca. 2 kHz), damit Audio-FM erhalten bleibt.

@@ -94,7 +94,7 @@ the same folder as the patch (with `txcc.pd` and `txedit.pd`); the battery RAM f
 - Parameter changes go to the firmware as SysEx; only the newest value per
   parameter is sent, and only while the MIDI input is idle, so notes keep their timing.
 - `[txcc <channel>]`: controller layer (MIDI CC pages 20-119, feedback, pickup,
-  CC 3 = sync), the same layout as `p8cc` of pdoly8~. `[txedit <bus>]`: editor
+  CC 3 = sync), the same layout as `p8cc` of poly800~. `[txedit <bus>]`: editor
   with all parameters in rows of 8 (rows 1-11 = CC pages), voice name, program
   change, LCD, MIDI channel and the user bank of the object (64 voices in
   `txuser-bank.syx` beside the patch, two TX81Z voice bulk dumps, so the file loads into

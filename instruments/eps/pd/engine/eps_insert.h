@@ -1,7 +1,7 @@
 // eps_insert: the insert effects of a track (TRACK MODE S2, INSERT 1 / INSERT 2; Peter 2026-12-23).
 //   D50 CHORUS 1 .. D50 DIMENSION  the D-50's chorus unit, all eight panel types (d5_effects.h)
 //   JUNO I / II / I+II             the Juno-60 chorus board (juno_fx.h, as juno~ plays it)
-//   P800 CHORUS 1 / 2, FLANGER     the Poly-800 II digital delay with its delay presets (pdoly8~)
+//   P800 CHORUS 1 / 2, FLANGER     the Poly-800 II digital delay with its delay presets (poly800~)
 //   P800 PHASER                    a phaser in the same style: the DDL's triangle LFO and rate law
 //                                  over six allpass stages (the Poly-800 has none)
 //   COMP                           the compressor of Signalsmith Basics (dynamics.h, MIT; beside the

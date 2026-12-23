@@ -23,7 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
 WT = os.path.join(REPO, "build", "pd-branch")
 BRANCH = "pd"
-INSTRUMENTS = ["juno", "d50", "cz4", "pdoly8", "tx81z", "eps"]
+INSTRUMENTS = ["juno", "d50", "cz4", "poly800mk3", "tx81z", "eps"]
 EFFECTS = ["sverb", "epsfx", "dep5", "re3", "d50rev", "tapedelay"]                   # built effects: effects/<name>/bin/macos like the instruments
 SKIP = {"test", "LIESMICH.txt", "LIESMICH-juno.txt", "LIESMICH-eps.txt", "README.md", "cz4test.pd"}
 SKIP_SUFFIX = ("user-bank.txt", "user-bank.syx", ".nvram")
@@ -61,7 +61,7 @@ Bela Gem (with network; else clone on the Mac and copy the folder, see `bela-syn
 
 and in the project's `_main.pd`: `[declare -path ../pd-externals/bela-workstation]`. Ready
 projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, rack4: juno,
-d50, cz4 and pdoly8 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
+d50, cz4 and poly800 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
 tracks and plugins of epsp, its library in `/root/eps-lib`): copy one to
 `/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` beside the externals).
 

@@ -1,9 +1,9 @@
 # Controller-Schicht für alle Instrumente
 
-(Übernommen aus dem Repo PDoly800, mit den Ergänzungen für d50~ am Ende.)
+(Übernommen aus dem Repo Poly800mk3, mit den Ergänzungen für d50~ am Ende.)
 
 Ein System für alle Pd-Instrumente: Der Launchkey bleibt immer gleich eingestellt, jedes Instrument
-bekommt eine eigene Controller-Schicht und einen eigenen Editor. Vorlage ist pdoly8~.
+bekommt eine eigene Controller-Schicht und einen eigenen Editor. Vorlage ist poly800~.
 
 ## Regeln
 
@@ -49,7 +49,7 @@ bekommt eine eigene Controller-Schicht und einen eigenen Editor. Vorlage ist pdo
   liegen im Instrument).
 - `ninfo <name>`: antwortet mit `info <name> <0-127> <Text>`.
 - **Jede Änderung meldet das Instrument selbst** als `info <name> <0-127> <Text>` auf einem Outlet,
-  in derselben logischen Zeit (pdoly8~: Clock mit Verzögerung 0). Daran erkennt die Schicht, ob die
+  in derselben logischen Zeit (poly800~: Clock mit Verzögerung 0). Daran erkennt die Schicht, ob die
   Änderung vom eigenen Encoder kam (keine Rückmeldung) oder von außen.
 - Der Text ist ein Symbol (Leerzeichen als geschütztes Leerzeichen), z. B. `2 Hz`, `square`.
 
@@ -69,7 +69,7 @@ Verkabelung im Patch:
 |
 [p8cc 1]               [r <bus>]
 |                      |
-[s <bus>]              [pdoly8~]
+[s <bus>]              [poly800~]
                        |  (Outlet 3)
                        [s <bus>-out]
 ```
@@ -98,7 +98,7 @@ Rückmeldung nicht an.
 - **Getrennter Sendekanal.** d50~ meldet `channel <0-16>` (Empfang) und `txchannel <1-16>` (Senden).
   `tools/ctlayer.py` in diesem Repo hat dafür einen Zusatz: mit `txchannel` geht die Rückmeldung
   auf diesem Kanal hinaus, sonst wie bisher auf dem Empfangskanal. Der Zusatz ist rückwärtskompatibel
-  und kann in PDoly800 und tx81z-pd übernommen werden.
+  und kann in Poly800mk3 und tx81z-pd übernommen werden.
 - **Nur im Editor (ohne CC):** Modi der WG, Bias, Keyfollow der Hüllkurven, die Patch-Parameter
   (Key Mode, Split, Key Shift, Portamento, Reverb-Typ …) und Master Tune / Stimmenzahl.
 - Bausteine: `tools/d50_params.py` (Tabelle, Reihen), `tools/gen_d50cc.py`, `tools/gen_editor.py`,

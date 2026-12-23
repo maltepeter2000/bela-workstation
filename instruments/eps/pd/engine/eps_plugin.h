@@ -1,7 +1,7 @@
 // eps_plugin — a plugin of a plugin track (9-16) in the native EPSP host: juno~, tx81zn~ or
-// pdoly8~, the Pd externals of bela-workstation run through eps_pdshim, as epsp-slot.pd makes
+// poly800~, the Pd externals of bela-workstation run through eps_pdshim, as epsp-slot.pd makes
 // them in the Pd version. MIDI as each takes it (juno raw bytes into inlet 2, tx81z into
-// inlet 0, pdoly8 notes as lists), presets as the browser's folder PLUGINS lists them, the
+// inlet 0, poly800 notes as lists), presets as the browser's folder PLUGINS lists them, the
 // parameters `n <name> <0-127>` of the controller layer (epsp_plugins.h) and what the plugin
 // reports (info / fm: a parameter's value and text, name / voice / preset: names).
 //
@@ -21,7 +21,7 @@ namespace eps {
 
 class Plugin {
   public:
-    // juno, tx81z, pdoly8; dir: where the plugin finds its files (tx81z: the ROM
+    // juno, tx81z, poly800; dir: where the plugin finds its files (tx81z: the ROM
     // tx81z-v1.6.bin and tx81z.nvram)
     static const std::vector<std::string> &names();
     // the presets of a plugin without making it (the browser)
@@ -32,7 +32,7 @@ class Plugin {
     const PlugDef *def() const { return def_; }
 
     void midi(int status, int d1, int d2);
-    // the presets (juno: its names once it reported them, tx81z A01-D32 I01-I32, pdoly8 PROG 11-88)
+    // the presets (juno: its names once it reported them, tx81z A01-D32 I01-I32, poly800 PROG 11-88)
     const std::vector<std::string> &presets() const { return presets_; }
     void preset(int i);
     // a patch by chance (random <kind> <seed>: the same seed gives the same patch)

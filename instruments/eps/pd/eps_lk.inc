@@ -876,11 +876,11 @@ void lk_plug_show(t_eps* x) {
     std::string up = P.plugin;
     for (char& c : up) c = char(std::toupper(static_cast<unsigned char>(c)));
     // the plugin reports the row's values (they come back at once as plugmsg info): the
-    // encoders get them with the next refresh. juno dump, tx81z dumpreq, pdoly8 ninfo <name>
+    // encoders get them with the next refresh. juno dump, tx81z dumpreq, poly800 ninfo <name>
     {
         t_atom a[3];
         SETFLOAT(&a[0], x->sel + 1);
-        if (P.plugin == "pdoly8") {
+        if (P.plugin == "poly800") {
             SETSYMBOL(&a[1], gensym("ninfo"));
             for (const char* nm : d->row[P.prow].names)
                 if (*nm) { SETSYMBOL(&a[2], gensym(nm)); outlet_anything(x->info, gensym("plugctl"), 3, a); }
@@ -940,7 +940,7 @@ void lk_plug_pad(t_eps* x, int i) {
     if (i == 15) { x->plugCmdArm = -1e9; lk_do(x, x->lk->setMode(eps::Surface::Play)); return; }
     if (i == 14) {                                   // CMD: INIT, pressed twice
         const double now = clock_gettimesince(0);
-        if (P.plugin == "pdoly8") { if (lk_drawing(x)) lk_screen(x, 10, "CMD", "NO COMMANDS", ""); return; }
+        if (P.plugin == "poly800") { if (lk_drawing(x)) lk_screen(x, 10, "CMD", "NO COMMANDS", ""); return; }
         if (now - x->plugCmdArm < eps::Surface::kTwiceMs) {
             x->plugCmdArm = -1e9;
             t_atom a[2];
@@ -975,7 +975,7 @@ void lk_plug_colours(t_eps* x, int col[16]) {
     for (int i = 0; i < d->rows && i < 14; ++i)    // the area colour of each row, dimmed
         col[i] = d->colour[i] ? 16 + d->colour[i] : 16 + 1;
     col[row] = (col[row] & 15) ? (col[row] & 15) : 1;   // the row shown: bright
-    col[14] = x->parts[x->sel].plugin == "pdoly8" ? 0 : base[13];
+    col[14] = x->parts[x->sel].plugin == "poly800" ? 0 : base[13];
     col[15] = base[15];
 }
 

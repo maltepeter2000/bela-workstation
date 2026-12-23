@@ -153,7 +153,7 @@ public:
     bool fxSystem() const { return fx_.m.hasSystem(); }
     const FxMachine &fx() const { return fx_.m; }
 
-    // A plugin (juno, tx81z, pdoly8; "" none) into track 9-16, and its preset i.
+    // A plugin (juno, tx81z, poly800; "" none) into track 9-16, and its preset i.
     bool setPlugin(int track, const std::string &name, std::string &err);
     bool plugRandom(int track, int kind, unsigned seed, std::string &err);
     bool plugPreset(int track, int i, std::string &err);

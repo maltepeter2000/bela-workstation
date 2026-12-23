@@ -87,7 +87,7 @@ int control_count();
 const Control& control(int i);
 const Control* find_control(const char* name);
 // Pot position 0..127 <-> panel value: up to 16 values in equal zones, more
-// of them linear (as tx81z~ and pdoly8~).
+// of them linear (as tx81z~ and poly800~).
 int control_from127(const Control& c, float pot);
 int control_to127(const Control& c, int value);
 

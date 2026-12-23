@@ -11,7 +11,7 @@ d50~ – Roland D-50 für Pure Data auf dem Mac (Apple Silicon und Intel)
 4. d50~-help.pd öffnen, DSP einschalten. Oben: Demo, die acht
    Performance-Regler, [midiin] / [midiout], Controller-Schicht und Editor.
 5. MIDI-Controller: [d50cc 1] ist die Controller-Schicht: CC-Seiten auf
-   MIDI-Kanal 1 wie bei pdoly8~ und tx81z~. Seite 1 = Performance, ab
+   MIDI-Kanal 1 wie bei poly800~ und tx81z~. Seite 1 = Performance, ab
    Seite 2 das gewählte Partial (part: U1 U2 L1 L2) und sein Tone. Damit die
    Werte an den Launchkey zurückgehen: in Pd unter MIDI-Einstellungen den
    Launchkey auch als MIDI-Ausgang wählen.

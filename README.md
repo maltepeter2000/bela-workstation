@@ -11,7 +11,7 @@ help patch.
 instruments/          one folder per instrument, each with its own history
   juno/               juno~    Roland Juno-60 / Juno-106 (from pico-vintage-synths)
   d50/                d50~     Roland D-50 (from pico-vintage-synths)
-  pdoly8/             pdoly8~  Korg Poly-800 (from PDoly800)
+  poly800mk3/          poly800~  Korg Poly-800 II, own extended version (Poly800mk3)
   tx81z/              tx81zn~  Yamaha TX81Z, native engine; tx81z~ firmware emulation for
                                comparison (from tx81z-pd, branch native-engine)
   cz4/                cz4~     Casio CZ-1 as a full instrument; cz1~ the oscillator (from CZ4)
@@ -32,7 +32,7 @@ common/tools/         shared generators: ctlayer.py (controller layer), ctpads.p
                       display), instobj.py (the instrument objects <x>.i~), helpdraw.py
                       (help patches), style.py (colours of help and editors), patchwriter.py
 build/bela-gem/       make bela-gem: all instruments cross-built side by side (not in git)
-rack/                 the rack: rack/gen_rack.py -> rack/bela/rack4 (juno, d50, cz4, pdoly8 in one
+rack/                 the rack: rack/gen_rack.py -> rack/bela/rack4 (juno, d50, cz4, poly800 in one
                       Bela patch, channels 1-4)
 launchkey/            the controller: CC pages, pads, display; lkdisplay.pd
 docs/                 instrument-contract.md: what every instrument provides, state, next steps
@@ -88,7 +88,7 @@ top (`make <target>` here):
 
 The cross builds need zig (`pip install ziglang`) and llvm-lipo. On the board itself a plain
 `make` works too (tx81z: `bela/build_on_bela.sh`). The first Bela (armv7) still has its own
-targets in pdoly8 and cz4 (`bela`, `bela-zig`).
+targets in poly800 and cz4 (`bela`, `bela-zig`).
 
 All five build and load in Pd 0.54 on Linux, and the seven Gem binaries build without
 errors and need only the board's libc (checked 20 Nov 2026; not yet run on the Gem).
@@ -103,7 +103,7 @@ The instruments were moved here with their full commit history on 20 Nov 2026:
 | Folder | Source | Branch, commit |
 |---|---|---|
 | `instruments/tx81z` | maltepeter2000/tx81z-pd | native-engine, 220f710 (contains main and controller-layer) |
-| `instruments/pdoly8` | maltepeter2000/PDoly800 | main, 8640362 |
+| `instruments/poly800mk3` | maltepeter2000/Poly800mk3 | main, 8640362 |
 | `instruments/cz4` | maltepeter2000/CZ4 | main, 72c9f00 |
 | `instruments/juno`, `instruments/d50` | maltepeter2000/pico-vintage-synths | main, 7a916f8 |
 | `effects/vrs23` | vrs23-pd.zip, 1 Nov 2026 | (not in a repository before) |

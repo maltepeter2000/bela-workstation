@@ -103,7 +103,7 @@ MIDI = [
 
 LAYER = [
     "d50cc is the controller layer: MIDI CC 20 to 119 in pages of 8, the "
-    "same pages as for pdoly8~ and tx81z~. Page 1 is the performance row, "
+    "same pages as for poly800~ and tx81z~. Page 1 is the performance row, "
     "page k is row k of the editor. It turns a CC into an n message and "
     "sends every change made elsewhere back to the controller as CC. Its "
     "argument is the MIDI channel, and it follows the channels d50~ reports.",

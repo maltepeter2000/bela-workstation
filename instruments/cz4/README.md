@@ -44,7 +44,7 @@ Hardware reference is the CZ-1, software reference Arturia's CZ V: everything a 
 | 9 OPERATION 2 | `achorus bchorus porta ptime glide gnote gtime solo` | operation memory |
 | 10 SETUP | `bendrange voices tune transpose chip` | `bendrange` operation memory, the rest instrument |
 
-The CC numbers follow the controller layer of pdoly8~, tx81z~, d50~ and juno~ (pages of 8 from CC 20, see `tools/ctlayer.py`).
+The CC numbers follow the controller layer of poly800~, tx81z~, d50~ and juno~ (pages of 8 from CC 20, see `tools/ctlayer.py`).
 
 ### Messages
 

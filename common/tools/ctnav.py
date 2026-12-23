@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Pad translator for instruments that keep their user bank in Pd (pdoly8~, tx81zn~).
+"""Pad translator for instruments that keep their user bank in Pd (poly800~, tx81zn~).
 
-juno~, d50~ and cz4~ understand the pad messages themselves. pdoly8~ and tx81zn~ keep their
+juno~, d50~ and cz4~ understand the pad messages themselves. poly800~ and tx81zn~ keep their
 factory presets and their user bank in Pd files (the same files the editors use), so
 [<x>nav] turns the pad messages into what the instrument understands:
 
@@ -89,7 +89,7 @@ def build(title, cfg):
     # 0 and fails on a line with a single atom)
     pdl = A("list prepend display", xi, 180); p.con(pd_, 0, pdl, 0)
     pdm = A("list trim", xi, 210); p.con(pdl, 0, pdm, 0); snd("dout", xi, 240, pdm)
-    pgl = A("list prepend lkgfx", xi + 150, 180); p.con(pd_, 1, pgl, 0)   # pictures (pdoly8~) on
+    pgl = A("list prepend lkgfx", xi + 150, 180); p.con(pd_, 1, pgl, 0)   # pictures (poly800~) on
     pgt = A("list trim", xi + 150, 210); p.con(pgl, 0, pgt, 0); snd("dout", xi + 150, 240, pgt)
     rr = A(f"route {cfg['reply']}", xi + 280, 150); p.con(inr, 0, rr, 0)
     lr = A("list", xi + 280, 180); p.con(rr, 0, lr, 0); snd("reply", xi + 280, 210, lr)

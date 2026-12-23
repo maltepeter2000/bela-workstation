@@ -719,7 +719,7 @@ def edit_line(nm):
 
 EPSP = [
     "[epsp.i~ <channel> <pads channel> <library>]: the performance version, eps.i~ plus plugins. "
-    "16 tracks: 1-8 the EPS bank, 9-16 EPS instruments or plugins (juno, tx81z, pdoly8). "
+    "16 tracks: 1-8 the EPS bank, 9-16 EPS instruments or plugins (juno, tx81z, poly800). "
     "plugin <name> [track] puts a plugin on track 9-16 (the selected one by default), plugin "
     "none removes it, loading an EPS instrument there replaces it. Each plugin track is an "
     "[epsp-slot k] inside: it makes the plugin only when it is loaded (only what plays costs "
@@ -727,23 +727,23 @@ EPSP = [
     "the ESP effect like every track. The track's MIDI (its channel, or the keys when it is "
     "selected) goes to the plugin. Outputs: WS BUS and DRY put the plugin onto DRY, FX1 "
     "AUX onto that bus, effect off onto AUX, DAC pairs past the effect.",
-    "PLUGINS, the first folder of the library in the browser (not on disk): JUNO, TX81Z, PDOLY8. "
+    "PLUGINS, the first folder of the library in the browser (not on disk): JUNO, TX81Z, POLY800. "
     "OPEN on one puts it on the selected track (9-16 only) and shows its presets: juno its "
-    "factory presets by name, tx81z A01-D32 (ROM) and I01-I32 (battery RAM), pdoly8 the "
+    "factory presets by name, tx81z A01-D32 (ROM) and I01-I32 (battery RAM), poly800 the "
     "programs 11-88. > < play the preset at once (OPEN as well), EXIT goes back. The track shows "
     "the plugin and its preset (TRK 10 JUNO STRINGS 2).",
     "The plugins are the bare externals (juno~, tx81zn~ with the ROM and battery RAM beside it, "
-    "pdoly8~ with p8factory and its presets folder) on Pd's path, as bela-workstation installs "
+    "poly800~ with p8factory and its presets folder) on Pd's path, as bela-workstation installs "
     "them. EDIT (MODE) on a plugin track: pads 1-n the plugin's rows (as its editor and "
-    "controller layer: juno PERFORM DCO ..., tx81z PERFORM (its macros - mod A is the brightness) then LEVEL/WAVE COARSE/FINE ... in the order of the Stereoping Synth Controller 81Z, pdoly8 PLAY FILTER ...), "
+    "controller layer: juno PERFORM DCO ..., tx81z PERFORM (its macros - mod A is the brightness) then LEVEL/WAVE COARSE/FINE ... in the order of the Stereoping Synth Controller 81Z, poly800 PLAY FILTER ...), "
     "encoders 1-8 its parameters (n <name> <0-127>, the display shows the value as the plugin "
     "reports it), pad 15 CMD: INIT pressed twice (juno, tx81z), pad 16 MODE: back to TRACK "
     "MODE. SAVE on a plugin track (SAVE twice): its sound into its own user bank, on the slot "
     "chosen or stored last. The user banks lie in the project folder (the folder of the patch "
     "that holds epsp.i~, as for the instruments on their own: juno junouser-bank.syx, tx81z "
-    "txuser-bank.syx, pdoly8 p8user-bank.txt), read when the plugin is made, written by SAVE, "
+    "txuser-bank.syx, poly800 p8user-bank.txt), read when the plugin is made, written by SAVE, "
     "the first SAVE makes the file. The user slots are listed after the presets (juno USER "
-    "11-78, tx81z and pdoly8 USER 01-64).",
+    "11-78, tx81z and poly800 USER 01-64).",
     "Sampling a plugin: SAMPLE with INPUT TRACK 9-16 records that plugin dry (L+R) into the "
     "selected EPS track (1-16 without a plugin), the keys play the plugin meanwhile. AUTO "
     "SAMPLE (CMD after INST) does it by itself, for a plugin or an external instrument: encoder "

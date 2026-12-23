@@ -30,7 +30,7 @@ SEG = 3.0            # s per sound
 P8W = """#N canvas 0 0 400 300 10;
 #X obj 10 10 inlet;
 #X obj 10 40 p8nav;
-#X obj 10 80 pdoly8~;
+#X obj 10 80 poly800~;
 #X obj 10 120 outlet~;
 #X obj 80 120 outlet~;
 #X connect 0 0 1 0;
@@ -43,7 +43,7 @@ INSTRUMENTS = {
     "juno": ("juno~", 32, "instruments/juno/pd", None, "built-in Juno-106 factory patches"),
     "d50": ("d50~", 32, "instruments/d50/pd", None, "needs d50_pcm.bin"),
     "cz4": ("cz4~", 32, "instruments/cz4/pd", None, "needs a factory bank (.syx) beside cz4~"),
-    "pdoly8": ("p8w", 32, "instruments/pdoly8/pd", P8W, "Poly-800 II factory bank through p8nav"),
+    "poly800": ("p8w", 32, "instruments/poly800mk3/pd", P8W, "Poly-800 II factory bank through p8nav"),
     "tx81z": ("tx81zn~", 32, "instruments/tx81z/pd", None, "needs tx81z-v1.6.bin (ROM presets A01-)"),
 }
 

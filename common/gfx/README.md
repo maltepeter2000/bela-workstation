@@ -7,7 +7,7 @@ custom firmware branch `display-gfx` (maltepeter2000/launchkey_firmware, a 128 �
 
 | Instrument | Picture | Shown when turning |
 |---|---|---|
-| pdoly8~ | DEG shape | `env1`–`env3`, `a1` … `r3` |
+| poly800~ | DEG shape | `env1`–`env3`, `a1` … `r3` |
 | | wave of the timbre | `har1`, `har2` |
 | | filter curve (24 dB) | `cut`, `res` |
 | | MG over time (wave, rate, delay fade-in) | `mgr`, `mgd`, `mgw`, `mgk` |

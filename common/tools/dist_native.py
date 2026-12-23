@@ -119,7 +119,7 @@ def epsp_project(dst):
     for f in engine_sources():
         shutil.copy2(f, dst)
     shutil.copy2(os.path.join(REPO, "common", "gfx", "lkgfx.h"), dst)   # the display pictures
-    plug_sources(dst)                                  # juno~ tx81zn~ pdoly8~ d50rev~ sverb~
+    plug_sources(dst)                                  # juno~ tx81zn~ poly800~ d50rev~ sverb~
     mus = os.path.join(EPS, "third_party", "musashi")
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)
@@ -191,7 +191,7 @@ the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on output
 (`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
 lcxl3-surface.md.
 
-Plugin tracks (9-16): juno, tx81z and pdoly8 from the browser's folder PLUGINS. The TX81Z
+Plugin tracks (9-16): juno, tx81z and poly800 from the browser's folder PLUGINS. The TX81Z
 needs its ROM `tx81z-v1.6.bin` (and `tx81z.nvram`) in `/root/eps-lib/PLUGINS` or `/root/eps-lib`:
 your own files, never part of this branch.
 

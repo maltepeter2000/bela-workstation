@@ -25,7 +25,7 @@ from eps_pages import REC                         # noqa: E402
 
 # The macros: name -> what it writes (all into the EPS parameters, the file stays the EPS's).
 MACROS = {
-    "env1type": "ENV1 form: morph 0-127 as pdoly8, GATE .. LONG PAD, then complex forms; below 0 EIGENE",
+    "env1type": "ENV1 form: morph 0-127 as poly800, GATE .. LONG PAD, then complex forms; below 0 EIGENE",
     "env1scale": "ENV1 time of the form",
     "env2type": "ENV2 form (follows ENV3 until turned)", "env2scale": "ENV2 time of the form",
     "env3type": "ENV3 form", "env3scale": "ENV3 time of the form",

@@ -7,7 +7,7 @@
 #   make dist-native  the branch native (eps_bench and later the native eps for the Bela Gem):
 #                   make bench-gem in eps, then common/tools/dist_native.py; dist-native-push pushes
 #   make all, make clean
-INSTRUMENTS = juno d50 cz4 pdoly8 tx81z eps
+INSTRUMENTS = juno d50 cz4 poly800mk3 tx81z eps
 EFFECTS = sverb epsfx dep5 re3 d50rev tapedelay
 TARGETS = all mac-zig bela-gem gen clean
 $(TARGETS):

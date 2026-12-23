@@ -32,7 +32,7 @@ namespace {
 
 // presets in 0..127. D-50: rate, depth and balance at the panel's 50. Juno: the board as it is
 // (mix 127 = the line 1.205 times the direct signal), no hiss, the Juno-60. Poly-800: the delay
-// presets of pdoly8~ (flanger 0 11 8 31 15, chorus1 20 0 24 21 12, chorus2 24 0 14 26 12, in
+// presets of poly800~ (flanger 0 11 8 31 15, chorus1 20 0 24 21 12, chorus2 24 0 14 26 12, in
 // Poly-800 II steps: time, feedback, mod rate, mod depth, level) on the 0..127 knobs.
 // COMP: threshold -20 dB, 2:1, attack 20 ms, release 150 ms (Basics' defaults), auto gain on.
 const InsertDef kDefs[kInsCount] = {
@@ -62,7 +62,7 @@ float p8Rate(int v) { return u(v) * 31.f; }         // MOD FREQ 0..31
 float p8Depth(int v) { return u(v) * 31.f; }        // MOD INTENSITY 0..31
 float p8Level(int v) { return u(v) * 15.f; }        // EFFECT LEVEL 0..15 (15 = as loud as dry)
 float p8Fb(int v) { return u(v) * 0.95f; }          // RESONANCE: loop gain (the original: 0.70 at 15)
-// the DDL's curves (pdoly8_core.c, measured on a Poly-800 II)
+// the DDL's curves (poly800_core.c, measured on a Poly-800 II)
 constexpr float kDdlT0 = 4.24f, kDdlMf0 = 0.05f, kDdlLp = 7000.f;
 float p8Hz(float mf) { return kDdlMf0 * std::exp2(6.644f * mf / 31.f); }
 float p8Swing(float mi) {                           // the time swings 1:5 at 31
@@ -102,7 +102,7 @@ std::string insertText(int type, int param, int value) {
     return b;
 }
 
-// ---- the Poly-800 II delay line (pdoly8_core.c, BSD-3-Clause, same author) and the phaser ----
+// ---- the Poly-800 II delay line (poly800_core.c, BSD-3-Clause, same author) and the phaser ----
 
 namespace {
 

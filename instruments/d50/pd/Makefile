@@ -22,7 +22,7 @@ endif
 PDLIBBUILDER_DIR = ../pd-lib-builder
 include $(PDLIBBUILDER_DIR)/Makefile.pdlibbuilder
 
-# ---- macOS package, cross-built from Linux (as in PDoly800) -----------------
+# ---- macOS package, cross-built from Linux (as in Poly800mk3) -----------------
 #   make mac-zig    universal binary (arm64 + x86_64) and the patches into ../bin/macos
 # Needs zig (pip install ziglang) and llvm-lipo. No ROM data goes into the package.
 ZIG  ?= python3 -m ziglang

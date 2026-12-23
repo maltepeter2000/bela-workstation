@@ -1,0 +1,10 @@
+*.o
+*.pd_linux
+*.pd_darwin
+!bin/macos/*.pd_darwin
+*.dll
+poly800_test
+demos/*.wav
+__pycache__/
+*.pyc
+p8user-bank.txt

@@ -6,9 +6,9 @@
                     what is loaded costs CPU), `plugin <track> -` removes it; `trkbyte <track> b`
                     are the MIDI bytes of the track (into the MIDI inlet of the plugin),
                     `trknote <track> note vel` and `trkctl <track> bend v` the same for a plugin
-                    that takes notes as lists (pdoly8~). `plugctl <track> <message>` goes to
+                    that takes notes as lists (poly800~). `plugctl <track> <message>` goes to
                     the plugin (preset n, bank A 1, presets ...), `plugpre <track> i` to the
-                    factory programs of pdoly8 (p8factory, made beside it). To <bus>: what the
+                    factory programs of poly800 (p8factory, made beside it). To <bus>: what the
                     plugin reports, as `plugmsg <track> ...` for eps~. Outlets: audio L R.
                     Outlets 1 and 2: the plugin's audio (into eps~'s plugin inlets:
                     volume, pan, sends, the ESP effect).
@@ -31,7 +31,7 @@ import instobj                                   # noqa: E402
 PLUGINS = {
     "juno": ("juno~", ("raw", 2), []),
     "tx81z": ("tx81zn~ tx81z-v1.6.bin tx81z.nvram", ("raw", 0), []),
-    "pdoly8": ("pdoly8~", ("notes",), ["ch1 0", "@ubang bang"]),
+    "poly800": ("poly800~", ("notes",), ["ch1 0", "@ubang bang"]),
 }
 BS = chr(92)
 SEMI = " " + BS + "; "
@@ -173,8 +173,8 @@ FX3 = {
 }
 
 
-# the plugins with CV inputs (cvmod.h): their first CV inlet (juno~ 4, pdoly8~ 3, tx81zn~ 2, counted from 1)
-CV_IN = {"juno": 3, "pdoly8": 2, "tx81z": 1}
+# the plugins with CV inputs (cvmod.h): their first CV inlet (juno~ 4, poly800~ 3, tx81zn~ 2, counted from 1)
+CV_IN = {"juno": 3, "poly800": 2, "tx81z": 1}
 
 
 def host_fill(host_objs, host_conns, init=(), loadbang=False):
@@ -266,7 +266,7 @@ def slot_patch():
             for c in range(8):
                 objs.append(f"r~ epsp-cvs{c + 1}")
                 conns.append((len(objs) - 1, 0, 2, CV_IN[nm] + c))
-        if nm == "pdoly8":                              # its factory programs: plugpre k i
+        if nm == "poly800":                              # its factory programs: plugpre k i
             objs += ["r $1-pre", "p8factory"]
             conns += [(len(objs) - 2, 0, len(objs) - 1, 0), (len(objs) - 1, 0, 2, 0)]
             # its user bank (p8user-bank.txt beside epsp-slot): plugusr k <slot | store n>,
@@ -339,7 +339,7 @@ def plugin_rows():
     sys.path[:0] = [os.path.join(ins, "juno", "tools"), os.path.join(ins, "tx81z", "tools")]
     import juno_params as J                      # noqa: E402
     import tx81z_params as TX                    # noqa: E402
-    sp = importlib.util.spec_from_file_location("p8bela", os.path.join(ins, "pdoly8", "tools", "gen_bela.py"))
+    sp = importlib.util.spec_from_file_location("p8bela", os.path.join(ins, "poly800mk3", "tools", "gen_bela.py"))
     P8 = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(P8)
     sf = importlib.util.spec_from_file_location("txfmedit", os.path.join(ins, "tx81z", "tools", "gen_fmedit.py"))
@@ -359,7 +359,7 @@ def plugin_rows():
     have = {n for _, ns in J.CC_ROWS for n in ns}
     mine = [n for _, ns in juno for n in ns]
     assert set(mine) == have and len(mine) == len(set(mine)), (have ^ set(mine))
-    return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "pdoly8": P8.CC_ROWS}
+    return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "poly800": P8.CC_ROWS}
 
 
 # Readable names of the plugins' parameters in epsp (encoder display and the row picture; at
@@ -381,7 +381,7 @@ PLUG_LABELS = {
               "rev": "REV RATE", "port": "PORTAMENTO", "alg": "ALGORITHM", "fb": "FEEDBACK",
               "lfd": "LFO DELAY", "sync": "LFO SYNC", "trps": "TRANSPOSE", "pms": "PITCH SENS",
               "ams": "AMP SENS", "pbr": "BEND RANGE", "mwp": "WHEEL>PTCH", "mwa": "WHEEL>AMP"},
-    "pdoly8": {"har1": "TIMBRE 1", "oct1": "OCTAVE 1", "har2": "TIMBRE 2", "oct2": "OCTAVE 2",
+    "poly800": {"har1": "TIMBRE 1", "oct1": "OCTAVE 1", "har2": "TIMBRE 2", "oct2": "OCTAVE 2",
                "env1": "ENV 1", "env2": "ENV 2", "lev1": "LEVEL 1", "lev2": "LEVEL 2",
                "cut": "CUTOFF", "res": "RESONANCE", "egi": "ENV>CUTOFF", "kbd": "KEY TRACK",
                "env3": "FILT ENV", "vcut": "VEL>CUTOFF", "drv": "DRIVE", "drvp": "DRIVE POS",
@@ -415,7 +415,7 @@ PLUG_PICTURES = {
              "pulse", "saw", "sub", "pwm", "pwmmode", "noise"},
     # (PERFORM: fdbk draws the algorithm, atkc / relc the carrier's envelope: tx81zn~ gfx_kind_of)
     "tx81z": {"alg", "fb", "fdbk", "atkc", "relc"} | {f"{p}{k}" for p in ("ar", "d1r", "d2r", "rr", "d1l", "osw") for k in "1234"},
-    "pdoly8": {"env1", "env2", "env3", "har1", "har2", "cut", "res", "mgr", "mgd", "mgw", "mgk"},
+    "poly800": {"env1", "env2", "env3", "har1", "har2", "cut", "res", "mgr", "mgd", "mgw", "mgk"},
 }
 
 
@@ -440,7 +440,7 @@ ROW_AREAS = {
     "tx81z": {"PERFORM": W, "LEVEL / WAVE": Y, "COARSE / FINE": Y, "LFO / ATTACK": M, "DECAY 1 / D1 LEVEL": M,
               "VOICE / VELOCITY": T, "DECAY 2 / RELEASE": M, "LFO+ / RATE SCALE": S, "FIXED / LEVEL SCALE": Y,
               "DETUNE / AM": Y, "EG SHIFT / BIAS": M, "MOD / WHEEL": S},
-    "pdoly8": {"PLAY": W, "FILTER": G, "OSC": Y, "WALSH-RING": Y, "SYNC-XMOD": Y, "MG": S, "DELAY-EQ": C,
+    "poly800": {"PLAY": W, "FILTER": G, "OSC": Y, "WALSH-RING": Y, "SYNC-XMOD": Y, "MG": S, "DELAY-EQ": C,
                "PLAY MODE": T, "MORE": T},
 }
 
@@ -516,13 +516,13 @@ def write_rows_header(path):
 
 
 def write_p8factory_header(path):
-    """the 64 factory programs of pdoly8 (presets/poly800mk2-factory.txt) for the native host:
+    """the 64 factory programs of poly800 (presets/poly800mk2-factory.txt) for the native host:
     each sent as `dump <line>` (as p8factory.pd does)"""
-    src = os.path.join(HERE, "..", "..", "pdoly8", "pd", "presets", "poly800mk2-factory.txt")
+    src = os.path.join(HERE, "..", "..", "poly800mk3", "pd", "presets", "poly800mk2-factory.txt")
     lines = [ln.strip().rstrip(";").strip() for ln in open(src) if ln.strip()]
     assert len(lines) == 64, len(lines)
-    L = ["// Generated by tools/gen_epsp.py from pdoly8/pd/presets/poly800mk2-factory.txt -- do not edit.",
-         "// The factory programs of pdoly8 (11-88), sent as `dump <line>` (p8factory.pd).",
+    L = ["// Generated by tools/gen_epsp.py from poly800mk3/pd/presets/poly800mk2-factory.txt -- do not edit.",
+         "// The factory programs of poly800 (11-88), sent as `dump <line>` (p8factory.pd).",
          "#pragma once",
          "static const char *const kP8Factory[64] = {"]
     L += [f'    "{ln}",' for ln in lines]

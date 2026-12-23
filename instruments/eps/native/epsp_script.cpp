@@ -18,7 +18,7 @@
 //                                               the value of the control turned last is text
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 //   peakreset                                   expectpeak from here on
-//   plugin <track 9-16> <name|-> [preset]       a plugin (juno tx81z pdoly8) into a track
+//   plugin <track 9-16> <name|-> [preset]       a plugin (juno tx81z poly800) into a track
 //   browse <dir> [item]                         the browser in that folder (or image), the item chosen
 //   random <track 9-16> <kind 0-6> <seed>       a random patch (PLUCK BASS LEAD BRASS PAD STRINGS TOTAL)
 // $LIB in a line: the library folder.

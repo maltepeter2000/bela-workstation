@@ -145,8 +145,8 @@ def build(obj, ext, short, edit, cc, edit_title, banks, pads=None, nav=None, lkd
     store_writes: after every store the first bank is written beside the patch as well (for an
     external whose store writes its own file). editor_bank: the file of a user bank kept in Pd
     by the editor and the pad translator with [ufread <file> <default> <text>] and [write <file>(
-    (pdoly8~): those become the file beside the patch (ufread as before when it is not there).
-    channel_msg: the external's message for the receive channel ('ch1' for pdoly8~).
+    (poly800~): those become the file beside the patch (ufread as before when it is not there).
+    channel_msg: the external's message for the receive channel ('ch1' for poly800~).
     dir_msgs: [(message, name)] sent at load as `message <folder of the patch>/<name>`, whether
     it is there or not (eps~: `library <dir>/eps`, its folder of instruments).
     sig_in: a signal inlet of the external (its index) that becomes inlet 2 of the object, an

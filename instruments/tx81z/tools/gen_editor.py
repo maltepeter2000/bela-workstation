@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generates pd/txedit.pd: an editor for tx81z~ in rows of 8, row k = CC page k of the
-controller layer (pattern of p8edit.pd in the PDoly800 repository).
+controller layer (pattern of p8edit.pd in the Poly800mk3 repository).
 
 usage: python3 tools/gen_editor.py [outfile]   (default: pd/txedit.pd)
 

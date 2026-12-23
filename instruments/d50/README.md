@@ -8,7 +8,7 @@ Moved here with its history from `maltepeter2000/pico-vintage-synths`.
 ## d50~
 
 A D-50 as one object: sixteen voices, the patch's own chorus, equalizer and
-reverb, stereo out. It follows the conventions of `pdoly8~` and `tx81z~`:
+reverb, stereo out. It follows the conventions of `poly800~` and `tx81z~`:
 the same controller layer, an editor in rows of 8, a generated help patch.
 
 | | Type | Function |

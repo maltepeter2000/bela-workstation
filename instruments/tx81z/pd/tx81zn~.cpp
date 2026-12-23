@@ -238,7 +238,7 @@ static void emit_voice_name(t_txn *x)
 }
 
 // display <title> <value>: two lines for the Launchkey display (through [lkdisplay]) (a setting turned,
-// a voice recalled or stored), as juno~, d50~, cz4~ and pdoly8~ send them
+// a voice recalled or stored), as juno~, d50~, cz4~ and poly800~ send them
 static void out_display(t_txn *x, const char *title, const char *value)
 {
 	t_atom a[2];

@@ -1,4 +1,4 @@
-/* cvmod.h - CV modulation routes for the plugins of epsp (juno~, pdoly8~), C and C++.
+/* cvmod.h - CV modulation routes for the plugins of epsp (juno~, poly800~), C and C++.
  *
  * The 8 CV inputs (the Bela Gem Multi's analog inputs, 0..1) reach a plugin as 8 signal
  * inlets; eps~'s MOD matrix tells it which input moves which target how far:
