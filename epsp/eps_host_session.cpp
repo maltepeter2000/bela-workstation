@@ -176,8 +176,8 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
                       << p[1] << '\t' << p[2] << '\t' << p[3] << '\t' << tracks_[k].insmix[sl] << '\n';
                 }
         for (int k = 0; k < kTracks; ++k)             // the pads' notes (ROOT, SCALE)
-            if (tracks_[k].root || tracks_[k].scale)
-                o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\n';
+            if (tracks_[k].root || tracks_[k].scale || tracks_[k].oct)
+                o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\t' << tracks_[k].oct << '\n';
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.plug) continue;
@@ -259,9 +259,14 @@ void Host::loadState(const std::string &path, bool perf) {
             continue;
         }
         if (what == "scale") {
-            int k = 0, r = 0, sc = 0;
+            int k = 0, r = 0, sc = 0, oc = 0;
             s >> k >> r >> sc;
-            if (k >= 1 && k <= kTracks) { tracks_[k - 1].root = std::clamp(r, -12, 12); tracks_[k - 1].scale = std::clamp(sc, 0, 15); }
+            if (s && !(s >> oc)) oc = 0;             // (OCTAVE: newer sessions)
+            if (k >= 1 && k <= kTracks) {
+                tracks_[k - 1].root = std::clamp(r, -12, 12);
+                tracks_[k - 1].scale = std::clamp(sc, 0, 15);
+                tracks_[k - 1].oct = std::clamp(oc, -3, 3);
+            }
             continue;
         }
         if (what == "fxbank" || what == "fxtwork") {   // an effect as it was edited (an EFE of its own)

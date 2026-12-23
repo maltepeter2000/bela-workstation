@@ -73,6 +73,7 @@ public:
         int channel = 0;                    // MIDI IN 1-16, 0: plays when selected
         int vol = 127, pan = 0;             // 0..127, -64..63
         int root = 0, scale = 0;            // the pads' notes (eps_scales.h): ROOT -12..12 around C3 (C2-C4), SCALE
+        int oct = 0;                        // ... OCTAVE -3..3 (Page in KEYS / held mode button too)
         int send[3] = {0, 0, 0};            // 1 / 2: the effect tracks FX 1 / 2, 3: bus 1 of the EPS effect
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
