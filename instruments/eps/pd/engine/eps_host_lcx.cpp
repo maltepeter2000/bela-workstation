@@ -647,13 +647,9 @@ void Host::lcxDo(const Lcx3::Out &o) {
             showMenu();
             continue;
         }
-        if (a == "@trackstep") {                     // tracks 1-16, then FX 1, FX 2
-            const int pos = std::clamp((fxSel_ >= 0 ? kTracks + fxSel_ : sel_) + n1, 0, kTracks + kFxTracks - 1);
-            if (pos >= kTracks) { std::lock_guard<std::mutex> g(mu_); fxtSelect(pos - kTracks); }
-            else {
-                { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
-                select(pos);
-            }
+        if (a == "@trackstep") {                     // tracks 1-16 (FX 1 / 2: the effects page, Peter 2026-12-23)
+            { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
+            select(std::clamp(sel_ + n1, 0, kTracks - 1));
             std::lock_guard<std::mutex> g(mu_);
             lcx_.track = sel_;
             showMenu();

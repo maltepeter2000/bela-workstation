@@ -2,8 +2,8 @@
 // (FX1 L/R) of an EPS effect of their own, a ROM effect or an effect file (as the main effect's
 // choice: the CATEGORY filters both), its output back to the main out at RETURN, BYPASS mutes
 // it. They run on the effect's worker after the main effect (one block later, like it).
-// In EDIT, Track > after track 16 selects FX 1, then FX 2: pad 11 = FX TRACK (the effect,
-// RETURN, BYPASS), pad 12 = FX EDIT of that effect, the other pads are off.
+// On the surface: the effects page of TRACK MODE (eps_host_efx.cpp; Peter 2026-12-23: no longer
+// tracks 17 / 18 in EDIT). The FX TRACK menu below stays for the host (fxSel_ set for a call).
 // TYPE (Peter 2026-12-22): EPS (the ESP as above) or an effect of the host's own (NativeFx:
 // D50 REV, SVERB, VRS HALL, VRS ECHO), its PRESET and its controls on rows 2 and 3 (its pages).
 #include "eps_host.h"
@@ -98,7 +98,8 @@ std::string Host::fxtText(const char *which) const {
     const FxTrack &t = fxt_[fxSel_];
     if (!std::strcmp(which, "ttype")) return NativeFx::typeName(t.type);
     if (!std::strcmp(which, "tpre")) {
-        if (!t.nfx || !t.nfx->def().presets) return "--";
+        if (!t.nfx) return fxtName(fxSel_);          // TYPE EPS: the effect (ROM effect or file)
+        if (!t.nfx->def().presets) return "--";
         return t.nfx->def().preset[t.nfx->preset()];
     }
     if (!std::strncmp(which, "tp", 2)) {
@@ -122,6 +123,32 @@ std::string Host::fxtStep(const char *which, int d) {
         fxtSetType(fxSel_, t.type + s);
         changed();
         return fxtText(which);
+    }
+    if (!std::strcmp(which, "tpre") && !t.nfx) {     // TYPE EPS: the ROM effects, then the effect files
+        const int nr = int(romFx_.size()), nf = int(fxFiles_.size()), tot = nr + nf;
+        if (!tot) return "NO EFFECTS";
+        const int pos = t.rom >= 0 ? t.rom : t.file >= 0 ? nr + t.file : (s > 0 ? -1 : tot);
+        const int np = std::clamp(pos + s, 0, tot - 1);
+        std::vector<uint8_t> block;
+        if (np < nr) {
+            const RomEffect &r = romFx_[size_t(np)];
+            if (r.offset + r.size <= rom_.size()) block.assign(rom_.begin() + long(r.offset), rom_.begin() + long(r.offset + r.size));
+            t.rom = np;
+            t.file = -1;
+            t.fileName.clear();
+            t.filePath.clear();
+        } else {
+            const int k = np - nr;
+            std::string err;
+            if (!fxReadFile(k, block, err)) return err;
+            t.file = k;
+            t.fileName = fxFiles_[size_t(k)].name;
+            t.filePath = fxFiles_[size_t(k)].path + (fxFiles_[size_t(k)].entry >= 0 ? "#" + std::to_string(fxFiles_[size_t(k)].entry) : "");
+            t.rom = -1;
+        }
+        fxtLoad(fxSel_, block);
+        changed();
+        return fxtName(fxSel_);
     }
     if (!std::strcmp(which, "tpre")) {
         if (!t.nfx) return "--";

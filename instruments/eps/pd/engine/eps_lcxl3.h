@@ -85,7 +85,7 @@ public:
     unsigned liveCells = 0xFFFFFFu;
     // TRACK MODE: the effects page (Shift + DAW MIXER, also from EDIT; again: closed; Peter
     // 2026-12-23): 1 FX 1 (row 1) / FX 2 (row 2) and their TYPE PRESET RETURN BYPASS (row 3),
-    // 2 INSERT 1 / INSERT 2 of the selected track (row 3: OVERDRIVE, the two types, as they
+    // 2 FX MORE (their parameters 9-20), 3 INSERT 1 / INSERT 2 of the selected track (row 3: OVERDRIVE, the two types, as they
     // sound); Page down / up between them. Each row in its
     // colour, the same as SEND 1 / SEND 2 / INSERT 1 / INSERT 2 on the mixer pages. 0 closed.
     int efx = 0;
