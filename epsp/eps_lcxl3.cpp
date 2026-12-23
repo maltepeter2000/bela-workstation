@@ -339,12 +339,14 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
                 if (efx) {
                     on = (efxRings >> (r * 8 + e) & 1) != 0;
                     const Rgb a = efx == 1 ? kFx1Col : kIns1Col, b = efx == 1 ? kFx2Col : kIns2Col;
-                    c = r == 0 ? a : r == 1 ? b : dim(e < 4 ? a : b, 2);
+                    c = r == 0 ? a : r == 1 ? b
+                      : efx == 1 ? dim(e < 4 ? a : b, 2)
+                      : e == 0 ? kRow[0] : dim(e == 1 ? a : b, 2);   // page 2, row 3: OVERDRIVE, the types
                 } else if (settingRings) on = (settingRings >> (r * 8 + e) & 1) != 0;
                 else {
                     on = kLcxMixer[mixPage].row[r].kind != 0;
                     if (sends && r < 2) c = r == 0 ? kFx1Col : kFx2Col;
-                    if (ins && r < 2) c = r == 0 ? kIns1Col : kIns2Col;
+                    if (ins && r > 0) c = r == 1 ? kIns1Col : kIns2Col;   // (row 1: OVERDRIVE)
                 }
                 rings[r * 8 + e] = on ? c : Rgb{0, 0, 0};
             }

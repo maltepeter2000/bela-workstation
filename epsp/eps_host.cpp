@@ -638,8 +638,11 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             }
             driveK_[k] = kk < 1e-4f && !T.drive ? 0.f : kk;
         }
-        for (int sl = 0; sl < 2; ++sl) {             // INSERT 1 / 2 (after the drive, before volume and pan)
-            if (!T.ins[sl]) continue;
+        // INSERT 1 / 2, after the drive, before volume and pan; always the modulations first, then
+        // the compressor, whichever slot holds it (Peter 2026-12-23: OVERDRIVE, modulation, COMP)
+        for (int pass = 0; pass < 4; ++pass) {
+            const int sl = pass & 1;
+            if (!T.ins[sl] || (T.ins[sl] == kInsComp) != (pass >= 2)) continue;
             for (int c = 0; c < 4; ++c) {
                 InsertFx *f = insFx_[k][sl][c].get();
                 if (!f) continue;

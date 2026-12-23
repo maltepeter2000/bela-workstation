@@ -28,7 +28,7 @@ constexpr int kLcxMenuCount = 16;
 struct LcxMixer { const char *id; LcxCell row[3]; };
 static const LcxMixer kLcxMixer[] = {
     {"S1", {{"SEND 1", 't', "send1"}, {"SEND 2", 't', "send2"}, {"SEND 3", 't', "send3"}}},
-    {"S2", {{"INSERT 1", 't', "ins1"}, {"INSERT 2", 't', "ins2"}, {"OVERDRIVE", 't', "drive"}}},
+    {"S2", {{"OVERDRIVE", 't', "drive"}, {"INSERT 1", 't', "ins1"}, {"INSERT 2", 't', "ins2"}}},
     {"S3", {{"PAN", 't', "pan"}, {"MIDI IN", 't', "ch"}, {"MIDI OUT", 't', "mout"}}},
     {"S4", {{"OUTPUT", 't', "out"}, {"FX", 't', "fx"}, {"", 0, ""}}},
 };
