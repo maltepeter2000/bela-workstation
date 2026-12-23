@@ -429,16 +429,15 @@ void Host::browseOpen() {
     if (it.kind == 'U') { browseUp(); return; }
     if (it.kind == 'D') { dir_ = it.path; listDir(); return; }
     if (it.kind == 'P') {                            // a performance (INIT: path ""): asked first
-        const std::string what = it.path.empty() ? "INIT PERFORMANCE?" : "LOAD " + it.name + "?";
+        const std::string what = it.path.empty() ? "INIT PERFORMANCE" : "LOAD " + it.name;
         browseSaid_ = true;
-        if (perfArmPath_ != it.path || nowMs_ - perfArmMs_ > 3000.0) {
-            perfArmPath_ = it.path;
-            perfArmMs_ = nowMs_;
+        if (askKey_ != "perf:" + it.path) {
+            askKey_ = "perf:" + it.path;
             std::lock_guard<std::mutex> g(mu_);
-            show("PERFS", what, "OPEN AGAIN = YES");
+            show("PERFS", what, "YES?");
             return;
         }
-        perfArmMs_ = -1e9;
+        askKey_.clear();
         if (!perfLoad(it.path, err)) { std::lock_guard<std::mutex> g(mu_); show("PERFS", it.name, err); return; }
         say((it.path.empty() ? "init performance" : "performance " + it.name));
         std::lock_guard<std::mutex> g(mu_);
@@ -449,13 +448,12 @@ void Host::browseOpen() {
         const std::string key = "bank:" + it.path + "#" + std::to_string(it.index);
         browseSaid_ = true;
         std::lock_guard<std::mutex> g(mu_);
-        if (perfArmPath_ != key || nowMs_ - perfArmMs_ > 3000.0) {
-            perfArmPath_ = key;
-            perfArmMs_ = nowMs_;
-            show("LOAD BANK", it.name, "OPEN AGAIN = YES");
+        if (askKey_ != key) {
+            askKey_ = key;
+            show("LOAD BANK", it.name, "YES?");
             return;
         }
-        perfArmMs_ = -1e9;
+        askKey_.clear();
         bankReqPath_ = it.path;
         bankReqIndex_ = it.index;
         bankReq_ = true;

@@ -557,6 +557,25 @@ void Host::lcxDo(const Lcx3::Out &o) {
         const int n1 = w.size() > 1 ? std::atoi(w[1].c_str()) : 0;
         const int n2 = w.size() > 2 ? std::atoi(w[2].c_str()) : 0;
         const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
+        // a question waiting (askKey_): Play answers yes, Shift + Play no, anything else drops it
+        if (!askKey_.empty()) {
+            const bool cmdRun = a == "@cmd" && w.size() > 1 && w[1] == "run";
+            const bool no = a == "@up" || (a == "@cmd" && w.size() > 1 && w[1] == "cancel");
+            if ((a == "@open" || a == "@save" || cmdRun) && (askKey_ == "save" || askKey_ == ":save")) {
+                std::lock_guard<std::mutex> g(mu_);  // yes: SAVE / a new performance
+                saveAsk(nowMs_, cmdRun);
+                continue;
+            }
+            if (no) {
+                askKey_.clear();
+                std::lock_guard<std::mutex> g(mu_);
+                if (lcx_.cmdOpen) cmdShow(); else showMenu();
+                pop("ANSWER", "NO");
+                continue;
+            }
+            const bool held = a == "@cell" || a == "@mix" || a == "@vol" || a == "@fader" || a == "@plug";
+            if (a != "@open" && !held) askKey_.clear();   // (turning a knob keeps it; another key drops it)
+        }
         // what changes the selection or loads takes the lock itself
         if ((a == "@track" || a == "@trackstep") && cmdOld_) { std::lock_guard<std::mutex> g(mu_); cmdEnd(false); }
         if (a == "@track") {

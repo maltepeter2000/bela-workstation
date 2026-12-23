@@ -417,7 +417,7 @@ void Host::loadState(const std::string &path, bool perf) {
     dirtyMs_ = -1;
 }
 
-// SAVE: the first press asks, the second (within 3 s) saves.
+// SAVE: the first press asks (YES?), Play (or Record) answers.
 // ---- saving into files and images -----------------------------------------------------------
 
 namespace {
@@ -589,15 +589,14 @@ bool Host::deleteChosen(std::string &what, std::string &err) {
     return true;
 }
 
-void Host::saveAsk(double nowMs, bool fromCmd) {
+void Host::saveAsk(double, bool fromCmd) {
     if (dir_ == perfRoot() && !fromCmd) {            // in PERFS: the state as a new performance
-        if (nowMs - perfArmMs_ > 3000.0 || perfArmPath_ != ":save") {
-            perfArmMs_ = nowMs;
-            perfArmPath_ = ":save";
-            show("PERFS", "SAVE AS NEW?", "RECORD AGAIN = YES");
+        if (askKey_ != ":save") {
+            askKey_ = ":save";
+            show("PERFS", "SAVE AS NEW PERFORMANCE", "YES?");
             return;
         }
-        perfArmMs_ = -1e9;
+        askKey_.clear();
         perfSaveReq_ = true;                         // (tick saves: it reads the state under the lock itself)
         show("PERFS", "SAVING", "");
         return;
@@ -607,14 +606,13 @@ void Host::saveAsk(double nowMs, bool fromCmd) {
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
     std::string entry;
     const bool img = writableImage(T.file, T.index, entry);
-    if (nowMs - saveArmMs_ > 3000.0) {
-        saveArmMs_ = nowMs;
+    if (askKey_ != "save") {
+        askKey_ = "save";
         const bool efe = lowerExt(T.file) == "efe";
-        show("SAVE " + T.name, img ? "REPLACE IN IMAGE?" : efe ? "REPLACE FILE?" : "AS NEW EFE?",
-             fromCmd ? "PLAY = YES" : "RECORD AGAIN = YES");
+        show("SAVE " + T.name, img ? "REPLACE IN IMAGE" : efe ? "REPLACE FILE" : "AS NEW EFE", "YES?");
         return;
     }
-    saveArmMs_ = -1e9;
+    askKey_.clear();
     std::string err, where;
     if (!saveInstrument(sel_, false, "", where, err)) { show("SAVE " + T.name, "FAILED", err); return; }
     show("SAVED " + T.name, where, "");
