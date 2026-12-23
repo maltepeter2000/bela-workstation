@@ -36,6 +36,13 @@
 
 namespace eps {
 
+struct Bank;                                 // eps_bank.h
+
+// the extension file (.epsx) of an instrument inside an image (eps_host_session.cpp)
+std::string imgExtPath(const std::string &img, const std::string &entry);
+// an effect block's name (bytes $3C-$47), "" none (eps_host_fx.cpp)
+std::string blockName(const std::vector<uint8_t> &b);
+
 struct HostConfig {
     float sampleRate = 44100.f;
     int maxBlock = 1024;
@@ -327,6 +334,7 @@ private:
         int ret = 100;                           // RETURN 0..127
         bool bypass = false;
         bool espTold = false;
+        bool edited = false;                     // FX EDIT changed its EPS effect (kept as a work copy)
         int type = 0;                            // 0 the EPS effect, else NativeFx (D50 REV, SVERB, VRS ...)
         std::unique_ptr<NativeFx> nfx;
         bool on() const { return (nfx || run.m.loaded()) && !bypass; }
@@ -377,6 +385,14 @@ private:
     std::string perfDir() const { return cfg_.library + "/PERFS"; }
     bool perfLoad(const std::string &path, std::string &err);   // "" = INIT: everything as at the start
     bool perfSave(std::string &name, std::string &err);         // a new PERFnn
+    bool bankLoad(const std::string &path, int index, std::string &err);   // tracks 1-8, the bank effect
+    // (tests) the browser into a folder / an image ("<image>" or "<image>/#03"), an item chosen by name
+    void browseTo(const std::string &dir) { std::lock_guard<std::mutex> g(mu_); dir_ = dir; listDir(); }
+    bool browsePick(const std::string &name) {
+        std::lock_guard<std::mutex> g(mu_);
+        for (size_t i = 0; i < items_.size(); ++i) if (items_[i].name == name) { pick_ = int(i); browseMs_ = nowMs_; return true; }
+        return false;
+    }
   private:
     // SAMPLE (eps_host_rec.cpp)
     enum { kRecOff = 0, kRecLevel = 1, kRecArmed = 2, kRecRecording = 3, kRecRootKey = 4, kRecPlacing = 5 };
@@ -448,8 +464,21 @@ private:
     void plugBrowse(std::vector<Item> &out) const;
     void perfBrowse(std::vector<Item> &out) const;
     void perfReset();                        // every track empty, mixer, FX tracks and effect as at the start
+    // banks (eps_host_bank.cpp): an image's file (index) or an EFE bank (index -1)
+    bool bankRead(const std::string &path, int index, std::vector<uint8_t> &d, std::string &err);
+    bool bankSave(const std::string &name, std::string &saved, std::string &err);   // (lock held)
+    bool createDir(const std::string &name, std::string &made, std::string &err);   // (lock held)
+    std::unique_ptr<Bank> bank_;             // the bank loaded or saved last (its header kept)
+    std::string bankName_;
+    std::string bankReqPath_;               // OPEN twice on a bank: loaded by tick (no lock held)
+    int bankReqIndex_ = -1;
+    bool bankReq_ = false;
     void trackReset(int k);                  // (lock held) empty, settings as at the start
-    std::string sessionText(const std::map<int, std::string> *work);
+    // fxPrefix: where the effects' copies go (the session: <work dir>/, a performance:
+    // <PERFS>/<NAME>.); they are written after the state is read
+    std::string sessionText(const std::map<int, std::string> *work, const std::string &fxPrefix);
+    std::map<std::string, uint64_t> fxCopyHash_;   // the effect copies written last (unchanged: not again)
+    bool fxBankDirty_ = false;               // the bank effect differs from its file (edited, a ROM effect, a bank's)
     void loadState(const std::string &path, bool perf);
     double perfArmMs_ = -1e9;               // OPEN / SAVE in PERFS: the first press asks
     std::string perfArmPath_;

@@ -16,7 +16,6 @@
 
 namespace eps {
 
-namespace {
 std::string blockName(const std::vector<uint8_t> &b) {
     if (b.size() < 0x48) return "";
     std::string n(reinterpret_cast<const char *>(b.data()) + 0x3c, 12);
@@ -24,6 +23,7 @@ std::string blockName(const std::vector<uint8_t> &b) {
     while (!n.empty() && n.front() == ' ') n.erase(0, 1);
     return n;
 }
+namespace {
 // an EFE's file type (header byte $32), -1 if none
 int efeType(const std::string &path) {
     uint8_t h[0x40] = {};
@@ -160,6 +160,7 @@ bool Host::fxLoadFile(int k, std::string &err) {
     fxBank_ = d;
     fxBankName_ = fxFiles_[size_t(k)].name;
     fxBankFile_ = fxFiles_[size_t(k)].path;
+    fxBankDirty_ = false;
     fxMode_ = 2;
     changed();
     return true;

@@ -29,8 +29,8 @@ enum FileType : int {
 
 const char *fileTypeName(int type);
 
-enum class ImageFormat { Raw, Gkh, Efe, Ede, Eda, Hfe, Mirage };  // Hfe: HxC floppy, read only;
-                                                                  // Mirage: a Mirage disk (eps_mirage), read only
+enum class ImageFormat { Raw, Gkh, Efe, Ede, Eda, Hfe, Mirage };  // Raw, Gkh, Ede, Eda, Hfe written by
+                                                                  // eps_imgwrite; Mirage (eps_mirage): read only
 
 // An HxC floppy image (HFE v1, MFM): its sectors as a raw image (tracks, sides, sectors in
 // order); a disk with sectors other than 512 bytes is taken as a Mirage disk (side 0, five

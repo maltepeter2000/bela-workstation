@@ -46,6 +46,7 @@ void Host::fxtLoad(int k, const std::vector<uint8_t> &block) {
     t.run.reset();
     t.loaded = block;
     t.espTold = false;
+    t.edited = false;                                // (a new effect: nothing edited yet)
     if (block.empty() || !t.run.m.hasSystem()) return;
     std::string err;
     if (!t.run.m.load(block.data(), block.size(), err)) say("FX " + std::to_string(k + 1) + ": " + err);
