@@ -73,7 +73,12 @@ static inline void value_text(const t_txparam *p, int v, char *buf, size_t nb)
 
 
 // ---- random voices -------------------------------------------------------------------
-// random <pluck|bass|lead|brass|pad|strings|total> [seed]: a new voice into the edit buffer.
+// random <pluck|bass|lead|brass|pad|strings|total|evolving|stab> [seed]: a new voice into the edit buffer.
+// evolving (Peter 2026-12-23): a timbre that changes slowly: modulators with slow envelopes
+// and the slow LFO's AM on them (not on the carriers), the carriers sustain as a pad.
+// stab: a short tone of 2 to 4 pitches from the tone generation itself: three carriers on one
+// modulator (algorithms 6, 7) or two parallel 2-operator stacks (algorithm 5), the carriers on
+// different ratios (octave, fifth above, two octaves, major third above), quick decay.
 // Every category: algorithms, envelope and level ranges for carriers and modulators,
 // frequency ratios (coarse: 0 = 0.5, 4 = 1, 8 = 2, 10 = 3, 13 = 4, 16 = 5, 19 = 6, 22 = 7,
 // 25 = 8; checked against the firmware's display), LFO. Ranges are lo..hi of the data values.
@@ -86,6 +91,8 @@ struct t_rng_cat {
 	int fb[2], kvs_car[2], kvs_mod[2];
 	int lfs[2], lfd[2], pmd[2], amd[2], pms[2], ams[2];
 	int mono_pct;   // chance of mono + portamento
+	int am_mod = 0; // 1: the LFO's AM on the modulators (a moving timbre) instead of the carriers
+	int lfw = 0;    // LFO wave (0 saw up, 1 square, 2 triangle, 3 S/H)
 };
 
 static const t_rng_cat RNG_CATS[] = {
@@ -119,6 +126,16 @@ static const t_rng_cat RNG_CATS[] = {
 	  {{10, 16}, {3, 6}, {11, 15}, {0, 1}, {5, 7}, {68, 80}},
 	  {4, 4, 8}, {4}, {0}, {2, 4, 1, 5},
 	  {5, 7}, {0, 2}, {1, 2}, {30, 36}, {40, 70}, {4, 8}, {0, 0}, {2, 3}, {0, 0}, 0 },
+	{ "evolving", {0, 1, 2, 3, 4},
+	  {{5, 12}, {2, 5}, {13, 15}, {0, 1}, {3, 6}, {92, 99}},       // carriers: a pad that holds
+	  {{2, 8}, {1, 4}, {5, 11}, {1, 3}, {2, 5}, {62, 86}},          // modulators: slow rise and fall
+	  {4, 4, 8}, {4, 8, 10, 13, 16, 5, 9}, {0, 4, 1, 2, 5}, {1, 2, 3, 4, 5},
+	  {2, 6}, {0, 2}, {0, 2}, {2, 14}, {0, 30}, {0, 6}, {25, 60}, {1, 3}, {2, 3}, 0, 1, 2 },
+	{ "stab", {4, 5, 6},
+	  {{31, 31}, {11, 16}, {0, 4}, {8, 14}, {7, 10}, {88, 99}},    // carriers: hit and gone
+	  {{31, 31}, {12, 20}, {0, 5}, {6, 12}, {7, 10}, {58, 80}},
+	  {4, 8, 10, 13, 16}, {4, 8, 13}, {0, 0, 4, 1}, {3, 2, 4},
+	  {0, 5}, {1, 3}, {2, 5}, {30, 40}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, 0 },
 };
 
 // carriers of the 8 algorithms (operator numbers 1-4)
@@ -140,7 +157,7 @@ static inline int rr2(const int r[2]) { return std::uniform_int_distribution<int
 static inline int rri(int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(rng()); }
 static inline int pick(const std::vector<int> &v) { return v[size_t(rri(0, int(v.size()) - 1))]; }
 
-// random <kind> [seed]: kind pluck / bass / lead / brass / pad / strings / total; false if unknown
+// random <kind> [seed]: kind pluck / bass / lead / brass / pad / strings / total / evolving / stab; false if unknown
 static inline bool random_voice(const char *kind, unsigned seed, uint8_t vc[93], uint8_t ac[23])
 {
 	const t_rng_cat *c = nullptr;
@@ -189,7 +206,22 @@ static inline bool random_voice(const char *kind, unsigned seed, uint8_t vc[93],
 		vc[53] = uint8_t(rr2(c->fb));
 		vc[54] = uint8_t(rr2(c->lfs)); vc[55] = uint8_t(rr2(c->lfd)); vc[56] = uint8_t(rr2(c->pmd));
 		vc[57] = uint8_t(rr2(c->amd)); vc[60] = uint8_t(rr2(c->pms)); vc[61] = uint8_t(rr2(c->ams));
-		if (vc[57] > 0) for (int op = 1; op <= 4; op++) if (is_carrier(alg, op)) vc[(4 - op) * 13 + 8] = 1;
+		vc[59] = uint8_t(c->lfw);
+		if (vc[57] > 0)                               // AM: the carriers (tremolo) or the modulators (timbre)
+			for (int op = 1; op <= 4; op++) if (is_carrier(alg, op) != (c->am_mod != 0)) vc[(4 - op) * 13 + 8] = 1;
+		if (!std::strcmp(c->name, "stab"))            // its pitches: the carriers on different ratios
+		{
+			static const int RAT[5] = {4, 8, 10, 13, 16};   // 1, 2, 3, 4, 5: root, octave, fifth, 2 octaves, third
+			int used = 0;
+			for (int op = 1; op <= 4; op++)
+			{
+				if (!is_carrier(alg, op)) continue;
+				int k;
+				do k = rri(0, 4); while ((used >> k & 1) && used != 31);
+				used |= 1 << k;
+				vc[(4 - op) * 13 + 11] = uint8_t(RAT[k]);
+			}
+		}
 		if (rri(1, 100) <= c->mono_pct) { vc[63] = 1; vc[66] = uint8_t(rri(5, 25)); }
 	}
 	else

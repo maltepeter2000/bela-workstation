@@ -1004,7 +1004,7 @@ static void tx81z_random(t_tx81z *x, t_symbol *s, t_floatarg seed)
 	uint8_t vc[93], ac[23];
 	if (!random_voice(s->s_name, unsigned(seed), vc, ac))
 	{
-		pd_error(x, "tx81z~: random pluck / bass / lead / brass / pad / strings / total");
+		pd_error(x, "tx81z~: random pluck / bass / lead / brass / pad / strings / total / evolving / stab");
 		return;
 	}
 	send_voice(x, vc, ac);

@@ -151,7 +151,7 @@ MESSAGES = [
     "  <23 ACED>, voicedata ...: that voice into the edit",
     "  buffer (bulk dump)",
     "random <kind> [seed]: a new voice into the edit buffer,",
-    "  kind: pluck bass lead brass pad strings total",
+    "  kind: pluck bass lead brass pad strings total evolving stab",
     "press <button>, button <button> 0/1: front panel",
     "rom <file>, nvram <file>, save, reset: firmware and",
     "  battery RAM (saved on save and when the patch closes)",

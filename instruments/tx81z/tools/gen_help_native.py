@@ -127,7 +127,7 @@ MESSAGES = [
     "getvoice: outlet 3 gets voicedata <name> <93 VCED>",
     "  <23 ACED>, voicedata ...: load that voice",
     "random <kind> [seed]: a new voice,",
-    "  kind: pluck bass lead brass pad strings total",
+    "  kind: pluck bass lead brass pad strings total evolving stab",
     "presetstep [n], userstep [n]: ROM preset A01-D32 / user",
     "  slot n after the one played last (the Launchkey pads)",
     "init: the TX81Z Init Voice",

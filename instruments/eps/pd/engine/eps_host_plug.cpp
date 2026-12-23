@@ -260,7 +260,8 @@ void Host::plugBrowse(std::vector<Item> &out) const {
     const size_t sl = p.find('/');
     if (sl != std::string::npos) {                   // <plugin>/RANDOM: the kinds ('R', index = kind)
         const std::string nm = p.substr(0, sl);
-        for (size_t i = 0; i < Plugin::randomKinds().size(); ++i) out.push_back({Plugin::randomKinds()[i], nm, 'R', int(i)});
+        const auto &kinds = Plugin::randomKinds(nm);
+        for (size_t i = 0; i < kinds.size(); ++i) out.push_back({kinds[i], nm, 'R', int(i)});
         return;
     }
     out.push_back({"RANDOM/", dir_ + "/RANDOM", 'D', -1});   // first: a patch by chance

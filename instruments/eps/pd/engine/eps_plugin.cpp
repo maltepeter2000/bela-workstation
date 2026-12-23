@@ -109,13 +109,16 @@ void Plugin::preset(int i) {
     if (name_ != "pdoly8") askAll();
 }
 
-const std::vector<std::string> &Plugin::randomKinds() {
+// the kinds of RANDOM/ (their index is what the session keeps: new kinds go at the end);
+// tx81z also EVOLVING and STAB (Peter 2026-12-23)
+const std::vector<std::string> &Plugin::randomKinds(const std::string &plugin) {
     static const std::vector<std::string> k = {"PLUCK", "BASS", "LEAD", "BRASS", "PAD", "STRINGS", "TOTAL"};
-    return k;
+    static const std::vector<std::string> tx = {"PLUCK", "BASS", "LEAD", "BRASS", "PAD", "STRINGS", "TOTAL", "EVOLVING", "STAB"};
+    return plugin == "tx81z" ? tx : k;
 }
 
 void Plugin::random(int kind, unsigned seed) {
-    const auto &k = randomKinds();
+    const auto &k = randomKinds(name_);
     if (kind < 0 || kind >= int(k.size())) return;
     std::string w = k[size_t(kind)];
     for (char &c : w) c = char(std::tolower(static_cast<unsigned char>(c)));
