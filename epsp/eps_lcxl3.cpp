@@ -101,9 +101,8 @@ Lcx3::Out Lcx3::modeChange(Mode m) {
 Lcx3::Out Lcx3::pad(int i, bool down) {
     Out o;
     if (holdKeys && i >= 0 && i < 16) {               // the mode's button held: the pads are keys
-        const int note = std::clamp(60 + 12 * keysOct + i, 0, 127);
         if (down) keysDown |= 1u << i; else keysDown &= ~(1u << i);
-        o.acts.push_back("@hnote " + num(note) + (down ? " 1" : " 0"));
+        o.acts.push_back("@hnote " + num(i) + (down ? " 1" : " 0"));   // (the host: its note in the track's scale)
         return o;
     }
     if (mode == Edit && !shift && !cmdOpen && i == kKeysPad) {   // KEYS on / off
@@ -114,9 +113,8 @@ Lcx3::Out Lcx3::pad(int i, bool down) {
         return o;
     }
     if (mode == Edit && keys && !shift && i >= 0 && i < kKeysPad) {   // a key: note on / off
-        const int note = std::clamp(60 + 12 * keysOct + i, 0, 127);
         if (down) keysDown |= 1u << i; else keysDown &= ~(1u << i);
-        o.acts.push_back("@key " + num(note) + (down ? " 1" : " 0"));
+        o.acts.push_back("@key " + num(i) + (down ? " 1" : " 0"));
         return o;
     }
     if (!down) return o;
@@ -323,11 +321,10 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         plain.keys = false;
         plain.holdKeys = false;
         plain.colours(st, pads, rings);
-        static const bool kBlack[12] = {false, true, false, true, false, false, true, false, true, false, true, false};
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 16; i++) {               // roots blue, black keys dark, held green
             if (i == kKeysPad && !holdKeys) { pads[i] = {127, 60, 0}; continue; }
-            const int pc = ((i + 12 * keysOct) % 12 + 12) % 12;
-            pads[i] = keysDown >> i & 1 ? Rgb{0, 127, 0} : kBlack[pc] ? Rgb{0, 0, 40} : Rgb{60, 60, 60};
+            pads[i] = keysDown >> i & 1 ? Rgb{0, 127, 0} : keysRoot >> i & 1 ? Rgb{0, 40, 127}
+                    : keysBlack >> i & 1 ? Rgb{0, 0, 30} : Rgb{60, 60, 60};
         }
         return;
     }

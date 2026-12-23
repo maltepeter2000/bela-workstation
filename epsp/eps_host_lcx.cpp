@@ -2,6 +2,7 @@
 // cells, macros, mixer, browser, display and LEDs. The surface's state machine is eps_lcxl3.
 // Not native yet (shown as NOT YET): the command pages, SAMPLE, the FX track, ENV TYPE / SCALE.
 #include "eps_host.h"
+#include "eps_scales.h"
 #include "eps_wave.h"
 
 #include <algorithm>
@@ -191,6 +192,7 @@ void Host::showLegend(int row) {
 }
 
 void Host::leds(bool force) {
+    if (lcx_.keys || lcx_.holdKeys) keysColours();   // (the track's scale may have changed)
     const auto v = lcx_.ledBytes(lcx_.status);
     for (size_t i = 0; i < v.size(); ++i)
         if (force || i >= leds_.size() || leds_[i] != v[i]) send(v[i]);
@@ -581,7 +583,11 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
-            if (a == "@mix" && tsTrack_ >= 0 && n1 == 0) { ctlTarget_ = Lcx3::kEncoderTarget + n2 % 8; tsStep(n2 % 8, n3); ctlTarget_ = -1; }
+            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || (n1 == 1 && n2 % 8 < 2))) {
+                ctlTarget_ = Lcx3::kEncoderTarget + n1 * 8 + n2 % 8;
+                tsStep(n1 * 8 + n2 % 8, n3);
+                ctlTarget_ = -1;
+            }
             else if (a == "@mix" && tcOpen_ && (tcPick_ == 3 || tcPick_ == 4 || tcPick_ == 6 || tcPick_ == 7) &&
                      (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
             else if (a == "@mix" && tcOpen_ && n1 == 0 && n2 % 8 == 0) tcTarget(n3);
@@ -595,7 +601,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             tcOpen_ = false;
         }
         if (a == "@hold") {                          // the mode's button held: pads = notes (loads without the lock)
-            if (n1) previewPrepare();
+            if (n1) { { std::lock_guard<std::mutex> g(mu_); keysColours(); } previewPrepare(); }
             else { std::lock_guard<std::mutex> g(mu_); holdEnd(); showMenu(); }
             continue;
         }
@@ -659,13 +665,17 @@ void Host::lcxDo(const Lcx3::Out &o) {
         } else if (a == "@keys") {                   // KEYS on / off (EDIT, pad 16)
             if (!n1 && keysOn_) { if (Sampler *sp = tracks_[sel_].sampler.get()) sp->allNotesOff(); }
             keysOn_ = n1 != 0;
-            pop("KEYS", keysOn_ ? "ON  C" + std::to_string(3 + lcx_.keysOct) : "OFF");
+            keysColours();
+            pop("KEYS", keysOn_ ? "ON  " + std::string(noteName(tracks_[sel_].root)) + std::to_string(3 + lcx_.keysOct) + " " +
+                                      scales()[std::clamp(tracks_[sel_].scale, 0, kScaleCount - 1)].name
+                                : "OFF");
         } else if (a == "@hnote") {                  // a pad while the mode's button is held
             holdNote(n1, n2 != 0);
-        } else if (a == "@key") {                    // a key of KEYS: the note on the selected track
-            trkNote(sel_, n1, n2 ? 100 : 0);
+        } else if (a == "@key") {                    // a key of KEYS: its note in the track's scale
+            keysNote(n1, n2 != 0);
         } else if (a == "@keysoct") {
-            pop("KEYS OCTAVE", "C" + std::to_string(3 + n1) + " ON PAD 1");
+            keysColours();
+            pop("KEYS OCTAVE", std::string(noteName(tracks_[sel_].root)) + std::to_string(3 + n1) + " ON PAD 1");
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
             else trigger(n1 != 0);

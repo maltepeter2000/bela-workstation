@@ -2,7 +2,8 @@
 //
 //   Shift + pad n      the settings of track n on encoder row 1 (until a pad, Page or Shift +
 //                      pad again): MIDI IN, MIDI OUT, TRIGGER NOTE, ENGINE, VOLUME, PAN,
-//                      OUTPUT, FX. Rows 2-3: nothing yet (SysEx with the real EPS later).
+//                      OUTPUT, FX; row 2: ROOT, SCALE (the pads' notes with KEYS or the held
+//                      mode button: eps_scales.h). Row 3: nothing yet (SysEx with the real EPS later).
 //   TRIGGER NOTE: what Play sounds in EDIT: C2, C3, C4, ARP (C3 Eb3 G3 Bb3 C4 up, 16ths at
 //                      120 BPM, while held), CHORD (C3 minor 7: C3 Eb3 G3 Bb3).
 //   Shift + Record     the track commands, each press the next: COPY TO (R1 E1 the track),
@@ -19,10 +20,13 @@
 #include <algorithm>
 #include <cstring>
 
+#include "eps_scales.h"
+
 namespace eps {
 
 namespace {
-const char *const kTs[8] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX"};
+const char *const kTs[10] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX",
+                             "ROOT", "SCALE"};   // row 2: the pads' notes (KEYS, held mode button)
 const char *const kTc[8] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
                             "SAVE BANK", "CREATE DIR"};
 bool nameEntry(int pick) { return pick == 3 || pick == 4 || pick == 6 || pick == 7; }
@@ -50,6 +54,8 @@ std::string Host::tsText(int e) {
             return k[std::clamp(T.out, 0, 3)];
         }
         case 7: return T.fx ? "ON" : "OFF";
+        case 8: return noteName(T.root);
+        case 9: return scales()[std::clamp(T.scale, 0, kScaleCount - 1)].name;
     }
     return "";
 }
@@ -78,6 +84,8 @@ void Host::tsStep(int e, int d) {
         case 5: T.pan = std::clamp(T.pan + d, -64, 63); break;
         case 6: T.out = std::clamp(T.out + s, 0, 3); break;
         case 7: T.fx = s > 0; break;
+        case 8: T.root = ((T.root + s) % 12 + 12) % 12; break;
+        case 9: T.scale = std::clamp(T.scale + s, 0, kScaleCount - 1); break;
         default: return;
     }
     changed();
@@ -86,8 +94,10 @@ void Host::tsStep(int e, int d) {
 
 // The labels of row 1 while the settings are open.
 void Host::tsLabels(const std::function<void(int, const std::string &, const std::string &)> &label) {
-    for (int e = 0; e < 24; ++e)
-        label(Lcx3::kEncoderTarget + e, e < 8 ? kTs[e] : "-", e < 8 ? tsText(e) : "");
+    for (int e = 0; e < 24; ++e) {
+        const int k = e < 8 ? e : e < 10 ? e : -1;   // row 1: 0-7, row 2: ROOT, SCALE
+        label(Lcx3::kEncoderTarget + e, k >= 0 ? kTs[k] : "-", k >= 0 ? tsText(k) : "");
+    }
 }
 
 // ---- track commands -------------------------------------------------------------------------
@@ -222,7 +232,7 @@ void Host::tcRun() {
     D.sampler = std::move(made);
     D.name = T.name; D.file = T.file; D.index = T.index;
     D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send); D.drive = T.drive;
-    D.out = T.out; D.fx = T.fx; D.trigger = T.trigger;   // MIDI IN / OUT stay the target's
+    D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale;   // MIDI IN / OUT stay the target's
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));
 }
