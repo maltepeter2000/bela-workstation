@@ -2,6 +2,8 @@
 // section 5) and as eps~ does it:
 //
 //   Record (EDIT)      the SAMPLE menu, the input level on the display (and monitor if on)
+//   a setting turned   at the level: the settings alone on the display (Peter 2026-12-23);
+//                      Record goes back to the level, the next Record arms
 //   Record again       armed: recording starts when the input passes THRESHOLD (0: at once),
 //                      with PRE TRIG ms from before
 //   Record again       stop (armed: back to the level)
@@ -73,7 +75,11 @@ void Host::recBlock(const float *in, int n) {
 void Host::recPress() {
     const int st = rec_.state.load();
     if (st == kRecOff || st == kRecRootKey) {
+        rec_.settings = false;
         rec_.state.store(kRecLevel);
+        recShow(true);
+    } else if (st == kRecLevel && rec_.settings) {   // from the settings back to the level
+        rec_.settings = false;
         recShow(true);
     } else if (st == kRecLevel) {
         rec_.preW = 0;
@@ -92,12 +98,13 @@ void Host::recPress() {
 
 void Host::recOff() {
     if (rec_.state.load() != kRecOff) rec_.state.store(kRecOff);
+    rec_.settings = false;
 }
 
 // The display while sampling: state, level (peak since the last call), seconds.
 void Host::recShow(bool force) {
     const int st = rec_.state.load();
-    if (st == kRecOff) return;
+    if (st == kRecOff || (st == kRecLevel && rec_.settings)) return;
     const float pk = rec_.peak.exchange(0.f);
     rec_.shownPeak = std::max(pk, rec_.shownPeak * 0.7f);
     static const char *const kSt[5] = {"", "SAMPLE LEVEL", "SAMPLE ARMED", "RECORDING", "PLAY ROOT KEY"};

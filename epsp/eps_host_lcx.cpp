@@ -545,6 +545,12 @@ void Host::cell(int row, int enc, int d, bool fine) {
     } else if (c.kind == 'r') {
         recStep(c.target, d);
         val = recText(c.target);
+        const int st = rec_.state.load();
+        if (st == kRecLevel || st == kRecOff) {      // at the level: the settings alone on the display
+            rec_.settings = st == kRecLevel;
+            show("SAMPLE SETTINGS", name, val);
+            return;
+        }
     } else if (c.kind == 'c' && !std::strcmp(c.target, "alf")) {
         autoLoop_ = d > 0;
         val = cellText(c);
