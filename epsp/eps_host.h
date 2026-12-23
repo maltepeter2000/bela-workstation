@@ -292,6 +292,30 @@ private:
     void p8Feed(const float *inL, const float *inR, int n);
     void p8Tick();
     void p8Store();
+    // AUTO SAMPLE (eps_host_auto.cpp): a plugin track or an external instrument sampled key by key
+    struct AutoS {
+        int src = 9, lo = 36, hi = 84, count = 5, vel = 1, hold = 20, rel = 10, root = 0;   // root 0 CENTER, 1 BOTTOM
+        int ch = 1, in = 2, loop = 1, size = 20;   // EXT: MIDI channel, input (0 IN 1, 1 IN 2, 2 IN 1+2); MB / 10
+        int phase = 0;                          // a run: 0 idle, 1 key down, 2 the tail
+        bool ext = false, on = false;           // on: render writes cur (both under the lock)
+        int track = -1, dest = -1, take = 0, rateIndex = 0;
+        double untilMs = 0;
+        size_t holdN = 0, capN = 0, len = 0;
+        std::vector<int> notes, velo, layer;
+        std::vector<std::pair<int, int>> ranges;
+        std::vector<std::vector<float>> bufs;
+        std::vector<float> cur;
+        std::string name;
+    } as_;
+    std::vector<int> asNotes() const;
+    std::string asNeed() const;
+    void asNote(int note, int vel);
+    void asStart();
+    void asTake();
+    void asCapture(const float *a, const float *b, int n);
+    void asCancel();
+    void asTick(double nowMs);
+    void asFinish();
     // the transwave library (eps_host_twlib.cpp, Peter 2026-12-23): TW LIBRARY (track command 9)
     // writes every transwave layer of the library as its own EFE into <library>/TRANSWAVES/;
     // LOAD LAYER (LAYER commands) takes one of them into the track's instrument

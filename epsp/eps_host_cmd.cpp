@@ -29,12 +29,13 @@ namespace {
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
                  ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
-                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, PtDegs, PtDeg, PtDegInt, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut, TwFile, TwMode2 };
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, PtDegs, PtDeg, PtDegInt, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut, TwFile, TwMode2,
+                 AsSrc, AsLo, AsHi, AsCount, AsVel, AsHold, AsRel, AsRoot, AsLoop, AsSize, AsCh, AsIn, AsRate };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
                kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore, kPtScale,
-               kChop, kSnapZero, kCopyLayerParams, kResample, kLoadLayer };
+               kChop, kSnapZero, kCopyLayerParams, kResample, kLoadLayer, kAutoSample };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -95,7 +96,11 @@ const std::vector<CmdDef> &notYet(const char *menu) {
     static std::vector<CmdDef> inst = {{"INST", "CREATE NEW INST", sp(kInstNew), {}},
                                        {"INST", "COPY INSTRUMENT", sp(kInstCopy), {Arg::ToTrack}},
                                        {"INST", "DELETE INSTRUMENT", sp(kInstDelete), {}},
-                                       {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}}};
+                                       {"INST", "SAVE INSTRUMENT", sp(kInstSave), {}},
+                                       {"INST", "AUTO SAMPLE", sp(kAutoSample),   // (eps_host_auto.cpp)
+                                        {Arg::AsSrc, Arg::AsLo, Arg::AsHi, Arg::AsCount, Arg::AsVel, Arg::AsHold, Arg::AsRel}},
+                                       {"INST", "AUTO SMPL SETUP", sp(kAutoSample),
+                                        {Arg::AsRoot, Arg::AsLoop, Arg::AsSize, Arg::AsCh, Arg::AsIn, Arg::AsRate}}};
     static std::vector<CmdDef> pitch = {{"PITCH", "EDIT PITCH TABLE", sp(kPtEdit), {Arg::PtKey, Arg::PtNote, Arg::PtFine}},
                                         {"PITCH", "COPY PITCH TABLE", sp(kPtCopy), {Arg::ToTrack}},
                                         {"PITCH", "DELETE PITCH TABLE", sp(kPtDelete), {}},
@@ -167,6 +172,19 @@ const char *argName(Arg a) {
         case Arg::RsOut: return "OUTPUT";
         case Arg::TwFile: return "FILE";
         case Arg::TwMode2: return "MODE";
+        case Arg::AsSrc: return "SOURCE";
+        case Arg::AsLo: return "LO KEY";
+        case Arg::AsHi: return "HI KEY";
+        case Arg::AsCount: return "SAMPLES";
+        case Arg::AsVel: return "VEL LAYERS";
+        case Arg::AsHold: return "HOLD";
+        case Arg::AsRel: return "RELEASE";
+        case Arg::AsRoot: return "KEYS";
+        case Arg::AsLoop: return "LOOP";
+        case Arg::AsSize: return "SIZE";
+        case Arg::AsCh: return "EXT MIDI";
+        case Arg::AsIn: return "EXT INPUT";
+        case Arg::AsRate: return "RATE";
     }
     return "?";
 }
@@ -249,6 +267,29 @@ std::string Host::cmdArgText(int k) {
         }
         case Arg::TwFile: return twFiles_.empty() ? "NO TRANSWAVES" : twFiles_[size_t(std::clamp(twFilePick_, 0, int(twFiles_.size()) - 1))].first;
         case Arg::TwMode2: return twMode_ ? "REPLACE" : "ADD";
+        case Arg::AsSrc: {
+            if (as_.src <= 8) return "EXT";
+            const Track &S = tracks_[std::clamp(as_.src, 9, 16) - 1];
+            return "T" + std::to_string(as_.src) + " " + (S.plug ? up20(S.plug->name()) : std::string("NO PLUGIN"));
+        }
+        case Arg::AsLo: return ptNoteName(as_.lo);
+        case Arg::AsHi: return ptNoteName(as_.hi);
+        case Arg::AsCount: return std::to_string(asNotes().size());
+        case Arg::AsVel: return std::to_string(as_.vel);
+        case Arg::AsHold: case Arg::AsRel: {
+            char tb[16];
+            std::snprintf(tb, sizeof tb, "%.1f S", (c->args[size_t(k)] == Arg::AsHold ? as_.hold : as_.rel) / 10.0);
+            return tb;
+        }
+        case Arg::AsRoot: return as_.root ? "BOTTOM" : "CENTER";
+        case Arg::AsLoop: return as_.loop ? "ON" : "OFF";
+        case Arg::AsSize: { char tb[16]; std::snprintf(tb, sizeof tb, "%.1f MB", as_.size / 10.0); return tb; }
+        case Arg::AsCh: return "CH " + std::to_string(as_.ch);
+        case Arg::AsIn: {
+            static const char *const kI[3] = {"IN 1", "IN 2", "IN 1+2"};
+            return kI[std::clamp(as_.in, 0, 2)];
+        }
+        case Arg::AsRate: std::snprintf(b, sizeof b, "%.1f KHZ", sampleRateOfIndex(kRecordRateIndex[std::clamp(rec_.rate, 0, 6)]) / 1000.0); return b;
     }
     return "";
 }
@@ -331,6 +372,19 @@ void Host::cmdArgStep(int k0, int d) {
         case Arg::RsOut: a.rsOut = std::clamp(a.rsOut + s, 0, 2); break;
         case Arg::TwFile: twFilePick_ = std::clamp(twFilePick_ + d, 0, std::max(0, int(twFiles_.size()) - 1)); break;
         case Arg::TwMode2: twMode_ = s > 0 ? 1 : 0; break;
+        case Arg::AsSrc: if (!as_.phase) as_.src = std::clamp(as_.src + s, 8, 16); break;
+        case Arg::AsLo: if (!as_.phase) as_.lo = std::clamp(as_.lo + d, 21, 108); break;
+        case Arg::AsHi: if (!as_.phase) as_.hi = std::clamp(as_.hi + d, 21, 108); break;
+        case Arg::AsCount: if (!as_.phase) as_.count = std::clamp(int(asNotes().size()) + s, 1, 88); break;
+        case Arg::AsVel: if (!as_.phase) as_.vel = std::clamp(as_.vel + s, 1, 8); break;
+        case Arg::AsHold: if (!as_.phase) as_.hold = std::clamp(as_.hold + d, 1, 100); break;
+        case Arg::AsRel: if (!as_.phase) as_.rel = std::clamp(as_.rel + d, 1, 100); break;
+        case Arg::AsRoot: if (!as_.phase) as_.root = s > 0 ? 1 : 0; break;
+        case Arg::AsLoop: if (!as_.phase) as_.loop = s > 0 ? 1 : 0; break;
+        case Arg::AsSize: if (!as_.phase) as_.size = std::clamp(as_.size + s, 1, 20); break;
+        case Arg::AsCh: if (!as_.phase) as_.ch = std::clamp(as_.ch + s, 1, 16); break;
+        case Arg::AsIn: if (!as_.phase) as_.in = std::clamp(as_.in + s, 0, 2); break;
+        case Arg::AsRate: if (!as_.phase) rec_.rate = std::clamp(rec_.rate + s, 0, 6); break;
     }
 }
 
@@ -343,6 +397,7 @@ std::string Host::cmdArgName(int k) {
 void Host::cmdShow() {
     const CmdDef *c = static_cast<const CmdDef *>(cmdDef());
     std::string state = !c ? "NO COMMANDS" : c->wave == -1 ? "NOT YET" : "PLAY=RUN";
+    if (c && c->wave == sp(kAutoSample)) state = as_.phase ? "PLAY = STOP" : asNeed() + " PLAY";
     if (cmdOld_) state = cmdShowingOld_ ? "OLD  PLAY=KEEP" : "NEW  PLAY=KEEP";
     show(std::string("CMD ") + (c ? c->group : cmdMenu_.c_str()), c ? c->name : "-", state);
     labelControls();
@@ -409,6 +464,7 @@ void Host::cmd(const std::vector<std::string> &w) {
         cmdShow();
     } else if (a == "keep") cmdEnd(true);
     else if (a == "cancel") {
+        if (as_.phase) { std::lock_guard<std::mutex> g(mu_); asCancel(); return; }   // AUTO SAMPLE running: stop
         const bool had = cmdOld_ != nullptr;
         cmdEnd(false);
         showMenu();
@@ -429,6 +485,7 @@ std::string Host::cmdQuestion() {
         return "REPLACE TRACK " + std::to_string(toTrack_ + 1) + "?";
     if (c->wave == sp(kInstDelete) && s) return "DELETE " + T.name + "?";
     if (c->wave == sp(kFxDelInst) && s) return "DELETE INST EFFECT?";
+    if (c->wave == sp(kAutoSample) && !as_.phase && s) return "REPLACE " + T.name + "?";
     if (c->wave == sp(kLoadLayer) && s && twMode_) return "REPLACE LAYER " + std::to_string(editor_.layer + 1) + "?";
     if (c->wave == sp(kPtCopy) && s && toTrack_ != sel_ && tracks_[toTrack_].sampler) {
         const Instrument &d = tracks_[toTrack_].sampler->instrument();
@@ -703,7 +760,8 @@ void Host::cmdSpecial(int id, const char *name) {
             say("saved " + path);
             return;
         }
-        case kChop: case kLoadLayer: return;                         // runs through cmdRun (OLD / NEW)
+        case kChop: case kLoadLayer: return;
+        case kAutoSample: asStart(); return;          // (Play again: stops)                         // runs through cmdRun (OLD / NEW)
         case kResample: {                            // played and recorded in real time (eps_host_rec)
             if (!s) { pop(name, "NO INSTRUMENT"); return; }
             const Instrument &in = s->instrument();
