@@ -377,6 +377,45 @@ bool Volume::makeDir(uint32_t dirBlock, const std::string &name, int &slot, std:
     return true;
 }
 
+bool Volume::renameEntry(uint32_t dirBlock, int slot, const std::string &name, bool &exists, std::string &err) {
+    exists = false;
+    if (!f_) { err = "no image open"; return false; }
+    std::vector<uint8_t> d;
+    if (!readDir(dirBlock, d, err)) return false;
+    if (slot < 0 || slot >= kEntries) { err = "no such slot"; return false; }
+    uint8_t *e = d.data() + slot * kEntry;
+    if (!e[1] || e[1] == kParent) { err = "nothing to rename in slot " + std::to_string(slot); return false; }
+    const std::string nm = ensoniqName(name);
+    if (nm.empty()) { err = "empty name"; return false; }
+    for (int i = 0; i < kEntries; ++i) {
+        const uint8_t *o = d.data() + i * kEntry;
+        if (i != slot && o[1] && o[1] != kParent && trim(std::string(reinterpret_cast<const char *>(o + 2), 12)) == nm) {
+            exists = true;
+            err = "a file named " + nm + " is already there";
+            return false;
+        }
+    }
+    setName(e, nm);
+    if (!writeDir(dirBlock, d)) { err = "write failed"; return false; }
+    if (e[1] == kSubdir) {                           // its folders' parent entries
+        std::vector<uint8_t> sd;
+        const uint32_t first = be32(e + 18);
+        if (!readDir(first, sd, err)) return false;
+        for (int i = 0; i < kEntries; ++i) {
+            const uint8_t *c = sd.data() + i * kEntry;
+            if (c[1] != kSubdir) continue;
+            std::vector<uint8_t> cd;
+            const uint32_t cf = be32(c + 18);
+            if (!readDir(cf, cd, err)) return false;
+            for (int j = 0; j < kEntries; ++j)
+                if (cd[size_t(j) * kEntry + 1] == kParent) setName(cd.data() + j * kEntry, nm);
+            if (!writeDir(cf, cd)) { err = "write failed"; return false; }
+        }
+    }
+    fflush(f_);
+    return true;
+}
+
 bool Volume::deleteFile(uint32_t dirBlock, int slot, std::string &err) {
     if (!f_) { err = "no image open"; return false; }
     std::vector<uint8_t> d;
