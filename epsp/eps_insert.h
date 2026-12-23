@@ -6,7 +6,8 @@
 //                                  over six allpass stages (the Poly-800 has none)
 //   VARIMU / BUTTERCOMP2           the compressors of Airwindows (MIT, eps_airwin): a vari-mu
 //                                  leveller and the bipolar ButterComp2 (Peter 2026-12-23)
-// VARIMU and BUTTERCOMP2 are the dynamics: a track runs them after the modulations. Type 16 was
+//   OPTO LEVELER                   an opto leveller in the manner of the LA-2A (eps_opto)
+// VARIMU, BUTTERCOMP2 and OPTO LEVELER are the dynamics: a track runs them after the modulations. Type 16 was
 // COMP (Signalsmith Basics), gone on Peter's word (2026-12-23): sessions read it as OFF.
 // Every type has up to four parameters 0..127, set to its preset when the type is chosen; the
 // P800 types carry RESONANCE (the feedback of the line, beyond the original's 70 %).
@@ -26,7 +27,8 @@ enum InsType {
     kInsRetired = 16,   // (was COMP: read as OFF, stepped over)
     kInsVariMu = 17,
     kInsButter = 18,
-    kInsCount = 19
+    kInsOpto = 19,
+    kInsCount = 20
 };
 
 struct InsertDef {
