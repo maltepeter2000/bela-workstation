@@ -92,6 +92,7 @@ Lcx3::Out Lcx3::modeChange(Mode m) {
     }
     if (m != mode) {
         mode = m;
+        if (m != Track) efx = 0;
         if (keys) { keys = false; keysDown = 0; o.acts.push_back("@keys 0"); }   // (KEYS belongs to EDIT)
         o.acts.push_back("@mode");
     }
@@ -172,6 +173,18 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
     Out o;
     const bool up = cc == kPageUp, left = cc == kTrackLeft;
     const int d = (up || left) ? -1 : 1;
+    if (cc == kDawMixer && (down ? shift : efxHeld_)) {   // Shift + DAW MIXER: the effects page
+        if (!down) { efxHeld_ = false; return o; }
+        efxHeld_ = true;
+        if (mode != Track) {
+            o = modeChange(Track);
+            o.midi.push_back(deviceMode(Track));
+            resendAt_ = now_ + kRowResendMs;
+            efx = 1;
+        } else efx = efx ? 0 : 1;
+        o.acts.push_back("@efx");
+        return o;
+    }
     if ((cc == kDawMixer && mode == Track) || (cc == kDawControl && mode == Edit)) {
         // the button of the mode one is in: held, the pads play notes (TRACK: the browser's
         // choice heard in the preview slot)
@@ -199,6 +212,9 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
             if (mode == Track && holdKeys) {         // the keys' octave
                 keysOct = std::clamp(keysOct - d, -3, 3);
                 o.acts.push_back("@keysoct " + num(keysOct));
+            } else if (mode == Track && efx && !shift) {   // the effects page: FX 1/2, INSERT 1/2
+                const int p = std::clamp(efx + d, 1, 2);
+                if (p != efx) { efx = p; o.acts.push_back("@efx"); }
             } else if (mode == Track) {
                 if (shift) o.acts.push_back("@patchsel " + num(d));
                 else {
@@ -241,7 +257,7 @@ Lcx3::Out Lcx3::encoder(int row, int enc, int delta) {
     Out o;
     if (!delta) return o;
     if (mode == Track) {
-        o.acts.push_back("@mix " + num(row) + " " + num(group() * 8 + enc) + " " + num(delta));
+        o.acts.push_back(std::string(shift ? "@mixs " : "@mix ") + num(row) + " " + num(group() * 8 + enc) + " " + num(delta));
         return o;
     }
     if (plugRows > 0 && !cmdOpen) {
@@ -313,10 +329,24 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
     if (mode == Track) {
         for (int i = 0; i < 16; i++) pads[i] = i == track ? Rgb{0, 127, 0} : Rgb{12, 12, 12};
         static const Rgb kRow[3] = {{127, 0, 0}, {0, 127, 0}, {0, 0, 127}};
+        // the effects' colours: FX 1 / FX 2 on the effects page and on SEND 1 / SEND 2, INSERT 1 /
+        // INSERT 2 on page 2 and on the mixer's INSERT rows (row 3 of the page: half bright)
+        const bool sends = !std::strcmp(kLcxMixer[mixPage].id, "S1"), ins = !std::strcmp(kLcxMixer[mixPage].id, "S2");
         for (int r = 0; r < 3; r++)
             for (int e = 0; e < 8; e++) {
-                const bool on = settingRings ? (settingRings >> (r * 8 + e) & 1) != 0 : kLcxMixer[mixPage].row[r].kind != 0;
-                rings[r * 8 + e] = on ? kRow[r] : Rgb{0, 0, 0};
+                bool on;
+                Rgb c = kRow[r];
+                if (efx) {
+                    on = (efxRings >> (r * 8 + e) & 1) != 0;
+                    const Rgb a = efx == 1 ? kFx1Col : kIns1Col, b = efx == 1 ? kFx2Col : kIns2Col;
+                    c = r == 0 ? a : r == 1 ? b : dim(e < 4 ? a : b, 2);
+                } else if (settingRings) on = (settingRings >> (r * 8 + e) & 1) != 0;
+                else {
+                    on = kLcxMixer[mixPage].row[r].kind != 0;
+                    if (sends && r < 2) c = r == 0 ? kFx1Col : kFx2Col;
+                    if (ins && r < 2) c = r == 0 ? kIns1Col : kIns2Col;
+                }
+                rings[r * 8 + e] = on ? c : Rgb{0, 0, 0};
             }
         return;
     }

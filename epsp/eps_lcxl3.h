@@ -83,6 +83,12 @@ public:
     // EDIT: the cells that do something now (bit r * 8 + e), set by the host: FX EDIT only as
     // many as the effect has parameters, FX TRACK by its effect's type (Peter 2026-12-23)
     unsigned liveCells = 0xFFFFFFu;
+    // TRACK MODE: the effects page (Shift + DAW MIXER, also from EDIT; again: closed; Peter
+    // 2026-12-23): 1 FX 1 (row 1) / FX 2 (row 2) and their TYPE PRESET RETURN BYPASS (row 3),
+    // 2 INSERT 1 / INSERT 2 of the selected track; Page down / up between them. Each row in its
+    // colour, the same as SEND 1 / SEND 2 / INSERT 1 / INSERT 2 on the mixer pages. 0 closed.
+    int efx = 0;
+    unsigned efxRings = 0;     // its encoders that do something (bit r * 8 + e), set by the host
     // KEYS (EDIT, pad 16; Peter 2026-12-23): pads 1-15 play the chromatic scale from C3 + 12 * keysOct
     // on the selected track (press = note on, release = off), Page up/down the octave
     bool keys = false;
@@ -135,6 +141,9 @@ public:
     int group() const { return track / 8; }
     // LED colours of the 16 pads and the 24 encoder rings, RGB 0..127
     struct Rgb { int r, g, b; };
+    // the effects' colours (the effects page, SEND 1 / 2, INSERT 1 / 2)
+    static constexpr Rgb kFx1Col = {0, 110, 127}, kFx2Col = {127, 0, 110};
+    static constexpr Rgb kIns1Col = {127, 80, 0}, kIns2Col = {40, 127, 0};
     void colours(const Status &st, Rgb pads[16], Rgb rings[24]) const;
     std::vector<Bytes> ledBytes(const Status &st) const;
 
@@ -142,6 +151,7 @@ private:
     double resendAt_ = -1.0;
     double now_ = 0.0;                 // the time of the last input
     int lastPad_ = -1;
+    bool efxHeld_ = false;     // Shift + DAW MIXER down: its release is not the end of a hold
     Out modeChange(Mode m);
     Out pad(int i, bool down);
     Out button(int cc, bool down);

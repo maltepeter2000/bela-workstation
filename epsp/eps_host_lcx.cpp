@@ -29,6 +29,7 @@ int tame(int d) {
     return d > 0 ? n : d < 0 ? -n : 0;
 }
 int amtStep(int d) { return d * (std::abs(d) >= 3 ? 2 : 1); }
+const std::string kMixAct = "@mix";
 std::vector<std::string> words(const std::string &s) {
     std::vector<std::string> w;
     std::string cur;
@@ -102,6 +103,9 @@ void Host::labelControls() {
     };
     if (!track && lcx_.cmdOpen) cmdLabels(label);
     else if (track && tsTrack_ >= 0) tsLabels(label);
+    else if (track && lcx_.efx)
+        for (int r = 0; r < 3; ++r)
+            for (int e = 0; e < 8; ++e) label(Lcx3::kEncoderTarget + r * 8 + e, efxName(r, e), efxText(r, e));
     else if (!track && lcx_.plugRows > 0) plugLabels(label);
     else for (int r = 0; r < 3; ++r)
         for (int e = 0; e < 8; ++e) {
@@ -155,6 +159,7 @@ void Host::showMenu() {
     const Track &T = tracks_[sel_];
     const std::string inst = T.sampler || T.plug ? T.name : "EMPTY";
     plugSurface();
+    if (lcx_.mode == Lcx3::Track && lcx_.efx) { efxShow(); return; }   // the effects page stays
     if (lcx_.mode == Lcx3::Track) {
         // the name view (Peter 2026-12-22): TRACK n, the name, the instrument (engine or plugin);
         // a turned control shows its value on its own display, a track pad brings this back
@@ -221,6 +226,11 @@ void Host::leds(bool force) {
                 if (T.ins[sl] && *insertDef(T.ins[sl]).param[p]) rings |= 1u << (16 + sl * 4 + p);
     }
     lcx_.settingRings = rings;
+    unsigned er = 0;                                 // the effects page: the encoders in use
+    if (lcx_.mode == Lcx3::Track && lcx_.efx)
+        for (int r = 0; r < 3; ++r)
+            for (int e = 0; e < 8; ++e) if (efxLive(r, e)) er |= 1u << (r * 8 + e);
+    lcx_.efxRings = er;
     unsigned live = 0xFFFFFFu;                       // EDIT: the effect cells without a function dark
     if (lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen && lcx_.plugRows == 0)
         for (int r = 0; r < 3; ++r)
@@ -452,6 +462,30 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
     return "NOT YET";
 }
 
+// FX EDIT cell i of the effect edited (fxM: the main effect or FX track fxSel_): one step;
+// name: its name. False: no parameter there.
+bool Host::fxParamStep(int i, int d, std::string &name) {
+    const std::vector<int> cells = fxCells();
+    const int k = i >= 0 && i < int(cells.size()) ? cells[size_t(i)] : -1;
+    FxMachine &m = fxM();
+    if (!m.loaded() || k < 0 || k >= int(m.params().size())) return false;
+    if (fxSel_ < 0 && fxMode_ >= 3) {                // a ROM effect edited becomes the bank effect
+        fxBank_ = fx_.m.block();
+        fxBankName_ = romFx_[size_t(fxMode_ - 3)].name;
+        fxBankFile_.clear();
+        fxMode_ = 2;
+        fxLoaded_ = fxBank_;
+    }
+    const auto &p = m.params()[size_t(k)];
+    const int span = p.hi - p.lo;
+    m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
+    if (fxSel_ < 0) { fxEdited_ = true; if (fxMode_ == 2) fxBankDirty_ = true; }
+    else fxt_[fxSel_].edited = true;                 // (kept as its work copy: eps_host_session)
+    changed();
+    name = p.name;
+    return true;
+}
+
 void Host::cell(int row, int enc, int d) {
     const LcxCell &c = lcx_.cell(row, enc);
     {   // tamed, but not the sample points
@@ -474,26 +508,7 @@ void Host::cell(int row, int enc, int d) {
         }
         val = cellText(c);
     } else if (c.kind == 'f') {
-        const std::vector<int> cells = fxCells();
-        const int i = std::atoi(c.target);
-        const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
-        FxMachine &m = fxM();
-        if (m.loaded() && k >= 0 && k < int(m.params().size())) {
-            if (fxSel_ < 0 && fxMode_ >= 3) {        // a ROM effect edited becomes the bank effect
-                fxBank_ = fx_.m.block();
-                fxBankName_ = romFx_[size_t(fxMode_ - 3)].name;
-                fxBankFile_.clear();
-                fxMode_ = 2;
-                fxLoaded_ = fxBank_;
-            }
-            const auto &p = m.params()[size_t(k)];
-            const int span = p.hi - p.lo;
-            m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
-            if (fxSel_ < 0) { fxEdited_ = true; if (fxMode_ == 2) fxBankDirty_ = true; }
-            else fxt_[fxSel_].edited = true;         // (kept as its work copy: eps_host_session)
-            changed();
-            name = p.name;
-        }
+        fxParamStep(std::atoi(c.target), d, name);
         val = cellText(c);
     } else if (c.kind == 'y') {
         val = fxSelect(c.target, d);
@@ -524,7 +539,7 @@ void Host::cell(int row, int enc, int d) {
     gfxCell(c, name, val);
 }
 
-void Host::mix(int row, int k, int d) {
+void Host::mix(int row, int k, int d, bool shift) {
     d = tame(d);
     const LcxCell &c = kLcxMixer[lcx_.mixPage].row[row];
     if (!c.kind) return;
@@ -552,6 +567,12 @@ void Host::mix(int row, int k, int d) {
     } else if (n == "fx") {
         T.fx = d > 0;
         val = T.fx ? "ON" : "OFF";
+    } else if ((n == "ins1" || n == "ins2") && shift) {   // Shift: the insert's share (MIX)
+        const int sl = n[3] - '1';
+        T.insmix[sl] = std::clamp(T.insmix[sl] + amtStep(d), 0, 127);
+        pop("T" + std::to_string(k + 1) + " " + c.name + " MIX", std::to_string(T.insmix[sl]));
+        changed();
+        return;
     } else if (n == "ins1" || n == "ins2") {         // INSERT 1 / 2: the type, with its preset
         const int sl = n[3] - '1';
         insSet(T, sl, T.ins[sl] + (d > 0 ? 1 : -1));
@@ -591,7 +612,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
     send(o.midi);
     for (const std::string &act : o.acts) {
         const auto w = words(act);
-        const std::string &a = w[0];
+        const bool shiftTurn = w[0] == "@mixs";      // Shift + a TRACK MODE encoder (INSERT: its MIX)
+        const std::string &a = shiftTurn ? kMixAct : w[0];
         const int n1 = w.size() > 1 ? std::atoi(w[1].c_str()) : 0;
         const int n2 = w.size() > 2 ? std::atoi(w[2].c_str()) : 0;
         const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
@@ -642,6 +664,23 @@ void Host::lcxDo(const Lcx3::Out &o) {
             { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
             select(n1);
         }
+        // the effects page (Shift + DAW MIXER): opened, another page, closed; its encoders
+        if (a == "@efx") {
+            std::lock_guard<std::mutex> g(mu_);
+            tsTrack_ = -1;
+            tcOpen_ = false;
+            if (lcx_.efx) efxShow(); else showMenu();
+            leds(false);
+            continue;
+        }
+        if (a == "@mix" && lcx_.mode == Lcx3::Track && lcx_.efx) {
+            std::lock_guard<std::mutex> g(mu_);
+            ctlTarget_ = Lcx3::kEncoderTarget + n1 * 8 + n2 % 8;
+            efxTurn(n1, n2 % 8, n3);
+            ctlTarget_ = -1;
+            continue;
+        }
+        if (a == "@tracksettings") lcx_.efx = 0;       // (the settings take the encoders)
         // TRACK MODE: settings open / a track command waiting
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
@@ -692,7 +731,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         ctlTarget_ = a == "@cell" || a == "@mix" || a == "@plug" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
                    : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
         if (a == "@cell") cell(n1, n2, n3);
-        else if (a == "@mix") mix(n1, n2, n3);
+        else if (a == "@mix") mix(n1, n2, n3, shiftTurn);
         else if (a == "@vol") {
             tracks_[size_t(n1)].vol = std::clamp(n2, 0, 127);
             changed();

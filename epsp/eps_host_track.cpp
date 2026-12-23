@@ -254,6 +254,7 @@ void Host::tcRun() {
     D.name = T.name; D.file = T.file; D.index = T.index;
     D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send); D.drive = T.drive;
     std::copy(&T.ins[0], &T.ins[0] + 2, D.ins);
+    std::copy(&T.insmix[0], &T.insmix[0] + 2, D.insmix);
     std::copy(&T.insp[0][0], &T.insp[0][0] + 8, &D.insp[0][0]);
     D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale;   // MIDI IN / OUT stay the target's
     changed();
