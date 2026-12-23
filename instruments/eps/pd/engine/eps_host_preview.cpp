@@ -79,7 +79,7 @@ void Host::previewPrepare() {
 // pad i: its note in the selected track's scale (from ROOT, C2-C4, and the keys' octave)
 int Host::padNoteOf(int pad) const {
     const Track &T = tracks_[sel_];
-    return scaleNote(T.scale, T.root, lcx_.keysOct, pad);
+    return scaleNote(T.scale, T.root, T.oct, pad);
 }
 
 void Host::keysColours() {

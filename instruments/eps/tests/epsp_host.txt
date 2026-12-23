@@ -335,16 +335,24 @@ lcx 191 79 65
 expect pop NO FILES
 lcx 191 77 65
 expect pop INST
-# TRACK MODE: Shift + pad 2 = settings of track 2 (R1 E3 trigger note), Shift + pad 2 closes
+# TRACK MODE: Shift + pad 2 = settings of track 2 (R1 E3 ENGINE, R2 E3 OCTAVE -3..+3), Shift + pad 2 closes
 lcx 182 30 1
 lcx 182 63 127
 lcx 176 38 127
 lcx 182 63 0
 expect title TRACK 2 SETTINGS
 lcx 191 79 65
-expect pop C4
-lcx 191 79 65
-expect pop C4
+expect popname ENGINE
+lcx 191 87 65
+expect pop +1
+lcx 191 87 65
+lcx 191 87 65
+lcx 191 87 65
+expect pop +3
+lcx 191 87 63
+lcx 191 87 63
+lcx 191 87 63
+expect pop 0
 lcx 182 63 127
 lcx 176 38 127
 lcx 182 63 0
@@ -411,17 +419,7 @@ lcx 176 47 127
 lcx 191 85 65
 wait 100
 picture ../build/epsp-env.pbm
-# Play in EDIT with TRIGGER NOTE = C4 (track 1; the last choice, ARP and CHORD are gone)
-lcx 182 30 1
-lcx 182 63 127
-lcx 176 37 127
-lcx 182 63 0
-lcx 191 79 65
-lcx 191 79 65
-expect pop C4
-lcx 182 63 127
-lcx 176 37 127
-lcx 182 63 0
+# Play in EDIT (track 1: its trigger note, C3)
 lcx 182 30 2
 lcx 176 42 127
 lcx 176 116 127

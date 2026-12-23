@@ -25,8 +25,12 @@
 namespace eps {
 
 namespace {
-const char *const kTs[10] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX",
-                             "ROOT", "SCALE"};   // row 2: the pads' notes (KEYS, held mode button)
+const char *const kTs[11] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX",
+                             "ROOT", "SCALE", "OCTAVE"};   // 8-10: the pads' notes (KEYS, held mode button)
+// the settings on the encoders (Peter 2026-12-23: TRIGGER NOTE off the surface, OCTAVE beside
+// ROOT and SCALE): row 1 E1-E7, row 2 E1-E3; -1 none (row 3: the inserts, 16-23)
+const int kTsRow1[8] = {0, 1, 3, 4, 5, 6, 7, -1}, kTsRow2[8] = {8, 9, 10, -1, -1, -1, -1, -1};
+int tsKey(int e) { return e < 8 ? kTsRow1[e] : e < 16 ? kTsRow2[e - 8] : e; }
 const char *const kTc[8] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
                             "SAVE BANK", "CREATE DIR"};
 bool nameEntry(int pick) { return pick == 3 || pick == 4 || pick == 6 || pick == 7; }
@@ -54,6 +58,7 @@ std::string Host::tsText(int e) {
         case 7: return T.fx ? "ON" : "OFF";
         case 8: return noteOct(60 + T.root);
         case 9: return scales()[std::clamp(T.scale, 0, kScaleCount - 1)].name;
+        case 10: return (T.oct > 0 ? "+" : "") + std::to_string(T.oct);
     }
     if (e >= 16 && e < 24) {                         // row 3: INSERT 1 (E1-E4), INSERT 2 (E5-E8)
         const int sl = (e - 16) / 4, p = (e - 16) % 4;
@@ -86,6 +91,8 @@ void Host::tsShow() {
 void Host::tsStep(int e, int d) {
     Track &T = tracks_[tsTrack_];
     const int s = d > 0 ? 1 : -1;
+    e = tsKey(e);
+    if (e < 0) return;
     switch (e) {
         case 0: T.channel = std::clamp(T.channel + s, 0, 16); break;
         case 1: T.mout = std::clamp(T.mout + s, 0, 16); break;
@@ -97,6 +104,7 @@ void Host::tsStep(int e, int d) {
         case 7: T.fx = s > 0; break;
         case 8: T.root = std::clamp(T.root + s, -12, 12); break;   // C2 .. C4 (Peter 2026-12-23)
         case 9: T.scale = std::clamp(T.scale + s, 0, kScaleCount - 1); break;
+        case 10: T.oct = std::clamp(T.oct + s, -3, 3); break;
         default: {
             if (e < 16 || e >= 24) return;
             const int sl = (e - 16) / 4, p = (e - 16) % 4;
@@ -115,7 +123,7 @@ void Host::tsStep(int e, int d) {
 // The labels of row 1 while the settings are open.
 void Host::tsLabels(const std::function<void(int, const std::string &, const std::string &)> &label) {
     for (int e = 0; e < 24; ++e) {
-        const int k = e < 8 ? e : e < 10 ? e : -1;   // row 1: 0-7, row 2: ROOT, SCALE
+        const int k = e < 16 ? tsKey(e) : -1;     // row 1, row 2 (ROOT, SCALE, OCTAVE)
         if (e >= 16) label(Lcx3::kEncoderTarget + e, tsName(e), tsText(e));   // row 3: the inserts
         else label(Lcx3::kEncoderTarget + e, k >= 0 ? kTs[k] : "-", k >= 0 ? tsText(k) : "");
     }
@@ -256,7 +264,7 @@ void Host::tcRun() {
     std::copy(&T.ins[0], &T.ins[0] + 2, D.ins);
     std::copy(&T.insmix[0], &T.insmix[0] + 2, D.insmix);
     std::copy(&T.insp[0][0], &T.insp[0][0] + 8, &D.insp[0][0]);
-    D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale;   // MIDI IN / OUT stay the target's
+    D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale; D.oct = T.oct;   // MIDI IN / OUT stay the target's
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));
 }

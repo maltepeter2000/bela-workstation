@@ -219,13 +219,14 @@ void Host::leds(bool force) {
     if (lcx_.keys || lcx_.holdKeys) keysColours();   // (the track's scale may have changed)
     unsigned rings = 0;                              // the track settings: the encoders in use
     if (tsTrack_ >= 0) {
-        rings = 0xFFu | 3u << 8;                     // row 1, row 2 ROOT / SCALE
+        rings = 0x7Fu | 7u << 8;                     // row 1 E1-E7, row 2 ROOT / SCALE / OCTAVE
         const Track &T = tracks_[tsTrack_];
         for (int sl = 0; sl < 2; ++sl)               // row 3: the inserts' parameters
             for (int p = 0; p < 4; ++p)
                 if (T.ins[sl] && *insertDef(T.ins[sl]).param[p]) rings |= 1u << (16 + sl * 4 + p);
     }
     lcx_.settingRings = rings;
+    lcx_.keysOct = tracks_[sel_].oct;                // the pads' octave: the selected track's
     unsigned er = 0;                                 // the effects page: the encoders in use
     if (lcx_.mode == Lcx3::Track && lcx_.efx)
         for (int r = 0; r < 3; ++r)
@@ -685,7 +686,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
-            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || n1 == 2 || (n1 == 1 && n2 % 8 < 2))) {
+            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || n1 == 2 || (n1 == 1 && n2 % 8 < 3))) {
                 ctlTarget_ = Lcx3::kEncoderTarget + n1 * 8 + n2 % 8;
                 tsStep(n1 * 8 + n2 % 8, n3);
                 ctlTarget_ = -1;
@@ -768,7 +769,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (!n1 && keysOn_) { if (Sampler *sp = tracks_[sel_].sampler.get()) sp->allNotesOff(); }
             keysOn_ = n1 != 0;
             keysColours();
-            pop("KEYS", keysOn_ ? "ON  " + noteOct(60 + tracks_[sel_].root + 12 * lcx_.keysOct) + " " +
+            pop("KEYS", keysOn_ ? "ON  " + noteOct(60 + tracks_[sel_].root + 12 * tracks_[sel_].oct) + " " +
                                       scales()[std::clamp(tracks_[sel_].scale, 0, kScaleCount - 1)].name
                                 : "OFF");
         } else if (a == "@hnote") {                  // a pad while the mode's button is held
@@ -776,6 +777,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
         } else if (a == "@key") {                    // a key of KEYS: its note in the track's scale
             keysNote(n1, n2 != 0);
         } else if (a == "@keysoct") {
+            tracks_[sel_].oct = std::clamp(n1, -3, 3);   // (Page: the track's OCTAVE)
+            changed();
             keysColours();
             pop("KEYS OCTAVE", noteOct(60 + tracks_[sel_].root + 12 * n1) + " ON PAD 1");
         } else if (a == "@trigger") {
