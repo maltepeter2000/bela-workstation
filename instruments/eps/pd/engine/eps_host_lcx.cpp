@@ -707,7 +707,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
                 tsStep(n1 * 8 + n2 % 8, n3);
                 ctlTarget_ = -1;
             }
-            else if (a == "@mix" && tcOpen_ && (tcPick_ == 3 || tcPick_ == 4 || tcPick_ == 6 || tcPick_ == 7) &&
+            else if (a == "@mix" && tcOpen_ && tcNaming() &&
                      (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
             else if (a == "@mix" && tcOpen_ && n1 == 0 && n2 % 8 == 0) tcTarget(n3);
             else if (a == "@mix") {}

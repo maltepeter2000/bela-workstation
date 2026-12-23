@@ -4,8 +4,11 @@
 //   importLayer       a layer of another instrument with its wavesamples, their data and its
 //                     pitch table: appended (LOAD LAYER ADD) or in place of a layer (REPLACE)
 //   layerAlone        a layer as an instrument of its own (the library's files)
-//   layerHash         its sound (data and parameters, not the names): the same layer found
-//                     twice in the library is written once
+//   layerHash         its sound (data and parameters, not the names)
+//   layerDataHash     its samples alone (what each wavesample plays, start to end): the layers
+//                     of a transwave instrument that play the same wave with another root key,
+//                     loop position, modulation or detune count as one (Peter 2026-12-23: the
+//                     library had them 6-8 times)
 #pragma once
 #include <cstdint>
 #include <string>
@@ -22,6 +25,7 @@ bool importLayer(Instrument &dst, const Instrument &src, int srcLayer, int at, i
 // the instrument keeps src's key range and transpose; named `name`
 bool layerAlone(const Instrument &src, int layer, const std::string &name, Instrument &out, std::string &err);
 uint64_t layerHash(const Instrument &in, int layer);
+uint64_t layerDataHash(const Instrument &in, int layer);
 // the sample words a layer brings (each wavesample with its own data, as importLayer copies)
 long layerWords(const Instrument &in, int layer);
 

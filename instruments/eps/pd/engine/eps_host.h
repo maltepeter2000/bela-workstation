@@ -256,6 +256,17 @@ private:
     int tsTrack_ = -1;                       // the track whose settings are open, -1 none
     bool tcOpen_ = false;
     int tcPick_ = 0, tcTo_ = -1;
+  public:
+    enum TrackCmd { kTcCopyTo, kTcDuplicate, kTcDeleteTrack, kTcRename, kTcSaveAs, kTcDeleteFile, kTcRenameFile,
+                    kTcSaveBank, kTcCreateDir, kTcTwLibrary, kTcCount };
+  private:
+    // a name being entered (RENAME, SAVE AS, RENAME FILE, SAVE BANK, CREATE DIR)
+    bool tcNaming() const {
+        return tcPick_ == kTcRename || tcPick_ == kTcSaveAs || tcPick_ == kTcRenameFile || tcPick_ == kTcSaveBank ||
+               tcPick_ == kTcCreateDir;
+    }
+    std::string renameDefault() const;          // RENAME FILE: the chosen item's name
+    bool renameChosen(const std::string &name, std::string &done, std::string &err);
     std::string tsText(int e);
     std::string tsName(int e);
     bool cellLive(const LcxCell &c);

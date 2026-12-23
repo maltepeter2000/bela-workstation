@@ -2,11 +2,13 @@
 //
 //   TW LIBRARY (track command 9, Play)  goes through every EFE and image of the library (not
 //       TRANSWAVES/, PERFS/, PLUGINS/, epsp-work, esp-cache) in the background and counts the
-//       layers whose wavesamples play as TRANSWAVE; the same layer found again (same data and
-//       points, eps_layerlib layerHash) counts once. Then "n TW, d TWICE / x MB  YES?": Play
-//       writes each as an instrument of its own, <library>/TRANSWAVES/<NAME>.efe (with its
-//       .epsx), named after the layer (an unnamed one: instrument name + layer number; the same
-//       name again: -2, -3 ...). Files written before with the same name are replaced.
+//       layers whose wavesamples play as TRANSWAVE; a layer whose samples were found before
+//       (eps_layerlib layerDataHash: the same wave, whatever its root key, loop position,
+//       modulation or detune: the layers of one transwave instrument) counts once, the first
+//       found is kept. Then "n TW, d TWICE / x MB  YES?": Play writes each as an instrument of
+//       its own, <library>/TRANSWAVES/<NAME>.efe (with its .epsx), named after the layer, an
+//       unnamed one after its wavesample, else instrument name + layer number (the same name
+//       again: -2, -3 ...). Files written before with the same name are replaced.
 //   LOAD LAYER (LAYER commands)  FILE: one of TRANSWAVES/, MODE: ADD (a new layer, at most 8)
 //       or REPLACE (in place of the layer edited, asked first): its wavesamples with their data,
 //       its pitch table; done at once (eps_layerlib importLayer).
@@ -124,9 +126,17 @@ struct Host::TwLib {
                     if (!disk.loadInstrument(*disk.instruments()[size_t(i)], in, err)) continue;
                     for (int l = 0; l < int(in.layers.size()); ++l) {
                         if (!layerIsTranswave(in, l)) continue;
-                        if (!seen.insert(layerHash(in, l)).second) { ++twice; continue; }
+                        if (!seen.insert(layerDataHash(in, l)).second) { ++twice; continue; }
                         std::string nm = trim(in.layers[size_t(l)].name);
-                        if (nm.empty() || nm == "UNNAMEDLAYER") nm = trim(in.name) + " " + std::to_string(l + 1);
+                        if (nm.empty() || nm == "UNNAMEDLAYER") {   // its wavesample's name, else the instrument's
+                            nm.clear();
+                            for (uint8_t k : in.layers[size_t(l)].keyMap) {
+                                if (!k || !in.waveSamples.count(k)) continue;
+                                nm = trim(in.waveSamples.at(k).name);
+                                break;
+                            }
+                            if (nm.empty() || nm == "UNNAMED WS") nm = trim(in.name) + " " + std::to_string(l + 1);
+                        }
                         nm = safeName(nm);
                         std::string key = nm;
                         for (char &c : key) c = char(std::toupper(static_cast<unsigned char>(c)));

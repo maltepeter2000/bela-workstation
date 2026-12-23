@@ -71,6 +71,19 @@ uint64_t layerHash(const Instrument &in, int layer) {
     return f.h;
 }
 
+uint64_t layerDataHash(const Instrument &in, int layer) {
+    Fnv f;
+    for (int w : layerWs(in, layer)) {
+        const WaveSample &s = in.waveSamples.at(w);
+        const WaveSample *o = in.pcmOwner(s);
+        if (!o || o->pcm.empty()) continue;
+        const size_t a = std::min<size_t>(s.sampleStart, o->pcm.size()), b = std::min<size_t>(size_t(s.sampleEnd) + 1, o->pcm.size());
+        if (b > a) f.add(o->pcm.data() + a, (b - a) * sizeof(int16_t));
+        f.num(-1);                                   // (between the wavesamples)
+    }
+    return f.h;
+}
+
 bool importLayer(Instrument &dst, const Instrument &src, int srcLayer, int at, int &selLayer, int &selWs,
                  std::string &err) {
     if (srcLayer < 0 || srcLayer >= int(src.layers.size())) { err = "NO LAYER"; return false; }

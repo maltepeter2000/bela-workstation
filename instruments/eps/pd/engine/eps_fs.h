@@ -68,6 +68,10 @@ public:
     bool makeDir(uint32_t dirBlock, const std::string &name, int &slot, std::string &err);
     // Delete the file in a slot (its blocks are freed); a directory only when it is empty.
     bool deleteFile(uint32_t dirBlock, int slot, std::string &err);
+    // The entry in a slot named anew (an Ensoniq name: 12 characters); refused when another entry
+    // of the directory has that name (exists = true). A folder: the parent entries of its own
+    // folders name it too (as makeDir writes them).
+    bool renameEntry(uint32_t dirBlock, int slot, const std::string &name, bool &exists, std::string &err);
 
 private:
     bool readBlock(uint32_t b, uint8_t *p);

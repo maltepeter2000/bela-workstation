@@ -798,6 +798,7 @@ lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
+lcx 176 118 127
 lcx 182 63 0
 expect shown SAVE BANK
 expect value BANK          PLAY
@@ -818,6 +819,7 @@ lcx 176 38 127
 expect value EPS
 browse $LIB/test.img
 lcx 182 63 127
+lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
@@ -1136,6 +1138,7 @@ lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
 lcx 176 118 127
+lcx 176 118 127
 lcx 182 63 0
 expect shown TW LIBRARY
 lcx 176 116 127
@@ -1176,3 +1179,39 @@ expect value TEST SYNTH
 lcx 176 38 127
 lcx 176 102 127
 expect value AFOLDER/
+# RENAME FILE (track command 7): the browser's choice named anew, the name entered as RENAME:
+# an EFE (file, header, instrument), a folder in an image (its entry)
+lcx 182 30 1
+browse $LIB/TRANSWAVES LAYER_C.EFE
+lcx 182 63 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 182 63 0
+expect shown RENAME FILE
+expect value LAYER C       PLAY
+lcx 191 77 65
+lcx 176 116 127
+expect title RENAMED
+expect shown MAYER C
+browse $LIB/TRANSWAVES MAYER_C.EFE
+browse $LIB/test.img NEW DIR/
+lcx 182 63 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 182 63 0
+expect value NEW DIR       PLAY
+lcx 191 77 65
+lcx 176 116 127
+expect title RENAMED
+expect shown OEW DIR
+browse $LIB/test.img OEW DIR/

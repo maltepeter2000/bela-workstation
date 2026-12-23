@@ -132,6 +132,12 @@ int main() {
         b.waveSamples[2].pcm[100] ^= 1;
         CHECK(layerHash(a, 1) != layerHash(b, 1));
         CHECK(layerHash(a, 0) != layerHash(a, 1));
+        // the data alone: another root key, loop and modulation, a detune is the same wave
+        Instrument c = source();
+        c.waveSamples[2].rootNote = 48; c.waveSamples[2].fineTune = 3; c.waveSamples[2].loopStart = 512;
+        c.waveSamples[2].waveModRaw[0] = 10; c.layers[1].velocityHigh = 100;
+        CHECK(layerHash(a, 1) != layerHash(c, 1) && layerDataHash(a, 1) == layerDataHash(c, 1));
+        CHECK(layerDataHash(a, 0) != layerDataHash(a, 1) && layerDataHash(a, 1) != layerDataHash(b, 1));
     }
     std::printf(fails ? "test_layerlib: %d failed\n" : "test_layerlib: ok\n", fails);
     return fails ? 1 : 0;

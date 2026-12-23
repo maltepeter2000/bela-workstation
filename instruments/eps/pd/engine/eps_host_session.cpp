@@ -25,6 +25,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <dirent.h>
 #include <fstream>
 #include <map>
 #include <sys/stat.h>
@@ -632,6 +633,177 @@ bool Host::deleteChosen(std::string &what, std::string &err) {
     const int was = pick_;
     listDir();
     pick_ = std::clamp(was, 0, int(items_.size()) - 1);
+    return true;
+}
+
+// RENAME FILE: the name the entry starts with (the chosen item's, without "/", " (BANK)", ".EFE")
+std::string Host::renameDefault() const {
+    if (pick_ < 0 || pick_ >= int(items_.size())) return "";
+    std::string n = items_[size_t(pick_)].name;
+    auto cut = [&](const std::string &tail) {
+        if (n.size() >= tail.size()) {
+            std::string t = n.substr(n.size() - tail.size());
+            for (char &c : t) c = char(std::toupper(static_cast<unsigned char>(c)));
+            if (t == tail) n.resize(n.size() - tail.size());
+        }
+    };
+    cut("/");
+    cut(" (BANK)");
+    cut(".EFE");
+    std::replace(n.begin(), n.end(), '_', ' ');      // (file names hold the spaces as _)
+    return n;
+}
+
+// RENAME FILE (lock held): the browser's choice named anew.
+//   an EFE (an instrument, a bank, an effect): the file, the name in its header (and in the
+//       instrument), its .epsx; tracks that play it follow
+//   an instrument in an image: its entry and the name in the instrument; a bank, a folder in an
+//       image: the entry
+//   a library folder: the folder (tracks with files in it follow); a performance: the .PRF and its
+//       copies (<NAME>.*), the paths in it
+bool Host::renameChosen(const std::string &name0, std::string &done, std::string &err) {
+    if (pick_ < 0 || pick_ >= int(items_.size())) { err = "NOTHING CHOSEN"; return false; }
+    const Item it = items_[size_t(pick_)];
+    const std::string nm = ensoniqName(name0);
+    if (nm.empty()) { err = "NO NAME"; return false; }
+    std::string img, sub;
+    const bool plugOrPerfDir = it.path == perfRoot() || it.path.compare(0, plugRoot().size(), plugRoot()) == 0;
+    auto follow = [&](const std::string &from, const std::string &to, bool prefix) {   // tracks' files
+        for (int k = 0; k < kTracks; ++k) {
+            Track &T = tracks_[k];
+            if (T.file == from || (prefix && T.file.compare(0, from.size() + 1, from + "/") == 0)) {
+                T.file = to + T.file.substr(from.size());
+                changed();
+            }
+            if (prefix && (T.bdir == from || T.bdir.compare(0, from.size() + 1, from + "/") == 0)) T.bdir = to + T.bdir.substr(from.size());
+        }
+    };
+    auto exists = [](const std::string &p) { struct stat st; return stat(p.c_str(), &st) == 0; };
+    if (it.kind == 'U' || it.kind == 'Q' || it.kind == 'R' || plugOrPerfDir || (it.kind == 'P' && it.path.empty())) {
+        err = "NOT THIS ONE";
+        return false;
+    }
+    if (it.kind == 'I' || (it.kind == 'B' && lowerExt(it.path) != "efe") || (it.kind == 'D' && imgSplit(it.path, img, sub))) {
+        std::string entry;
+        if (it.kind == 'I') {
+            img = it.path;
+            if (!writableImage(img, it.index, entry)) { err = "IMAGE NOT WRITABLE"; return false; }
+        } else if (it.kind == 'B') {
+            img = it.path;
+            Disk d;
+            if (!d.open(img, err)) return false;
+            if (it.index < 0 || it.index >= int(d.files().size())) { err = "NO BANK"; return false; }
+            entry = d.files()[size_t(it.index)].path;
+            if (!imageWritable(img)) { err = "IMAGE NOT WRITABLE"; return false; }
+        } else {
+            entry = sub;
+            if (!imageWritable(img)) { err = "IMAGE NOT WRITABLE"; return false; }
+        }
+        std::vector<uint8_t> data;                   // an instrument: its own name too
+        if (it.kind == 'I') {
+            Disk d;
+            Instrument in;
+            const auto l = d.open(img, err) ? d.instruments() : std::vector<const DirEntry *>();
+            if (it.index < 0 || it.index >= int(l.size()) || !d.loadInstrument(*l[size_t(it.index)], in, err)) return false;
+            in.name = nm;
+            if (!encodeInstrument(in, data, err)) return false;
+        }
+        ImageEdit ed;
+        if (!ed.open(img, err)) return false;
+        Volume &v = ed.volume();
+        uint32_t dir = 0;
+        if (!v.dirOfPath(parentOf(entry), false, dir, err)) return false;
+        const auto held = imgHold(img);
+        bool there = false;
+        if (!v.renameEntry(dir, slotOf(entry), nm, there, err)) { if (there) err = nm + " EXISTS"; return false; }
+        int slot = -1;
+        if (!data.empty() && !v.writeFile(dir, nm, kInstrument, data, slotOf(entry), slot, there, err)) return false;
+        if (!ed.commit(err)) return false;
+        imgFollow(img, held);
+        for (const auto &h : held)                   // tracks playing it: its new name
+            if (it.kind == 'I' && h.second == entry) {
+                Track &T = tracks_[h.first];
+                const bool clean = T.sampler && instHash(T.sampler->instrument()) == T.cleanHash;
+                T.name = nm;
+                if (T.sampler) {
+                    T.sampler->editInstrument().name = nm;
+                    if (clean) T.cleanHash = instHash(T.sampler->instrument());
+                }
+            }
+    } else if ((it.kind == 'F' || it.kind == 'B') && lowerExt(it.path) == "efe") {
+        const std::string dirp = it.path.substr(0, it.path.find_last_of('/'));
+        const std::string to = dirp + "/" + fileSafe(nm) + ".efe";
+        if (to != it.path && exists(to)) { err = fileSafe(nm) + ".EFE EXISTS"; return false; }
+        std::ifstream f(it.path, std::ios::binary);
+        std::vector<uint8_t> all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        if (all.size() < 512 || all[0] != 0x0d) { err = "NOT AN EFE"; return false; }
+        const int type = all[0x32];
+        std::vector<uint8_t> data(all.begin() + 512, all.end());
+        if (type == kInstrument) {                   // the instrument's own name too
+            Instrument in;
+            if (!parseInstrumentFile(data.data(), data.size(), nm, in, err)) return false;
+            in.name = nm;
+            if (!encodeInstrument(in, data, err)) return false;
+        }
+        const std::string tmp = to + ".new";
+        if (!writeEfe(tmp, nm, type, data, err)) return false;
+        if (std::rename(tmp.c_str(), to.c_str()) != 0) { std::remove(tmp.c_str()); err = "CANNOT WRITE"; return false; }
+        if (to != it.path) {
+            std::remove(it.path.c_str());
+            if (exists(it.path + ".epsx")) std::rename((it.path + ".epsx").c_str(), (to + ".epsx").c_str());
+            follow(it.path, to, false);
+        }
+        for (int k = 0; k < kTracks; ++k) {          // tracks playing it: its new name
+            Track &T = tracks_[k];
+            if (T.file != to || !T.sampler || type != kInstrument) continue;
+            const bool clean = instHash(T.sampler->instrument()) == T.cleanHash;
+            T.name = nm;
+            T.sampler->editInstrument().name = nm;
+            if (clean) T.cleanHash = instHash(T.sampler->instrument());
+        }
+    } else if (it.kind == 'D' && isDirPath(it.path)) {   // a library folder
+        const std::string to = it.path.substr(0, it.path.find_last_of('/')) + "/" + nm;
+        if (exists(to)) { err = nm + " EXISTS"; return false; }
+        if (std::rename(it.path.c_str(), to.c_str()) != 0) { err = "CANNOT RENAME"; return false; }
+        follow(it.path, to, true);
+        if (dir_.compare(0, it.path.size(), it.path) == 0) dir_ = to + dir_.substr(it.path.size());
+    } else if (it.kind == 'P') {                     // a performance and its copies
+        const std::string old = baseOf(it.path).substr(0, baseOf(it.path).size() - 4);   // (.PRF)
+        std::string up = nm;
+        for (char &c : up) if (c == ' ') c = '_';
+        if (exists(perfDir() + "/" + up + ".PRF")) { err = nm + " EXISTS"; return false; }
+        std::ifstream f(it.path);
+        std::stringstream b;
+        b << f.rdbuf();
+        std::string text = b.str();
+        const std::string from = perfDir() + "/" + old + ".", into = perfDir() + "/" + up + ".";
+        for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + into.size()))
+            text.replace(at, from.size(), into);
+        if (DIR *d = opendir(perfDir().c_str())) {   // its copies: <OLD>.T3.efe ...
+            std::vector<std::string> mine;
+            while (dirent *e = readdir(d)) {
+                const std::string n = e->d_name;
+                if (n.compare(0, old.size() + 1, old + ".") == 0 && n != old + ".PRF") mine.push_back(n);
+            }
+            closedir(d);
+            for (const std::string &n : mine)
+                std::rename((perfDir() + "/" + n).c_str(), (perfDir() + "/" + up + n.substr(old.size())).c_str());
+        }
+        std::ofstream(perfDir() + "/" + up + ".PRF") << text;
+        std::remove(it.path.c_str());
+    } else {
+        err = "NOT THIS ONE";
+        return false;
+    }
+    done = nm;
+    listDir();
+    for (size_t i = 0; i < items_.size(); ++i) {     // the browser on the renamed one
+        std::string n = items_[i].name;
+        if (n.size() && n.back() == '/') n.pop_back();
+        std::string u = n;
+        for (char &c : u) c = char(std::toupper(static_cast<unsigned char>(c)));
+        if (u == nm || u == nm + " (BANK)" || u == fileSafe(nm) + ".EFE" || n == nm) { pick_ = int(i); break; }
+    }
     return true;
 }
 

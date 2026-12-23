@@ -12,7 +12,9 @@
 //                      the instrument's name), SAVE AS (a name as RENAME: a new file in the folder
 //                      the instrument came from, inside a raw image into the image), DELETE FILE
 //                      (what the browser has chosen: an instrument or an empty folder in an image,
-//                      an EFE file), SAVE BANK (tracks 1-8 as a bank into the browser's folder,
+//                      an EFE file), RENAME FILE (the browser's choice named anew: an EFE with
+//                      the instrument in it, an instrument, bank or folder in an image, a
+//                      library folder, a performance; eps_host_session.cpp), SAVE BANK (tracks 1-8 as a bank into the browser's folder,
 //                      the name as RENAME; eps_host_bank.cpp), CREATE DIR (a folder there, named
 //                      so), TW LIBRARY (every transwave layer of the library as its own EFE in
 //                      TRANSWAVES/, counted first: eps_host_twlib.cpp); Play runs it.
@@ -32,9 +34,8 @@ const char *const kTs[11] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "V
 // ROOT and SCALE): row 1 E1-E7, row 2 E1-E3; -1 none (row 3: the inserts, 16-23)
 const int kTsRow1[8] = {0, 1, 3, 4, 5, 6, 7, -1}, kTsRow2[8] = {8, 9, 10, -1, -1, -1, -1, -1};
 int tsKey(int e) { return e < 8 ? kTsRow1[e] : e < 16 ? kTsRow2[e - 8] : e; }
-const char *const kTc[9] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
-                            "SAVE BANK", "CREATE DIR", "TW LIBRARY"};
-bool nameEntry(int pick) { return pick == 3 || pick == 4 || pick == 6 || pick == 7; }
+const char *const kTc[Host::kTcCount] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
+                                         "RENAME FILE", "SAVE BANK", "CREATE DIR", "TW LIBRARY"};
 }  // namespace
 
 std::string Host::tsText(int e) {
@@ -135,7 +136,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 
 void Host::tcNext() {
     tcAsk_ = -1;
-    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 9 : 0;
+    tcPick_ = tcOpen_ ? (tcPick_ + 1) % kTcCount : 0;
     tcName_.clear();
     tcOpen_ = true;
     if (tcTo_ < 0) tcTo_ = (sel_ + 1) % kTracks;
@@ -144,13 +145,14 @@ void Host::tcNext() {
 
 void Host::tcShow() {
     std::string v = "PLAY = RUN";
-    if (tcPick_ == 0) v = "TO TRACK " + std::to_string(tcTo_ + 1) + "  PLAY";
-    if (tcPick_ == 5)                                // the browser's choice
+    if (tcPick_ == kTcCopyTo) v = "TO TRACK " + std::to_string(tcTo_ + 1) + "  PLAY";
+    if (tcPick_ == kTcDeleteFile)                    // the browser's choice
         v = (pick_ >= 0 && pick_ < int(items_.size()) ? items_[size_t(pick_)].name : std::string("NOTHING")) + "  PLAY";
-    if (nameEntry(tcPick_)) {
+    if (tcNaming()) {
         if (tcName_.empty()) {                       // the instrument's name (the bank's, NEW DIR), padded to 12
-            tcName_ = tcPick_ == 6 ? (bankName_.empty() ? std::string("BANK") : bankName_)
-                    : tcPick_ == 7 ? std::string("NEW DIR") : tracks_[sel_].name;
+            tcName_ = tcPick_ == kTcSaveBank ? (bankName_.empty() ? std::string("BANK") : bankName_)
+                    : tcPick_ == kTcCreateDir ? std::string("NEW DIR")
+                    : tcPick_ == kTcRenameFile ? renameDefault() : tracks_[sel_].name;
             tcName_.resize(12, ' ');
         }
         v = tcName_ + "  PLAY";
@@ -179,7 +181,7 @@ void Host::tcTarget(int d) {
 // Play: run it (with the lock held).
 void Host::tcRun() {
     Track &T = tracks_[sel_];
-    if (tcPick_ == 8) {                              // TW LIBRARY: counted in the background, then asked
+    if (tcPick_ == kTcTwLibrary) {                   // TW LIBRARY: counted in the background, then asked
         tcOpen_ = false;
         twStart();
         return;
@@ -187,8 +189,8 @@ void Host::tcRun() {
     // DELETE TRACK, and COPY TO onto a track that holds something: asked first
     const int to0 = std::clamp(tcTo_, 0, kTracks - 1);
     std::string q;
-    if (tcPick_ == 2 && (T.sampler || T.plug)) q = "DELETE TRACK " + std::to_string(sel_ + 1) + "?";
-    if (tcPick_ == 0 && to0 != sel_ && T.sampler && (tracks_[to0].sampler || tracks_[to0].plug))
+    if (tcPick_ == kTcDeleteTrack && (T.sampler || T.plug)) q = "DELETE TRACK " + std::to_string(sel_ + 1) + "?";
+    if (tcPick_ == kTcCopyTo && to0 != sel_ && T.sampler && (tracks_[to0].sampler || tracks_[to0].plug))
         q = "REPLACE TRACK " + std::to_string(to0 + 1) + "?";
     if (!q.empty() && tcAsk_ != tcPick_) {
         tcAsk_ = tcPick_;
@@ -197,7 +199,7 @@ void Host::tcRun() {
     }
     tcAsk_ = -1;
     tcOpen_ = false;
-    if (tcPick_ == 3) {                              // RENAME: the instrument (saved with SAVE)
+    if (tcPick_ == kTcRename) {                      // RENAME: the instrument (saved with SAVE)
         std::string n = tcName_;
         while (!n.empty() && n.back() == ' ') n.pop_back();
         tcName_.clear();
@@ -208,7 +210,7 @@ void Host::tcRun() {
         show("TRACK " + std::to_string(sel_ + 1), "RENAMED", n);
         return;
     }
-    if (tcPick_ == 4) {                              // SAVE AS: a new file named so
+    if (tcPick_ == kTcSaveAs) {                      // SAVE AS: a new file named so
         std::string n = tcName_;
         while (!n.empty() && n.back() == ' ') n.pop_back();
         tcName_.clear();
@@ -219,31 +221,41 @@ void Host::tcRun() {
         say("saved " + T.name + " " + where);
         return;
     }
-    if (tcPick_ == 5) {                              // DELETE FILE: the browser's choice
+    if (tcPick_ == kTcRenameFile) {                  // RENAME FILE: the browser's choice
+        std::string n = tcName_, done, err;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        tcName_.clear();
+        if (n.empty()) { pop("RENAME FILE", "NO NAME"); return; }
+        if (!renameChosen(n, done, err)) { show("RENAME FILE", "FAILED", err); return; }
+        show("RENAMED", done, "");
+        say("renamed " + done);
+        return;
+    }
+    if (tcPick_ == kTcDeleteFile) {                  // DELETE FILE: the browser's choice
         std::string what, err;
         if (!deleteChosen(what, err)) { show("DELETE " + what, "FAILED", err); return; }
         show("DELETED", what, "");
         say("deleted " + what);
         return;
     }
-    if (tcPick_ == 6 || tcPick_ == 7) {              // SAVE BANK / CREATE DIR: in the browser's folder
+    if (tcPick_ == kTcSaveBank || tcPick_ == kTcCreateDir) {   // SAVE BANK / CREATE DIR: in the browser's folder
         std::string n = tcName_, done, err;
         while (!n.empty() && n.back() == ' ') n.pop_back();
         tcName_.clear();
-        const bool ok = tcPick_ == 6 ? bankSave(n, done, err) : createDir(n, done, err);
+        const bool ok = tcPick_ == kTcSaveBank ? bankSave(n, done, err) : createDir(n, done, err);
         if (!ok) { show(kTc[tcPick_], "FAILED", err); return; }
-        show(tcPick_ == 6 ? "BANK SAVED" : "DIR CREATED", done, err);
-        say(std::string(tcPick_ == 6 ? "saved bank " : "created ") + done + (err.empty() ? "" : " " + err));
+        show(tcPick_ == kTcSaveBank ? "BANK SAVED" : "DIR CREATED", done, err);
+        say(std::string(tcPick_ == kTcSaveBank ? "saved bank " : "created ") + done + (err.empty() ? "" : " " + err));
         return;
     }
-    if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start
+    if (tcPick_ == kTcDeleteTrack) {                 // DELETE: empty, settings as at the start
         trackReset(sel_);
         changed();
         show("TRACK " + std::to_string(sel_ + 1), "DELETED", "EMPTY");
         return;
     }
     int to = tcTo_;
-    if (tcPick_ == 1) {                              // DUPLICATE: the next empty track
+    if (tcPick_ == kTcDuplicate) {                   // DUPLICATE: the next empty track
         to = -1;
         for (int i = 1; i < kTracks && to < 0; ++i)
             if (!tracks_[(sel_ + i) % kTracks].sampler) to = (sel_ + i) % kTracks;
