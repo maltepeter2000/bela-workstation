@@ -270,7 +270,8 @@ Lcx3::Out Lcx3::encoder(int row, int enc, int delta) {
         return o;
     }
     if (cell(row, enc).kind == 0) return o;
-    o.acts.push_back("@cell " + num(row) + " " + num(enc) + " " + num(delta));
+    // Shift: the fine value (sample and loop points: single samples; Peter 2026-12-23)
+    o.acts.push_back(std::string(shift ? "@cells " : "@cell ") + num(row) + " " + num(enc) + " " + num(delta));
     return o;
 }
 

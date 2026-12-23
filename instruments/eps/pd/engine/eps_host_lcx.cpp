@@ -29,7 +29,7 @@ int tame(int d) {
     return d > 0 ? n : d < 0 ? -n : 0;
 }
 int amtStep(int d) { return d * (std::abs(d) >= 3 ? 2 : 1); }
-const std::string kMixAct = "@mix";
+const std::string kMixAct = "@mix", kCellAct = "@cell";
 std::vector<std::string> words(const std::string &s) {
     std::vector<std::string> w;
     std::string cur;
@@ -488,8 +488,20 @@ bool Host::fxParamStep(int i, int d, std::string &name) {
     return true;
 }
 
-void Host::cell(int row, int enc, int d) {
+void Host::cell(int row, int enc, int d, bool fine) {
     const LcxCell &c = lcx_.cell(row, enc);
+    if (fine && c.kind == 'e') {                     // Shift: a point's FINE (one sample a step)
+        const int id = Editor::find(c.target);
+        const int fid = id >= 0 && kEditParams[id].scope == 'p' ? Editor::find((std::string(c.target) + "f").c_str()) : -1;
+        Instrument *in = editInstrument();
+        if (fid >= 0 && in) {
+            editor_.step(*in, fid, d, std::abs(d) >= 3);
+            const std::string nm = std::string(c.name) + " FINE", val = editor_.text(*in, fid);
+            pop(nm, val);
+            gfxCell(c, nm, val);
+            return;
+        }
+    }
     {   // tamed, but not the sample points
         const int pid = c.kind == 'e' ? Editor::find(c.target) : -1;
         const char sc = pid >= 0 ? kEditParams[pid].scope : 0;
@@ -615,7 +627,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
     for (const std::string &act : o.acts) {
         const auto w = words(act);
         const bool shiftTurn = w[0] == "@mixs";      // Shift + a TRACK MODE encoder (INSERT: its MIX)
-        const std::string &a = shiftTurn ? kMixAct : w[0];
+        const bool shiftCell = w[0] == "@cells";     // Shift + an EDIT encoder (points: FINE)
+        const std::string &a = shiftTurn ? kMixAct : shiftCell ? kCellAct : w[0];
         const int n1 = w.size() > 1 ? std::atoi(w[1].c_str()) : 0;
         const int n2 = w.size() > 2 ? std::atoi(w[2].c_str()) : 0;
         const int n3 = w.size() > 3 ? std::atoi(w[3].c_str()) : 0;
@@ -728,7 +741,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if (!free) g.lock();
         ctlTarget_ = a == "@cell" || a == "@mix" || a == "@plug" ? Lcx3::kEncoderTarget + n1 * 8 + n2 % 8
                    : a == "@vol" || a == "@fader" ? Lcx3::kFaderTarget + n1 % 8 : -1;
-        if (a == "@cell") cell(n1, n2, n3);
+        if (a == "@cell") cell(n1, n2, n3, shiftCell);
         else if (a == "@mix") mix(n1, n2, n3, shiftTurn);
         else if (a == "@vol") {
             tracks_[size_t(n1)].vol = std::clamp(n2, 0, 127);

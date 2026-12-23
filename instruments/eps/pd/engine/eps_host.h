@@ -38,6 +38,14 @@
 
 namespace eps {
 
+// The encoders' speed (Peter 2026-12-22 / 23): the device sends a bigger delta the faster it
+// turns; one detent is one step, fast two, very fast three (parameters, commands, settings).
+inline int encTame(int d) {
+    const int a = d < 0 ? -d : d;
+    const int n = a <= 2 ? 1 : a <= 5 ? 2 : 3;
+    return d > 0 ? n : d < 0 ? -n : 0;
+}
+
 struct Bank;                                 // eps_bank.h
 
 // the extension file (.epsx) of an instrument inside an image (eps_host_session.cpp)
@@ -463,7 +471,7 @@ private:
     void showLegend(int row);
     void leds(bool force);
     void fit();
-    void cell(int row, int enc, int d);
+    void cell(int row, int enc, int d, bool fine = false);
     void mix(int row, int track, int d, bool shift = false);
     std::string macro(const std::string &m, int d, std::string &name);
     std::string cellText(const LcxCell &c);

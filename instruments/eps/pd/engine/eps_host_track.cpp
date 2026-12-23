@@ -89,6 +89,7 @@ void Host::tsShow() {
 }
 
 void Host::tsStep(int e, int d) {
+    d = encTame(d);
     Track &T = tracks_[tsTrack_];
     const int s = d > 0 ? 1 : -1;
     e = tsKey(e);

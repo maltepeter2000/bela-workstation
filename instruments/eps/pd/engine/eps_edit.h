@@ -21,6 +21,11 @@ public:
     int layer = 0, ws = 1, env = 2;
     bool follow = true;     // select the wavesample under the last key played
     bool zeroCross = true;  // sample and loop points snap to zero crossings
+    // Edits per layer, as the EPS (Peter 2026-12-23; the native host sets it): a wavesample or
+    // envelope parameter changes in every wavesample of the layer: numbers by the same step
+    // (their differences stay), choices (lists, sources) to the same value. Per wavesample still:
+    // the key range, the root key, the sample and loop points (each its own sample).
+    bool allWs = false;
 
     static int find(const char *name);           // -1 = no such parameter
     // Clamp the selection to what the instrument has (after a load).
@@ -37,7 +42,7 @@ public:
     std::string text(Instrument &in, int id) const;   // one word
     void set127(Instrument &in, int id, double v);    // change the instrument
     // Relative (an encoder): d steps in the parameter's own units; a sample or loop point
-    // moves 1/512 of the sample per step (fine: one sample), fast: four times as far.
+    // moves 1/128 of the sample per step (fine: one sample), fast: four times as far.
     void step(Instrument &in, int id, int d, bool fast = false);
 
     // The selection as text: "A0-A3 root B2 25000Hz 51208" (spaces as '_').
@@ -51,6 +56,7 @@ private:
     WaveSample *wsP(Instrument &in) const;
     Envelope *envP(Instrument &in) const;
     uint32_t point(const WaveSample &w, int i) const;
+    void setOne(Instrument &in, int id, int v);   // the selected wavesample only
     void setPoint(Instrument &in, WaveSample &w, int i, int64_t pos);
     uint32_t anchor_[5] = {0, 0, 0, 0, 0};        // coarse position of each point (4: loop position)
 };

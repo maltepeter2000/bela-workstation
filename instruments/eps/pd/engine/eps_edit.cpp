@@ -199,6 +199,24 @@ int Editor::value(Instrument &in, int id) const {
 
 void Editor::setValue(Instrument &in, int id, int v) {
     const EditParam &p = kEditParams[id];
+    const bool own = !std::strcmp(p.name, "w_keylo") || !std::strcmp(p.name, "w_keyhi") || !std::strcmp(p.name, "w_root");
+    if (!allWs || own || (p.scope != 'w' && p.scope != 'e') || !wsP(in)) { setOne(in, id, v); return; }
+    const int old = value(in, id);
+    setOne(in, id, v);
+    const bool same = std::strchr(p.kind, '|') || !std::strcmp(p.kind, "src") || !std::strcmp(p.kind, "range") ||
+                      !std::strcmp(p.kind, "bend");          // a choice: the same everywhere
+    const int was = ws;
+    for (int w : layerWaveSamples(in)) {
+        if (w == was) continue;
+        ws = w;
+        if (!wsP(in)) continue;
+        setOne(in, id, same ? v : std::clamp(value(in, id) + (v - old), p.lo, p.hi));
+    }
+    ws = was;
+}
+
+void Editor::setOne(Instrument &in, int id, int v) {
+    const EditParam &p = kEditParams[id];
     if (p.scope == 'm') {
         int &mask = p.index < 4 ? in.patches[p.index] : in.keyUpLayers;
         mask = v ? (mask | (1 << layer)) : (mask & ~(1 << layer));
@@ -252,7 +270,8 @@ void Editor::step(Instrument &in, int id, int d, bool fast) {
         const size_t n = pcmOf(in, *w).size();
         if (n < 4) return;
         const int i = p.index;
-        const int64_t by = p.scope == 'p' ? std::max<int64_t>(1, int64_t(n) / 512) : 1;
+        // coarse 1/128 of the sample a step (Peter 2026-12-23: 1/512 far too slow), fine one sample
+        const int64_t by = p.scope == 'p' ? std::max<int64_t>(1, int64_t(n) / 128) : 1;
         setPoint(in, *w, i, int64_t(point(*w, i)) + int64_t(d) * by * mul);
         for (int j = 0; j < 5; ++j) anchor_[j] = point(*w, j);
         return;

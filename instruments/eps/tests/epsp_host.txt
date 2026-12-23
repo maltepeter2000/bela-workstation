@@ -1054,3 +1054,13 @@ lcx 182 63 127
 lcx 191 85 63
 lcx 182 63 0
 expect popname T1 INSERT 1 MIX
+# SAMPLE END (WAVE R1 E3): Shift + the encoder = FINE (one sample a step)
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 176 40 127
+expect shown WAVE
+lcx 191 79 65
+lcx 182 63 127
+lcx 191 79 65
+lcx 182 63 0
+expect popname SAMPLE END FINE
