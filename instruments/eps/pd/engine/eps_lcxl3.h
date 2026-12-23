@@ -80,6 +80,9 @@ public:
     // TRACK MODE with a track's settings open (Shift + pad): only the encoders in use lit (bit
     // r * 8 + e; Peter 2026-12-23), set by the host; 0 the mixer's rows
     unsigned settingRings = 0;
+    // EDIT: the cells that do something now (bit r * 8 + e), set by the host: FX EDIT only as
+    // many as the effect has parameters, FX TRACK by its effect's type (Peter 2026-12-23)
+    unsigned liveCells = 0xFFFFFFu;
     // KEYS (EDIT, pad 16; Peter 2026-12-23): pads 1-15 play the chromatic scale from C3 + 12 * keysOct
     // on the selected track (press = note on, release = off), Page up/down the octave
     bool keys = false;

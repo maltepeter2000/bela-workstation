@@ -147,6 +147,12 @@ int main() {
         T.colours(s, p, r);
         CHECK(r[7].r > 0 && r[9].g > 0 && r[10].g == 0 && r[16].b > 0 && r[17].b == 0);
     }
+    {   // EDIT: pad 16 (KEYS) lit; cells without a function now (liveCells) dark
+        Lcx3 E = L;
+        E.liveCells = 0xFFFFFFu & ~1u;
+        E.colours(s, p, r);
+        CHECK(p[15].r > 0 && r[0].r + r[0].g + r[0].b == 0 && r[1].r + r[1].g + r[1].b > 0);
+    }
 
     // display
     auto t = Lcx3::text(Lcx3::kOverlay, 1, "CUT 1");

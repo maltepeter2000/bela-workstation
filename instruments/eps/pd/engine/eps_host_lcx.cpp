@@ -191,6 +191,25 @@ void Host::showLegend(int row) {
     gfxSentMs_ = 0;                                  // at once
 }
 
+// a cell of the menu shown: does it do something now (an effect's parameter that is there)
+bool Host::cellLive(const LcxCell &c) {
+    if (c.kind == 'f') {
+        const std::vector<int> cells = fxCells();
+        const int i = std::atoi(c.target);
+        const int k = i < int(cells.size()) ? cells[size_t(i)] : -1;
+        const FxMachine &m = fxM();
+        return m.loaded() && k >= 0 && k < int(m.params().size());
+    }
+    if (c.kind == 'y' && fxSel_ >= 0) {
+        const FxTrack &t = fxt_[fxSel_];
+        if (!std::strncmp(c.target, "tp", 2)) return fxtCellName(c.target) != "-";
+        if (!std::strcmp(c.target, "tpre")) return t.nfx && t.nfx->def().presets;
+        if (!std::strcmp(c.target, "tsel") || !std::strcmp(c.target, "tfile") || !std::strcmp(c.target, "cat"))
+            return t.type == 0;                      // the EPS effect's choice only
+    }
+    return true;
+}
+
 void Host::leds(bool force) {
     if (lcx_.keys || lcx_.holdKeys) keysColours();   // (the track's scale may have changed)
     unsigned rings = 0;                              // the track settings: the encoders in use
@@ -202,6 +221,12 @@ void Host::leds(bool force) {
                 if (T.ins[sl] && *insertDef(T.ins[sl]).param[p]) rings |= 1u << (16 + sl * 4 + p);
     }
     lcx_.settingRings = rings;
+    unsigned live = 0xFFFFFFu;                       // EDIT: the effect cells without a function dark
+    if (lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen && lcx_.plugRows == 0)
+        for (int r = 0; r < 3; ++r)
+            for (int e = 0; e < 8; ++e)
+                if (!cellLive(lcx_.cell(r, e))) live &= ~(1u << (r * 8 + e));
+    lcx_.liveCells = live;
     const auto v = lcx_.ledBytes(lcx_.status);
     for (size_t i = 0; i < v.size(); ++i)
         if (force || i >= leds_.size() || leds_[i] != v[i]) send(v[i]);
