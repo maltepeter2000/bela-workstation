@@ -77,6 +77,13 @@ int main(int argc, char **argv) {
         if (b.size() == 8 + 64 * 19 + 1 && b[6] == 0x09) lastPicture = b;
     };
 
+    std::vector<std::vector<int>> midiSent;          // MIDI out of the tracks: port, then the bytes
+    host.toMidiPort = [&](int port, const std::vector<uint8_t> &b) {
+        std::vector<int> m(1, port);
+        for (uint8_t x : b) m.push_back(x);
+        midiSent.push_back(m);
+    };
+
     std::ifstream script(argv[1]);
     if (!script) { std::fprintf(stderr, "epsp_script: %s: cannot read\n", argv[1]); return 1; }
     std::vector<float> outL, outR;
@@ -195,6 +202,20 @@ int main(int argc, char **argv) {
             std::string err;
             s >> t >> k >> seed;
             if (!host.plugRandom(t - 1, k, seed, err)) { std::printf("line %d: random: %s\n", ln, err.c_str()); ++bad; }
+        } else if (cmd == "midiclear") {           // midiclear: forget the MIDI sent
+            midiSent.clear();
+        } else if (cmd == "expectmidi") {          // expectmidi <count> [<port> <status> <d1> <d2>]: so many sent, the last
+            size_t count = 0;
+            s >> count;
+            std::vector<int> want;
+            for (int v; s >> v;) want.push_back(v);
+            if (midiSent.size() != count) { std::printf("line %d: %zu MIDI messages sent, not %zu\n", ln, midiSent.size(), count); ++bad; }
+            else if (!want.empty() && midiSent.back() != want) {
+                std::printf("line %d: last MIDI sent", ln);
+                for (int v : midiSent.back()) std::printf(" %d", v);
+                std::printf("\n");
+                ++bad;
+            }
         } else if (cmd == "expectpeak") {
             float lo = 0, hi = 0, pk = 0;
             s >> lo >> hi;

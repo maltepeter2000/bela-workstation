@@ -179,6 +179,10 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
         browseKeep();                                // where the browser was, per track: item, folder
         for (int k = 0; k < kTracks; ++k)
             if (!tracks_[k].bdir.empty()) o << "browser\t" << k + 1 << '\t' << tracks_[k].bpick << '\t' << tracks_[k].bdir << '\n';
+        for (int k = 0; k < kTracks; ++k)             // MIDI SEND, LOCAL, MIDI PORT (written when not the defaults)
+            if (!tracks_[k].msend || !tracks_[k].local || tracks_[k].mport)
+                o << "midisend\t" << k + 1 << '\t' << int(tracks_[k].msend) << '\t' << int(tracks_[k].local) << '\t'
+                  << tracks_[k].mport << '\n';
         for (int k = 0; k < kTracks; ++k)             // the pads' notes (ROOT, SCALE)
             if (tracks_[k].root || tracks_[k].scale || tracks_[k].oct)
                 o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\t' << tracks_[k].oct << '\n';
@@ -261,6 +265,17 @@ void Host::loadState(const std::string &path, bool perf) {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "midisend") {
+            int k = 0, sd = 1, lc = 1, pt = 0;
+            s >> k >> sd >> lc >> pt;
+            if (k >= 1 && k <= kTracks) {
+                std::lock_guard<std::mutex> g(mu_);
+                tracks_[k - 1].msend = sd != 0;
+                tracks_[k - 1].local = lc != 0;
+                tracks_[k - 1].mport = std::clamp(pt, 0, 3);
+            }
             continue;
         }
         if (what == "browser") {                     // where the browser was on a track
