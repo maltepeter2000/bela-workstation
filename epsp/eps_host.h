@@ -241,6 +241,7 @@ private:
     int tcPick_ = 0, tcTo_ = -1;
     std::string tsText(int e);
     std::string tsName(int e);
+    bool cellLive(const LcxCell &c);
     void tsOpen(int k);
     void tsShow();
     void tsStep(int e, int d);
