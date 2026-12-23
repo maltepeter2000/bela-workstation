@@ -1,6 +1,6 @@
 // test_insert: every insert type (eps_insert.h) on a sawtooth: finite, bounded, audible (the
-// modulation effects change the signal, OFF leaves it alone), the compressor lowers a loud signal
-// more than a quiet one; parameter texts.
+// modulation effects change the signal, OFF leaves it alone), the dynamics (COMP, VARIMU,
+// BUTTERCOMP2) lower a loud signal more than a quiet one; parameter texts.
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -45,14 +45,20 @@ int main() {
         const double e = run(t, 0.5f, &d);
         CHECK(e > 1.0, "%s: silent", insertDef(t).name);
         if (t == kInsOff) CHECK(d == 0, "OFF changes the signal");
-        else if (t != kInsComp) CHECK(d > 0.01 * e, "%s: no audible change (%g of %g)", insertDef(t).name, d, e);
+        else if (!insertDynamics(t)) CHECK(d > 0.01 * e, "%s: no audible change (%g of %g)", insertDef(t).name, d, e);
         for (int p = 0; p < 4; ++p)
             if (*insertDef(t).param[p]) CHECK(!insertText(t, p, insertDef(t).preset[p]).empty(), "%s: no text", insertDef(t).name);
     }
-    const double loud = run(kInsComp, 1.f, nullptr), quiet = run(kInsComp, 0.01f, nullptr);
-    const double gl = loud / run(kInsOff, 1.f, nullptr), gq = quiet / run(kInsOff, 0.01f, nullptr);
-    CHECK(gl < 0.5 * gq, "COMP: loud %g, quiet %g (power gains)", gl, gq);
+    for (int t = kInsComp; t < kInsCount; ++t) {
+        const double loud = run(t, 1.f, nullptr), quiet = run(t, 0.01f, nullptr);
+        const double gl = loud / run(kInsOff, 1.f, nullptr), gq = quiet / run(kInsOff, 0.01f, nullptr);
+        std::printf("  %s: power gain loud %.3f, quiet %.3f\n", insertDef(t).name, gl, gq);
+        // (BUTTERCOMP2 settles over seconds, as the plugin: in these 2 s it has just begun)
+        CHECK(gl < (t == kInsButter ? 0.8 : 0.5) * gq, "%s: loud %g, quiet %g (power gains)", insertDef(t).name, gl, gq);
+    }
     CHECK(insertText(kInsComp, 1, 42) == "2.0:1", "ratio text %s", insertText(kInsComp, 1, 42).c_str());
+    CHECK(insertText(kInsButter, 1, 64) == "+0.0 DB", "butter unity %s", insertText(kInsButter, 1, 64).c_str());
+    CHECK(insertText(kInsVariMu, 2, 0) == "-INF DB", "varimu off %s", insertText(kInsVariMu, 2, 0).c_str());
     {   // MIX 0: after its glide, the dry signal
         InsertFx f(44100.f, 256);
         f.set(kInsP800 + 2, insertDef(kInsP800 + 2).preset, 0);

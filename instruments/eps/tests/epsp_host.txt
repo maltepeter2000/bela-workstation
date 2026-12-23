@@ -945,6 +945,15 @@ lcx 191 93 65
 lcx 191 93 65
 lcx 191 93 65
 expect pop COMP
+lcx 191 93 65
+expect pop VARIMU
+lcx 191 93 65
+expect pop BUTTERCOMP2
+lcx 191 93 65
+expect pop BUTTERCOMP2
+lcx 191 93 63
+lcx 191 93 63
+expect pop COMP
 midi 144 60 100
 wait 300
 midi 128 60 0
