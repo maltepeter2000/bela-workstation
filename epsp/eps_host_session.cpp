@@ -406,7 +406,7 @@ void Host::loadState(const std::string &path, bool perf) {
         std::lock_guard<std::mutex> g(mu_);
         Track &T = tracks_[k];
         T.channel = ch; T.vol = vol; T.pan = pan; T.send[0] = s1; T.send[1] = s2; T.send[2] = s3;
-        T.out = out; T.fx = fx != 0; T.mout = mout; T.trigger = trig > 4 ? (trig <= 54 ? 0 : trig >= 66 ? 2 : 1) : std::max(0, trig);   // (a note: older sessions)
+        T.out = out; T.fx = fx != 0; T.mout = mout; T.trigger = trig > 4 ? (trig <= 54 ? 0 : trig >= 66 ? 2 : 1) : trig > 2 ? 1 : std::max(0, trig);   // (ARP, CHORD: C3)   // (a note: older sessions)
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);

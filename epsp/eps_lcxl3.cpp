@@ -313,7 +313,10 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         for (int i = 0; i < 16; i++) pads[i] = i == track ? Rgb{0, 127, 0} : Rgb{12, 12, 12};
         static const Rgb kRow[3] = {{127, 0, 0}, {0, 127, 0}, {0, 0, 127}};
         for (int r = 0; r < 3; r++)
-            for (int e = 0; e < 8; e++) rings[r * 8 + e] = kLcxMixer[mixPage].row[r].kind ? kRow[r] : Rgb{0, 0, 0};
+            for (int e = 0; e < 8; e++) {
+                const bool on = settingRings ? (settingRings >> (r * 8 + e) & 1) != 0 : kLcxMixer[mixPage].row[r].kind != 0;
+                rings[r * 8 + e] = on ? kRow[r] : Rgb{0, 0, 0};
+            }
         return;
     }
     if ((keys && mode == Edit) || holdKeys) {        // KEYS: white and black keys, held ones lit, pad 16 orange

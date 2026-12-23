@@ -193,6 +193,15 @@ void Host::showLegend(int row) {
 
 void Host::leds(bool force) {
     if (lcx_.keys || lcx_.holdKeys) keysColours();   // (the track's scale may have changed)
+    unsigned rings = 0;                              // the track settings: the encoders in use
+    if (tsTrack_ >= 0) {
+        rings = 0xFFu | 3u << 8;                     // row 1, row 2 ROOT / SCALE
+        const Track &T = tracks_[tsTrack_];
+        for (int sl = 0; sl < 2; ++sl)               // row 3: the inserts' parameters
+            for (int p = 0; p < 4; ++p)
+                if (T.ins[sl] && *insertDef(T.ins[sl]).param[p]) rings |= 1u << (16 + sl * 4 + p);
+    }
+    lcx_.settingRings = rings;
     const auto v = lcx_.ledBytes(lcx_.status);
     for (size_t i = 0; i < v.size(); ++i)
         if (force || i >= leds_.size() || leds_[i] != v[i]) send(v[i]);
@@ -602,6 +611,12 @@ void Host::lcxDo(const Lcx3::Out &o) {
             continue;
         }
         if (a == "@mode" && lcx_.mode == Lcx3::Track && fxSel_ >= 0) { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
+        // Shift + pad: the settings of that track, which becomes the selected one (the pads play its
+        // ROOT / SCALE; Peter 2026-12-23: ROOT of another track changed nothing)
+        if (a == "@tracksettings" && n1 >= 0 && n1 < kTracks && n1 != sel_ && lcx_.mode == Lcx3::Track) {
+            { std::lock_guard<std::mutex> g(mu_); fxtSelect(-1); }
+            select(n1);
+        }
         // TRACK MODE: settings open / a track command waiting
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);

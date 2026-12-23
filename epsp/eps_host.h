@@ -266,11 +266,9 @@ private:
     std::string uiState() const;            // mode, menu, selection, mixer page, folder
     std::string uiLast_;
     // Play in EDIT (eps_host_track.cpp): the trigger of the track; ARP runs from tick
-    int trigTrack_ = -1, trigStep_ = 0;
-    double trigNextMs_ = 0;
+    int trigTrack_ = -1;
     int trigNote_ = -1;
     void trigger(bool down);
-    void trigTick(double nowMs);
     void trkNote(int k, int note, int vel);   // a note on track k (EPS instrument or plugin)
     // the effect modes, files, FX EDIT (eps_host_fx.cpp)
     int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
