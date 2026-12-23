@@ -502,6 +502,64 @@ int main(int argc, char **argv) {
         CHECK(std::fabs(cents) < 4.0);
         CHECK(rms(x, 30000, 4096) > 1e-3);
     }
+    // Engine ASR (ES5506 as the ASR-10): 29.76 kHz, 31 voices, 12-bit volumes and ramps: the
+    // same pitches, about as loud as EPS (within 1 dB), the order EPS ASR CLASSIC MIRAGE
+    for (const Case &c : cases) {
+        eps::Sampler s(set);
+        CHECK(s.load(inst, err));
+        s.setEngine(eps::Sampler::kEngineAsr);
+        CHECK(s.chipRate() == eps::Sampler::kAsrRate);
+        s.noteOn(c.note, 100);
+        auto x = render(s, int(SR));
+        double f = pitch(x, 30000, 4096);
+        double cents = f > 0 ? 1200 * std::log2(f / c.expect) : 9999;
+        printf("  asr         note %3d  %-26s got %8.3f Hz  (%+.2f cent)  rms %.4f\n", c.note, c.what, f, cents,
+               rms(x, 30000, 4096));
+        CHECK(std::fabs(cents) < 4.0);
+        CHECK(rms(x, 30000, 4096) > 1e-3);
+    }
+    {
+        eps::Sampler a(set), b(set);
+        CHECK(a.load(inst, err) && b.load(inst, err));
+        b.setEngine(eps::Sampler::kEngineAsr);
+        a.noteOn(cases[0].note, 100);
+        b.noteOn(cases[0].note, 100);
+        auto xa = render(a, int(SR)), xb = render(b, int(SR));
+        const double ra = rms(xa, 30000, 4096), rb = rms(xb, 30000, 4096);
+        printf("  asr level: rms %.4f vs eps %.4f (%+.2f dB)\n", rb, ra, 20 * std::log10(rb / ra));
+        CHECK(std::fabs(20 * std::log10(rb / ra)) < 1.0);
+        b.setVoices(32);
+        CHECK(b.voices() == 31);
+        CHECK(eps::Sampler::engineStep(eps::Sampler::kEngineEps, 1) == eps::Sampler::kEngineAsr);
+        CHECK(eps::Sampler::engineStep(eps::Sampler::kEngineAsr, 1) == eps::Sampler::kEngineClassic);
+        CHECK(eps::Sampler::engineStep(eps::Sampler::kEngineMirage, 1) == eps::Sampler::kEngineMirage);
+        CHECK(eps::Sampler::engineStep(eps::Sampler::kEngineAsr, -1) == eps::Sampler::kEngineEps);
+    }
+    {   // the ramps: the ES5506's volume glides between the envelope updates (no steps): the
+        // chip alone, one voice, the volume written once, 32 samples to reach it
+        otis::ES5505 chip;
+        static int16_t mem[4096];
+        for (int i = 0; i < 4096; ++i) mem[i] = 16000;
+        chip.setMemory(0, mem, 4096);
+        chip.setOtto(true);
+        chip.setRampLength(32);
+        chip.writeReg(0, otis::ACT, 0);
+        chip.setAddresses(0, 0, 4000u << 9, 0);
+        chip.writeReg(0, otis::LVOL, 0x0000);
+        chip.writeReg(0, otis::RVOL, 0x0000);
+        chip.writeReg(0, otis::FC, 0x0400);
+        chip.writeReg(0, otis::K1, 0xfff0);
+        chip.writeReg(0, otis::K2, 0xfff0);
+        chip.writeReg(0, otis::CR, otis::kLpe | otis::kLp3 | otis::kLp4);
+        chip.writeReg(0, otis::LVOL, 0xd000);
+        float l[64] = {}, r[64] = {};
+        chip.renderAdd(l, r, 64);
+        int steps = 0;
+        for (int i = 1; i < 40; ++i) steps += l[i] > l[i - 1];
+        printf("  asr ramp: %.4f -> %.4f -> %.4f (%d rising steps)\n", l[1], l[16], l[40], steps);
+        CHECK(l[16] > l[1] && l[40] > l[16] && steps > 20);
+        CHECK(std::fabs(l[40] - l[63]) < 1e-6f);
+    }
     // Filter mode LP RES (4) in engine EPS: the ladder with the wavesample's resonance.
     {
         double r[3];

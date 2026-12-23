@@ -164,8 +164,7 @@ void Host::showMenu() {
     if (lcx_.mode == Lcx3::Track) {
         // the name view (Peter 2026-12-22): TRACK n, the name, the instrument (engine or plugin);
         // a turned control shows its value on its own display, a track pad brings this back
-        static const char *const kE[3] = {"EPS", "CLASSIC", "MIRAGE"};
-        const std::string kind = T.plug ? up(T.plug->name(), 20) : T.sampler ? kE[std::clamp(T.sampler->engine(), 0, 2)] : "";
+        const std::string kind = T.plug ? up(T.plug->name(), 20) : T.sampler ? Sampler::engineName(T.sampler->engine()) : "";
         show("TRACK " + std::to_string(sel_ + 1), inst, kind);
         labelControls();
         return;
@@ -449,11 +448,10 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
         return L.instType == Lcx3::Transwave ? "TRANSWAVE" : "STANDARD";
     }
     if (m == "engine") {
-        static const char *const kE[3] = {"EPS", "CLASSIC", "MIRAGE"};
-        const int e = std::clamp(s->engine() + (d > 0 ? 1 : -1), 0, 2);
+        const int e = Sampler::engineStep(s->engine(), d);
         s->setEngine(e);
         changed();
-        return kE[e];
+        return Sampler::engineName(e);
     }
     // ENV TYPE / SCALE: env1type .. env3scale, envtype / envscale (the ENV menu: the envelope shown)
     if (m.size() >= 7 && m.compare(0, 3, "env") == 0 && (m.find("type") != std::string::npos || m.find("scale") != std::string::npos)) {

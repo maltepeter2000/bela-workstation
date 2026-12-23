@@ -31,6 +31,7 @@ inline int32_t highpass(int32_t out, int32_t cutoff, int32_t in, int32_t prev) {
 } // namespace
 
 uint32_t ES5505::volumeLookup_[256];
+uint32_t ES5505::volume12_[4096];
 bool ES5505::tablesReady_ = false;
 float ES5505::sigLevel_[8192];
 float ES5505::volLevel_[4096];
@@ -83,6 +84,13 @@ ES5505::ES5505() {
             uint32_t mantissa = (i & 15) | 16;
             volumeLookup_[i] = (mantissa << 11) >> (16 - exponent);
         }
+        // ES5506: compute_tables(VOLUME_BIT_ES5506, exponent 4, mantissa 8), the same scale
+        // (code c << 4 of the 12 bits = code c of the 8)
+        for (int i = 0; i < 4096; ++i) {
+            uint32_t exponent = (i >> 8) & 15;
+            uint32_t mantissa = (i & 255) | 256;
+            volume12_[i] = (mantissa << 7) >> (16 - exponent);
+        }
         tablesReady_ = true;
     }
     reset();
@@ -115,9 +123,41 @@ uint8_t ES5505::volumeCode(float gain) {
     return best;
 }
 
+// ES5506 ramps: the value written is the target, reached over rampLen_ samples (a stopped voice
+// or one starting takes it at once)
+void ES5505::aim(int32_t &cur, int32_t &step, int32_t tgt, bool snap, int len) {
+    if (snap) { cur = tgt << 8; step = 0; return; }
+    step = ((tgt << 8) - cur) / len;
+    if (step == 0 && cur != (tgt << 8)) step = (tgt << 8) > cur ? 1 : -1;
+}
+
+void ES5505::ramp(int32_t &cur, int32_t &step, int32_t tgt) {
+    if (!step) return;
+    cur += step;
+    if ((step > 0 && cur >= (tgt << 8)) || (step < 0 && cur <= (tgt << 8))) { cur = tgt << 8; step = 0; }
+}
+
 void ES5505::writeReg(int vi, Reg reg, uint16_t data) {
     if (vi < 0 || vi >= kVoices) return;
     Voice &v = voices_[vi];
+    if (otto_) {
+        const bool stopped = (v.control & kStopMask) != 0;
+        switch (reg) {
+            case LVOL: v.ltgt = data >> 4; aim(v.lcur, v.lstep, v.ltgt, stopped, rampLen_); return;
+            case RVOL: v.rtgt = data >> 4; aim(v.rcur, v.rstep, v.rtgt, stopped, rampLen_); return;
+            case K1: v.k1tgt = data; aim(v.k1cur, v.k1step, v.k1tgt, stopped, rampLen_); v.k1 = uint32_t(v.k1cur >> 8); return;
+            case K2: v.k2tgt = data; aim(v.k2cur, v.k2step, v.k2tgt, stopped, rampLen_); v.k2 = uint32_t(v.k2cur >> 8); return;
+            case CR:
+                if (stopped && !(data & kStopMask)) {    // starting: the values as written, no ramp
+                    aim(v.lcur, v.lstep, v.ltgt, true, 1); aim(v.rcur, v.rstep, v.rtgt, true, 1);
+                    aim(v.k1cur, v.k1step, v.k1tgt, true, 1); aim(v.k2cur, v.k2step, v.k2tgt, true, 1);
+                    v.k1 = uint32_t(v.k1tgt);
+                    v.k2 = uint32_t(v.k2tgt);
+                }
+                break;
+            default: break;
+        }
+    }
     switch (reg) {
         case CR:     v.control = uint16_t(0xf000 | (data & 0x0fff)); break;
         case FC:     v.freqcount = uint32_t(data & 0xfffe) << 1; break;
@@ -303,8 +343,17 @@ void ES5505::generate(Voice &v, int32_t *dest) {
         v.accum = accum;
         return;
     }
+    if (otto_) {                                     // ES5506: the ramps, per sample
+        ramp(v.lcur, v.lstep, v.ltgt);
+        ramp(v.rcur, v.rstep, v.rtgt);
+        if (v.k1step) { ramp(v.k1cur, v.k1step, v.k1tgt); v.k1 = uint32_t(v.k1cur >> 8); }
+        if (v.k2step) { ramp(v.k2cur, v.k2step, v.k2tgt); v.k2 = uint32_t(v.k2cur >> 8); }
+    }
     applyFilters(v, s);
-    if (classic_) {
+    if (otto_) {
+        dest[0] += int32_t((int64_t(s) * volume12_[(v.lcur >> 8) & 0xfff]) >> kVolumeAccShift);
+        dest[1] += int32_t((int64_t(s) * volume12_[(v.rcur >> 8) & 0xfff]) >> kVolumeAccShift);
+    } else if (classic_) {
         // DOC II: the upper 13 bits of the filtered sample times the linear volume (both
         // ladders), then the analog pan; scaled like the ES5505 path (gain 1 = x16)
         const int32_t c = s > 32767 ? 32767 : (s < -32768 ? -32768 : s);

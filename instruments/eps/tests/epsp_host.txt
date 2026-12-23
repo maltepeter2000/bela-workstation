@@ -66,8 +66,10 @@ lcx 191 87 66
 expect pop 91
 lcx 191 88 63
 expect pop ENV1
-# INST: ENGINE to CLASSIC
+# INST: ENGINE to ASR, then CLASSIC (the order EPS ASR CLASSIC MIRAGE)
 lcx 176 38 127
+lcx 191 94 65
+expect pop ASR
 lcx 191 94 65
 expect pop CLASSIC
 # TRACK MODE: fader 1 = volume of track 1

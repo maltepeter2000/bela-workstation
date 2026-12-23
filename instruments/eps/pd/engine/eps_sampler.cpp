@@ -185,7 +185,7 @@ void Sampler::setSampleRate(float sr) {
 
 void Sampler::updateRate() {
     const float r = engine_ == kEngineClassic ? classicRate(s_.maxVoices)
-                  : engine_ == kEngineMirage ? kMirageRate : hostRate_;
+                  : engine_ == kEngineMirage ? kMirageRate : engine_ == kEngineAsr ? kAsrRate : hostRate_;
     if (r == s_.sampleRate) return;
     // the pitch of a sounding note was set for the old rate
     if (loaded_) allNotesOff();
@@ -227,7 +227,7 @@ void Sampler::buildSinc() {
 }
 
 void Sampler::setEngine(int engine) {
-    engine = engine == kEngineClassic || engine == kEngineMirage ? engine : kEngineEps;
+    engine = engine == kEngineClassic || engine == kEngineMirage || engine == kEngineAsr ? engine : kEngineEps;
     if (engine == engine_) return;
     engine_ = engine;
     // CLASSIC: the samples read as 13-bit words (Peter 2026-12-23: as the Classic's own, the low
@@ -239,6 +239,10 @@ void Sampler::setEngine(int engine) {
     chip_.setMirageVca(engine_ == kEngineMirage);   // the DOC's volume before the CEM3328
     chip_.setInterpolation(engine_ != kEngineMirage);
     chip_.setLadder(engine_ == kEngineMirage);
+    // ASR: the ES5506's 12-bit volumes and 16-bit filter coefficients, ramping over the control
+    // interval (no steps between the envelope updates)
+    chip_.setOtto(engine_ == kEngineAsr);
+    chip_.setRampLength(s_.controlInterval);
     if (s_.maxVoices > maxVoicesOf(engine_)) setVoices(maxVoicesOf(engine_));
     updateRate();
 }

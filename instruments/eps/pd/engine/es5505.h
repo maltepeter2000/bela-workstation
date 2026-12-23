@@ -63,6 +63,12 @@ struct Voice {
     // DOC II output (setClassicDac): 12-bit linear volume and the pan after the chip
     uint16_t cvol = 0;
     float cpanL = 0.f, cpanR = 0.f;
+    // ES5506 (setOtto): 12-bit volumes (4-bit exponent, 8-bit mantissa) and 16-bit K1 / K2, each
+    // ramping to the value written over the ramp length (the chip's LVRAMP / K1RAMP, as the
+    // ASR-10's OS sets them for the envelopes): current values with 8 fraction bits
+    int32_t lcur = 0, rcur = 0, k1cur = 0, k2cur = 0;
+    int32_t lstep = 0, rstep = 0, k1step = 0, k2step = 0;
+    int32_t ltgt = 0, rtgt = 0, k1tgt = 0, k2tgt = 0;
 };
 
 class ES5505 {
@@ -124,6 +130,9 @@ public:
     // 12-bit linear volume ladder (an analog multiplication); both ladders have small fixed
     // bit weight errors (same on every run). The pan is analog, after the chip.
     void setClassicDac(bool on) { classic_ = on; if (on) makeLadders(); }
+    // ES5506 "OTTO" (the ASR-10's chip, engine ASR): fine volumes and the ramps (see Voice)
+    void setOtto(bool on) { otto_ = on; }
+    void setRampLength(int samples) { rampLen_ = samples < 1 ? 1 : samples; }
     bool classicDac() const { return classic_; }
     // MIRAGE (ES5503 + CEM3328): the volume (linear, 8 bits) before the filter, the
     // filter's output panned (no pan on the Mirage: pass 1, 1 for the middle)
@@ -174,6 +183,11 @@ private:
     bool ladder_ = false;
     bool classic_ = false;
     bool mirage_ = false;              // setMirageVca
+    bool otto_ = false;                // setOtto
+    int rampLen_ = 32;
+    static uint32_t volume12_[4096];   // ES5506: compute_tables(.., 4, 8)
+    void ramp(int32_t &cur, int32_t &step, int32_t tgt);
+    static void aim(int32_t &cur, int32_t &step, int32_t tgt, bool snap, int len);
     uint32_t noise_ = 0x2545F491u;     // the filters' input noise (starts self-oscillation)
     static float sigLevel_[8192], volLevel_[4096];   // DOC II ladders (makeLadders)
     static bool laddersReady_;
