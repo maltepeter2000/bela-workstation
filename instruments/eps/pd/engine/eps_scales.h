@@ -3,6 +3,7 @@
 // the usual definitions of these names (the Cirklon's own tables are not published); "all
 // notes" is chromatic.
 #pragma once
+#include <string>
 
 namespace eps {
 
@@ -40,6 +41,12 @@ inline int scaleNote(int scale, int root, int oct, int i) {
     const Scale &s = scales()[scale < 0 || scale >= kScaleCount ? 0 : scale];
     const int n = 60 + root + 12 * (oct + i / s.n) + s.step[i % s.n];
     return n < 0 ? 0 : n > 127 ? 127 : n;
+}
+
+// a MIDI note with its octave as the EPS counts (60 = C3): "C#2"
+inline std::string noteOct(int n) {
+    static const char *const k[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    return std::string(k[((n % 12) + 12) % 12]) + std::to_string(n / 12 - 2);
 }
 
 inline const char *noteName(int pc) {

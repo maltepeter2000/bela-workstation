@@ -704,7 +704,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (!n1 && keysOn_) { if (Sampler *sp = tracks_[sel_].sampler.get()) sp->allNotesOff(); }
             keysOn_ = n1 != 0;
             keysColours();
-            pop("KEYS", keysOn_ ? "ON  " + std::string(noteName(tracks_[sel_].root)) + std::to_string(3 + lcx_.keysOct) + " " +
+            pop("KEYS", keysOn_ ? "ON  " + noteOct(60 + tracks_[sel_].root + 12 * lcx_.keysOct) + " " +
                                       scales()[std::clamp(tracks_[sel_].scale, 0, kScaleCount - 1)].name
                                 : "OFF");
         } else if (a == "@hnote") {                  // a pad while the mode's button is held
@@ -713,7 +713,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
             keysNote(n1, n2 != 0);
         } else if (a == "@keysoct") {
             keysColours();
-            pop("KEYS OCTAVE", std::string(noteName(tracks_[sel_].root)) + std::to_string(3 + n1) + " ON PAD 1");
+            pop("KEYS OCTAVE", noteOct(60 + tracks_[sel_].root + 12 * n1) + " ON PAD 1");
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
             else trigger(n1 != 0);

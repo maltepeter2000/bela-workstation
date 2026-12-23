@@ -306,6 +306,7 @@ Lcx3::Rgb colourOf(const char *menu) {
     return {40, 40, 40};
 }
 Lcx3::Rgb dim(Lcx3::Rgb c, int div) { return {c.r / div, c.g / div, c.b / div}; }
+const Lcx3::Rgb kKeysIdle = {40, 18, 0};        // pad 16 (KEYS) off: dim orange; on: bright
 }  // namespace
 
 void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
@@ -354,6 +355,7 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
             const Rgb c = r + plugRow < plugRows ? area(plugColour[r + plugRow]) : Rgb{0, 0, 0};
             for (int e = 0; e < 8; e++) rings[r * 8 + e] = plugCell[r * 8 + e] ? (r == 0 ? c : dim(c, r + 1)) : Rgb{0, 0, 0};
         }
+        if (!cmdOpen) pads[kKeysPad] = kKeysIdle;
         return;
     }
     for (int i = 0; i < 16; i++) {
@@ -377,6 +379,7 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
                 v = r == legend - 1 ? (pulse ? Rgb{127, 127, 127} : c) : dim(c, 12);
             rings[r * 8 + e] = v;
         }
+    if (!cmdOpen) pads[kKeysPad] = kKeysIdle;       // KEYS ready on every track (Peter 2026-12-23)
     (void)st;
 }
 

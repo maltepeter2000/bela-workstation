@@ -261,7 +261,7 @@ void Host::loadState(const std::string &path, bool perf) {
         if (what == "scale") {
             int k = 0, r = 0, sc = 0;
             s >> k >> r >> sc;
-            if (k >= 1 && k <= kTracks) { tracks_[k - 1].root = ((r % 12) + 12) % 12; tracks_[k - 1].scale = std::clamp(sc, 0, 15); }
+            if (k >= 1 && k <= kTracks) { tracks_[k - 1].root = std::clamp(r, -12, 12); tracks_[k - 1].scale = std::clamp(sc, 0, 15); }
             continue;
         }
         if (what == "fxbank" || what == "fxtwork") {   // an effect as it was edited (an EFE of its own)

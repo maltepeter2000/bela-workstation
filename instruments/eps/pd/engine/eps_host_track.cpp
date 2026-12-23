@@ -52,7 +52,7 @@ std::string Host::tsText(int e) {
             return k[std::clamp(T.out, 0, 3)];
         }
         case 7: return T.fx ? "ON" : "OFF";
-        case 8: return noteName(T.root);
+        case 8: return noteOct(60 + T.root);
         case 9: return scales()[std::clamp(T.scale, 0, kScaleCount - 1)].name;
     }
     if (e >= 16 && e < 24) {                         // row 3: INSERT 1 (E1-E4), INSERT 2 (E5-E8)
@@ -95,7 +95,7 @@ void Host::tsStep(int e, int d) {
         case 5: T.pan = std::clamp(T.pan + d, -64, 63); break;
         case 6: T.out = std::clamp(T.out + s, 0, 3); break;
         case 7: T.fx = s > 0; break;
-        case 8: T.root = ((T.root + s) % 12 + 12) % 12; break;
+        case 8: T.root = std::clamp(T.root + s, -12, 12); break;   // C2 .. C4 (Peter 2026-12-23)
         case 9: T.scale = std::clamp(T.scale + s, 0, kScaleCount - 1); break;
         default: {
             if (e < 16 || e >= 24) return;
