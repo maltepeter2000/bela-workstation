@@ -294,6 +294,33 @@ gkh = bytearray(b"TDDF") + bytes([ord("I"), 1]) + struct.pack("<H", 1)
 gkh += bytes([0x0B, 0]) + struct.pack("<II", len(img), 18)
 (out / "test.gkh").write_bytes(bytes(gkh) + bytes(img))
 
+# ---- a Poly-800 II tape (poly800mk3/pd/p8tape.h): the factory dump as audio, in PLUGINS/POLY800
+def p8_tape(ram, sr=22050):
+    t1, t0 = sr * 0.3234e-3, sr * 0.6916e-3            # a 1 / a 0: one half wave each
+    out, t, lev = bytearray(), 0.0, 1
+    def half(bit):
+        nonlocal t, lev
+        end = t + (t1 if bit else t0)
+        n = int(end + 0.5) - int(t + 0.5)
+        out.extend(struct.pack("<h", 12000 if lev else -12000) * n)
+        t, lev = end, 1 - lev
+    def byte(v):
+        half(0)
+        for k in range(8): half(v >> k & 1)
+        half(1); half(1)
+    for _ in range(4097): half(0)
+    for _ in range(639): byte(0xFF)
+    for v in [0x42, 0x0C] + list(ram) + [sum(ram) & 0xFF]: byte(v)
+    for _ in range(320): byte(0xFF)
+    for _ in range(3548): half(0)
+    hdr = b"RIFF" + struct.pack("<I", 36 + len(out)) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, 2 * sr, 2, 16)
+    return hdr + b"data" + struct.pack("<I", len(out)) + bytes(out)
+
+syx = (Path(__file__).resolve().parent.parent.parent / "poly800mk3" / "pd" / "presets" / "poly800mk2-factory.syx").read_bytes()
+p8ram = [syx[4 + 2 * k] | syx[5 + 2 * k] << 4 for k in range(0xA80)]
+(out / "PLUGINS" / "POLY800").mkdir(parents=True, exist_ok=True)
+(out / "PLUGINS" / "POLY800" / "FACTORY.WAV").write_bytes(p8_tape(p8ram))
+
 # Expected values (checked by the C++ test)
 (out / "expected.txt").write_text(
     f"blocks {blocks}\nsaw_sum {sum(saw)}\nsine_sum {sum(sine)}\ntw_sum {sum(tw)}\n"

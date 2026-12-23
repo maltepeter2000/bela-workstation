@@ -184,6 +184,15 @@ void Plugin::poll() {
                 for (int j = 0; j < 7 && i + j < n && k < b.size(); ++j)
                     pic[page][x + i + j] = uint8_t((b[k++] & 0x7F) | ((hi >> j & 1) << 7));
             }
+        } else if (w == "bank") {                     // bank <n> poly800 ... (a dump or tape read)
+            int i = -1;
+            if (!(is >> i) || i < 0 || i >= 64) continue;
+            bankIn[size_t(i)] = afterWords(m, 2);
+            ++bankGot;
+        } else if (w == "dump") {                     // dump poly800 ... (its sound now)
+            dumpLine = afterWords(m, 1);
+        } else if (w == "syxstatus") {
+            syxStatus = afterWords(m, 1);
         } else if (w == "name" || w == "voice") {     // tx81z: A04 <its name>
             shown = (w == "voice" && !code_.empty() ? code_ + " " : "") + afterWords(m, 1);
         }

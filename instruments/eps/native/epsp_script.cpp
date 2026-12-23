@@ -10,6 +10,7 @@
 //   lcxstart                                    switch the surface on
 //   wait <ms>                                   render this long (the host ticks every block)
 //   input <hz> <amp>                            a sine at the audio inputs (0 0: silence)
+//   inputwav <file.wav>                         a mono 16-bit WAV at the inputs (once, at its rate)
 //   picture <file.pbm>                          the last picture sent to the display
 //   session save|load                           the session file ($EPSP_SESSION)
 //   perf save | perf load <NAME|INIT>           a performance (<library>/PERFS/<NAME>.PRF)
@@ -29,6 +30,8 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#include <cstdint>
+#include <iterator>
 
 #include "../pd/engine/eps_host.h"
 
@@ -79,6 +82,8 @@ int main(int argc, char **argv) {
     std::vector<float> outL, outR;
     std::vector<float> bl(128), br(128), in(128, 0.f);
     double inFreq = 0, inAmp = 0, inPhase = 0;
+    std::vector<float> inWav;                        // inputwav: its samples at the host's rate
+    double inWavPos = 0;
     double nowMs = 0;
     const int block = 128;
     std::string line;
@@ -110,6 +115,7 @@ int main(int argc, char **argv) {
                 for (int i = 0; i < block; ++i) {
                     in[size_t(i)] = float(inAmp * std::sin(inPhase));
                     inPhase += 2 * M_PI * inFreq / cfg.sampleRate;
+                    if (inWavPos < double(inWav.size())) { in[size_t(i)] += inWav[size_t(inWavPos)]; inWavPos += 1.0; }
                 }
                 host.render(bl.data(), br.data(), block, in.data(), in.data());
                 outL.insert(outL.end(), bl.begin(), bl.end());
@@ -119,6 +125,21 @@ int main(int argc, char **argv) {
             }
         } else if (cmd == "input") {
             s >> inFreq >> inAmp;
+        } else if (cmd == "inputwav") {            // (16-bit mono PCM, the header as WAV writers make it)
+            std::string f;
+            s >> f;
+            std::ifstream w(f, std::ios::binary);
+            std::string d((std::istreambuf_iterator<char>(w)), std::istreambuf_iterator<char>());
+            inWav.clear();
+            inWavPos = 0;
+            if (d.size() < 44) { std::printf("line %d: inputwav: no %s\n", ln, f.c_str()); ++bad; continue; }
+            const unsigned sr = unsigned(uint8_t(d[24])) | unsigned(uint8_t(d[25])) << 8 | unsigned(uint8_t(d[26])) << 16;
+            const double step = double(sr) / cfg.sampleRate;
+            const size_t n = (d.size() - 44) / 2;
+            for (double t = 0; size_t(t) < n; t += step) {
+                const size_t k = 44 + 2 * size_t(t);
+                inWav.push_back(float(int16_t(uint16_t(uint8_t(d[k]) | uint8_t(d[k + 1]) << 8))) / 32768.f);
+            }
         } else if (cmd == "session") {
             std::string w;
             s >> w;

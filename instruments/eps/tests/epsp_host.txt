@@ -1064,3 +1064,42 @@ lcx 182 63 127
 lcx 191 79 65
 lcx 182 63 0
 expect popname SAMPLE END FINE
+# poly800 (Peter 2026-12-23): a tape in PLUGINS/POLY800 into the user bank (YES?), a place of it into
+# track 9, Record stores the track's sound into a place, the user bank written as a tape, a tape
+# at the input (FROM INPUT) into the user bank
+lcx 182 30 1
+lcx 176 45 127
+browse $LIB/:PLUGINS/poly800 FACTORY (TAPE)
+lcx 176 116 127
+expect value YES?
+lcx 176 116 127
+expect value IN USER
+browse $LIB/:PLUGINS/poly800/USER USER 13
+lcx 176 116 127
+expect shown USER 13
+peakreset
+midi 152 60 100
+wait 300
+midi 136 60 0
+wait 100
+expectpeak 0.005 1
+browse $LIB/:PLUGINS/poly800/USER USER 88
+lcx 176 118 127
+expect value YES?
+lcx 176 118 127
+expect value STORED
+browse $LIB/:PLUGINS/poly800 SAVE USER TAPE
+lcx 176 116 127
+expect value YES?
+lcx 176 116 127
+expect value SAVED
+browse $LIB/:PLUGINS/poly800 USER01 (TAPE)
+browse $LIB/:PLUGINS/poly800 FROM INPUT (TAPE)
+lcx 176 116 127
+expect value LISTENING
+inputwav $LIB/PLUGINS/POLY800/USER01.WAV
+wait 26000
+expect value YES?
+lcx 176 116 127
+expect value IN USER
+plugin 9 -

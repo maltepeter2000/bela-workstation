@@ -163,6 +163,8 @@ MESSAGES = [
     "syxin <byte>: bytes from [sysexin], a whole data dump gives",
     "  bank <n> poly800 ... for the 64 programs on outlet 3",
     "syxread <file>, syxwrite <file>: a .syx file",
+    "taperead <file>, tapewrite <file>: a tape as audio (.wav,",
+    "  as the Poly-800 II's tape interface plays and records it)",
     "syxbank <n> poly800 ...: a preset into program n (0-63)",
     "syxsend: the dump as syxbyte <b> on outlet 3 (-> [midiout])",
     "  needs a dump received or read first (sequencer, chord",

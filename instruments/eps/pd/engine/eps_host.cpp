@@ -472,6 +472,7 @@ void Host::browseOpen() {
         if (!setPlugin(sel_, it.path, err) || !plugRandom(sel_, it.index, seed, err)) say(err);
         return;
     }
+    if (it.kind == 'V' || it.kind == 'T' || it.kind == 'N' || it.kind == 'W') { p8Open(it); return; }   // poly800's own
     if (it.kind == 'Q') {                            // a plugin's preset: into the selected track
         if (sel_ < kPlugFirst) {
             show("TRACK " + std::to_string(sel_ + 1), "PLUGINS", "TRACKS 9-16 ONLY");
@@ -537,6 +538,7 @@ void Host::midi(int status, int d1, int d2) {
 // ---- audio --------------------------------------------------------------------------------
 
 void Host::render(float *l, float *r, int n, const float *inL, const float *inR) {
+    p8Feed(inL, inR, n);                             // (listening for a Poly-800 tape)
     std::fill(l, l + n, 0.f);
     std::fill(r, r + n, 0.f);
     if (n > int(ch_[0].size())) return;
@@ -762,6 +764,7 @@ void Host::tick(double nowMs) {
         }
     }
     insEnsure();
+    p8Tick();
     send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     trash.swap(trash_);                              // (filled by this thread only)

@@ -39,7 +39,7 @@ endif
 
 EXTERNAL  = pd/poly800~.$(EXT)
 SRC = pd/poly800~.c pd/poly800_core.c
-DEP = $(SRC) pd/poly800_core.h
+DEP = $(SRC) pd/poly800_core.h pd/p8tape.c pd/p8tape.h
 BELA_FLAGS = -O3 -march=armv7-a -mtune=cortex-a8 -mfloat-abi=hard -mfpu=neon -ffast-math
 
 all external: $(EXTERNAL)
@@ -84,9 +84,12 @@ mac-zig: $(DEP)
 	    pd/lkdisplay.pd pd/ufread.pd 'pd/poly800.i~.pd' 'pd/poly800.i~-help.pd' bin/macos/
 	mkdir -p bin/macos/presets && cp pd/presets/poly800mk2-factory.txt bin/macos/presets/
 
-test: poly800_test
+test: poly800_test p8tape_test
 poly800_core.o: pd/poly800_core.c pd/poly800_core.h
 	$(CC) $(CFLAGS) $(CORE_FLAGS) -c -o $@ pd/poly800_core.c
+p8tape_test: tests/p8tape_test.c pd/p8tape.c pd/p8tape.h
+	$(CC) $(CFLAGS) -Ipd -o $@ tests/p8tape_test.c pd/p8tape.c $(LDLIBS)
+	./p8tape_test
 poly800_test: tests/poly800_test.c poly800_core.o pd/poly800_core.h
 	$(CC) $(CFLAGS) -Ipd -o $@ tests/poly800_test.c poly800_core.o $(LDLIBS)
 
@@ -105,7 +108,7 @@ presets: pd/presets/poly800mk2-factory.syx
 	python3 tools/p8sysex.py syx2txt pd/presets/poly800mk2-factory.syx pd/presets/poly800mk2-factory.txt
 
 clean:
-	rm -f poly800_test poly800_core.o 'pd/poly800~.pd_linux' 'pd/poly800~.pd_darwin'
+	rm -f poly800_test p8tape_test poly800_core.o 'pd/poly800~.pd_linux' 'pd/poly800~.pd_darwin'
 	rm -rf demos
 
 .PHONY: all external bela bela-zig bela-gem mac-zig test demos gen help presets clean

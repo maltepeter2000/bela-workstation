@@ -630,6 +630,7 @@ void Host::saveAsk(double, bool fromCmd) {
         return;
     }
     Track &T = tracks_[sel_];
+    if (T.plug && T.plug->name() == "poly800") { p8Store(); return; }   // into a user place
     if (T.plug) { pop("SAVE", "NOT FOR PLUGINS YET"); return; }
     if (!T.sampler) { pop("SAVE", "TRACK EMPTY"); return; }
     std::string entry;

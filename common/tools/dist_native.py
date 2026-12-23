@@ -98,7 +98,7 @@ def plug_sources(dst):
     eng = os.path.join(EPS, "pd", "engine")
     done = {}
     for w in sorted(os.listdir(eng)):
-        if not w.startswith("eps_plug_") and w != "eps_insert.cpp":   # (the inserts: the engines' headers)
+        if not w.startswith("eps_plug_") and w not in ("eps_insert.cpp", "eps_host_p8tape.cpp"):   # (the inserts, the tape: engines' headers)
             continue
         for ln in open(os.path.join(eng, w)):
             if ln.startswith('#include "../../../'):
