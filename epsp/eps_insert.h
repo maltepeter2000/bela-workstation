@@ -6,6 +6,9 @@
 //                                  over six allpass stages (the Poly-800 has none)
 //   COMP                           the compressor of Signalsmith Basics (dynamics.h, MIT; beside the
 //                                  reverb in effects/sverb/third_party)
+//   VARIMU / BUTTERCOMP2           the compressors of Airwindows (MIT, eps_airwin): a vari-mu
+//                                  leveller and the bipolar ButterComp2 (Peter 2026-12-23)
+// COMP, VARIMU and BUTTERCOMP2 are the dynamics: a track runs them after the modulations.
 // Every type has up to four parameters 0..127, set to its preset when the type is chosen; the
 // P800 types carry RESONANCE (the feedback of the line, beyond the original's 70 %).
 // An InsertFx works on one stereo pair (a track has four: the EPS buses); the chorus units are
@@ -22,7 +25,9 @@ enum InsType {
     kInsJuno = 9,       // 9..11: I, II, I+II
     kInsP800 = 12,      // 12 CHORUS 1, 13 CHORUS 2, 14 FLANGER, 15 PHASER
     kInsComp = 16,
-    kInsCount = 17
+    kInsVariMu = 17,
+    kInsButter = 18,
+    kInsCount = 19
 };
 
 struct InsertDef {
@@ -31,6 +36,7 @@ struct InsertDef {
     int preset[4];              // the values the type starts with
 };
 const InsertDef &insertDef(int type);
+inline bool insertDynamics(int type) { return type >= kInsComp && type < kInsCount; }
 // a parameter in its unit ("1.8 HZ", "-20 DB", "4.0:1" ...)
 std::string insertText(int type, int param, int value);
 

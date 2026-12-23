@@ -1,5 +1,6 @@
 // eps_insert: the insert effects of a track, see eps_insert.h.
 #include "eps_insert.h"
+#include "eps_airwin.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,6 +36,8 @@ namespace {
 // presets of poly800~ (flanger 0 11 8 31 15, chorus1 20 0 24 21 12, chorus2 24 0 14 26 12, in
 // Poly-800 II steps: time, feedback, mod rate, mod depth, level) on the 0..127 knobs.
 // COMP: threshold -20 dB, 2:1, attack 20 ms, release 150 ms (Basics' defaults), auto gain on.
+// VARIMU: speed and output as the plugin (0.5, 1), intensity halfway (the plugin starts at 0,
+// doing nothing). BUTTERCOMP2: compress halfway, output unity (the plugin's 0.5).
 const InsertDef kDefs[kInsCount] = {
     {"OFF", {"", "", "", ""}, {0, 0, 0, 0}},
     {"D50 CHORUS 1", {"RATE", "DEPTH", "BALANCE", ""}, {64, 64, 64, 0}},
@@ -53,6 +56,8 @@ const InsertDef kDefs[kInsCount] = {
     {"P800 FLANGER", {"RATE", "DEPTH", "RESONANCE", "LEVEL"}, {33, 127, 69, 127}},
     {"P800 PHASER", {"RATE", "DEPTH", "RESONANCE", "LEVEL"}, {41, 100, 64, 127}},
     {"COMP", {"THRESHOLD", "RATIO", "ATTACK", "RELEASE"}, {64, 42, 97, 101}},
+    {"VARIMU", {"INTENSITY", "SPEED", "OUTPUT", ""}, {64, 64, 127, 0}},
+    {"BUTTERCOMP2", {"COMPRESS", "OUTPUT", "", ""}, {64, 64, 0, 0}},
 };
 
 float u(int v) { return float(std::clamp(v, 0, 127)) / 127.f; }
@@ -74,6 +79,7 @@ float compDb(int v) { return -40.f + 40.f * u(v); }
 float compRatio(int v) { const float x = u(v); return 1.f + 9.f * x * x; }   // 1:1 .. 10:1
 float compAttack(int v) { return std::pow(50.f, u(v)); }                     // 1 .. 50 ms
 float compRelease(int v) { return 20.f * std::pow(12.5f, u(v)); }           // 20 .. 250 ms
+double butterOut(int v) { return double(std::clamp(v, 0, 127)) / 128.0; }   // 64 = the plugin's 0.5
 
 }  // namespace
 
@@ -98,6 +104,13 @@ std::string insertText(int type, int param, int value) {
         else if (param == 1) std::snprintf(b, sizeof b, "%.1f:1", compRatio(value));
         else if (param == 2) std::snprintf(b, sizeof b, "%.0f MS", compAttack(value));
         else std::snprintf(b, sizeof b, "%.0f MS", compRelease(value));
+    } else if (type == kInsVariMu && param < 2) {
+        std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
+    } else if (type == kInsVariMu || type == kInsButter) {
+        const double g = type == kInsVariMu ? double(u(value)) : 2.0 * butterOut(value);
+        if (type == kInsButter && param == 0) std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
+        else if (g <= 0.0) return "-INF DB";
+        else std::snprintf(b, sizeof b, "%+.1f DB", 20.0 * std::log10(g));
     } else return "-";
     return b;
 }
@@ -196,6 +209,8 @@ struct InsertFx::Impl {
     JunoChorus juno;
     P800 p8;
     signalsmith::basics::DynamicsFloat comp;
+    AwVariMu varimu;
+    AwButterComp2 butter;
     std::vector<float> a, b;                        // the juno's copy of the pair
     std::vector<float> da, db;                      // the dry pair (MIX below 127)
     Impl(float s, int mb) : sr(s), maxBlock(mb), a(size_t(mb)), b(size_t(mb)), da(size_t(mb)), db(size_t(mb)) {
@@ -216,6 +231,8 @@ struct InsertFx::Impl {
             juno.setMode(type - kInsJuno + 1);      // JUNO_CH_I .. JUNO_CH_III
         } else if (type >= kInsP800 && type < kInsComp) p8.clear();
         else if (type == kInsComp) comp.reset();
+        else if (type == kInsVariMu) varimu.reset();
+        else if (type == kInsButter) butter.reset();
     }
     void params() {
         if (type >= kInsD50 && type < kInsJuno) {
@@ -231,6 +248,13 @@ struct InsertFx::Impl {
             comp.compressor.invRatio = 1.f / compRatio(p[1]);
             comp.timing.attackMs = compAttack(p[2]);
             comp.timing.releaseMs = compRelease(p[3]);
+        } else if (type == kInsVariMu) {
+            varimu.A = u(p[0]);
+            varimu.B = u(p[1]);
+            varimu.C = u(p[2]);
+        } else if (type == kInsButter) {
+            butter.A = u(p[0]);
+            butter.B = butterOut(p[1]);
         }
     }
 };
@@ -310,7 +334,8 @@ void InsertFx::run(float *l, float *r, int n) {
             float *out[2] = {l + c0, r + c0};
             m.comp.process(in, out, size_t(k));
         }
-    }
+    } else if (t == kInsVariMu) m.varimu.process(l, r, n, double(m.sr));
+    else if (t == kInsButter) m.butter.process(l, r, n, double(m.sr));
 }
 
 }  // namespace eps
