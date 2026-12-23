@@ -102,6 +102,7 @@ std::string imgFolderName(const Disk &d, const std::string &sub) {
 
 
 Host::Host(const HostConfig &c) : cfg_(c) {
+    editor_.allWs = true;                            // edits per layer, as the EPS (Peter 2026-12-23)
     for (int k = 0; k < kTracks; ++k) tracks_[k].channel = k + 1;
     const size_t n = size_t(std::max(64, c.maxBlock));
     for (auto *v : {ch_, tc_}) for (int i = 0; i < 8; ++i) v[i].assign(n, 0.f);

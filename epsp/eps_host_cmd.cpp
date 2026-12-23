@@ -388,7 +388,7 @@ void Host::cmd(const std::vector<std::string> &w) {
         }
         cmdShow();
     } else if (a == "arg") {
-        const int r = num(2), e = num(3), d = num(4);
+        const int r = num(2), e = num(3), d = encTame(num(4));   // (raw deltas ran too fast, Peter 2026-12-23)
         if (r != 0 || e < 1 || cmdOld_) return;
         cmdArgStep(e - 1, d);
         ctlTarget_ = Lcx3::kEncoderTarget + e;
