@@ -71,6 +71,7 @@ public:
         int index = 0;                      // which instrument of the file
         int channel = 0;                    // MIDI IN 1-16, 0: plays when selected
         int vol = 127, pan = 0;             // 0..127, -64..63
+        int root = 0, scale = 0;            // the pads' notes (eps_scales.h): ROOT 0-11 above C3, SCALE
         int send[3] = {0, 0, 0};            // 1 / 2: the effect tracks FX 1 / 2, 3: bus 1 of the EPS effect
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
@@ -479,9 +480,13 @@ private:
     std::string previewKey_;                 // what it holds
     bool usePreview_ = false;               // the held pads play the preview slot (else the track)
     void previewPrepare();
-    void holdNote(int note, bool on);        // (lock held)
+    void holdNote(int pad, bool on);         // (lock held) pad 0-15
+    void keysNote(int pad, bool on);         // (lock held) KEYS
     void holdEnd();                          // (lock held)
     bool keysOn_ = false;
+    int padNote_[16];                        // the note each pad started (its off goes there)
+    void keysColours();                      // the pads' root / black-key colours from the track's scale
+    int padNoteOf(int pad) const;
     void trackReset(int k);                  // (lock held) empty, settings as at the start
     // fxPrefix: where the effects' copies go (the session: <work dir>/, a performance:
     // <PERFS>/<NAME>.); they are written after the state is read

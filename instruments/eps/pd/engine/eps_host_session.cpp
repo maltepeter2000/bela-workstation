@@ -166,6 +166,9 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
         o << "ui\t" << uiState() << '\n';
         for (int k = 0; k < kTracks; ++k)
             if (tracks_[k].drive) o << "drive\t" << k + 1 << '\t' << tracks_[k].drive << '\n';
+        for (int k = 0; k < kTracks; ++k)             // the pads' notes (ROOT, SCALE)
+            if (tracks_[k].root || tracks_[k].scale)
+                o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\n';
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.plug) continue;
@@ -244,6 +247,12 @@ void Host::loadState(const std::string &path, bool perf) {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "scale") {
+            int k = 0, r = 0, sc = 0;
+            s >> k >> r >> sc;
+            if (k >= 1 && k <= kTracks) { tracks_[k - 1].root = ((r % 12) + 12) % 12; tracks_[k - 1].scale = std::clamp(sc, 0, 15); }
             continue;
         }
         if (what == "fxbank" || what == "fxtwork") {   // an effect as it was edited (an EFE of its own)

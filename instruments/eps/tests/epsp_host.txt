@@ -840,7 +840,7 @@ lcx 182 30 1
 lcx 176 37 127
 lcx 182 30 2
 lcx 176 52 127
-expect pop ON  C3
+expect pop ON  C3 ALL NOTES
 peakreset
 lcx 176 37 127
 wait 300
@@ -887,3 +887,18 @@ lcx 176 38 0
 lcx 176 65 0
 wait 100
 expectpeak 0.01 1
+# ROOT / SCALE (TRACK MODE, Shift + pad: row 2): KEYS plays the scale; MAJOR from D: pad 2 = E
+lcx 182 30 1
+lcx 182 63 127
+lcx 176 37 127
+lcx 182 63 0
+lcx 191 85 65
+lcx 191 85 65
+expect pop D
+lcx 191 86 65
+expect pop MAJOR
+lcx 176 37 127
+lcx 182 30 2
+lcx 176 52 127
+expect pop ON  D4 MAJOR
+lcx 176 52 127

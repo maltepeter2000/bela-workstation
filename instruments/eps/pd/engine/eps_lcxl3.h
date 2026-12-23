@@ -86,6 +86,9 @@ public:
     // 2026-12-23): the 16 pads play notes from C3 + 12 * keysOct (TRACK: the browser's choice in
     // the preview slot, or the track), Page up/down the octave
     bool holdKeys = false;
+    // their colours, set by the host from the track's ROOT / SCALE: pads playing a root, pads
+    // playing a black key
+    unsigned keysRoot = 1u | 1u << 12, keysBlack = 0x54Au | 0x54Au << 12;
     static constexpr int kKeysPad = 15;
     bool faderEdit = false;    // faders = R1 parameters in EDIT (pickup confirmed)
     Status status;             // eps~ keeps it up to date

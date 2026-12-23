@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+#include "eps_scales.h"
+
 namespace eps {
 
 // Held: the slot gets the browser's choice (no sound yet); usePreview_ says whether the pads play it.
@@ -71,12 +73,40 @@ void Host::previewPrepare() {
     show("PREVIEW", preview_.name.empty() ? it.name : preview_.name, "PADS = NOTES");
 }
 
+// pad i: its note in the selected track's scale (from ROOT above C3, the keys' octave)
+int Host::padNoteOf(int pad) const {
+    const Track &T = tracks_[sel_];
+    return scaleNote(T.scale, T.root, lcx_.keysOct, pad);
+}
+
+void Host::keysColours() {
+    unsigned rootM = 0, blackM = 0;
+    static const bool kBlack[12] = {false, true, false, true, false, false, true, false, true, false, true, false};
+    for (int i = 0; i < 16; ++i) {
+        const int n = padNoteOf(i);
+        if ((n - tracks_[sel_].root) % 12 == 0) rootM |= 1u << i;
+        if (kBlack[n % 12]) blackM |= 1u << i;
+    }
+    lcx_.keysRoot = rootM;
+    lcx_.keysBlack = blackM;
+}
+
 // (lock held) a pad's note while the mode's button is held
-void Host::holdNote(int note, bool on) {
+void Host::holdNote(int pad, bool on) {
+    if (pad < 0 || pad > 15) return;
+    if (on) padNote_[pad] = padNoteOf(pad);
+    const int note = padNote_[pad];
     if (usePreview_) {
         if (Sampler *s = preview_.sampler.get()) { if (on) s->noteOn(note, 100); else s->noteOff(note); }
         else if (preview_.plug) preview_.plug->midi(on ? 0x90 : 0x80, note, on ? 100 : 0);
     } else trkNote(sel_, note, on ? 100 : 0);
+}
+
+// (lock held) KEYS: pad i on the selected track
+void Host::keysNote(int pad, bool on) {
+    if (pad < 0 || pad > 15) return;
+    if (on) padNote_[pad] = padNoteOf(pad);
+    trkNote(sel_, padNote_[pad], on ? 100 : 0);
 }
 
 // (lock held) the button let go: every note it played off
