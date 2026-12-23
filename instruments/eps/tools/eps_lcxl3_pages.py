@@ -147,11 +147,11 @@ MENUS = [
 # TRACK MODE: the mixer pages; each row one setting, its eight encoders the tracks of the group.
 MIXER = [
     ("S1", ["t:send1", "t:send2", "t:send3"]),
-    ("S2", ["t:ins1", "t:ins2", "t:drive"]),  # INSERT 1, INSERT 2 (eps_insert.h), OVERDRIVE (LXR-02 distortion)
+    ("S2", ["t:drive", "t:ins1", "t:ins2"]),  # OVERDRIVE (LXR-02 distortion), INSERT 1, INSERT 2 (eps_insert.h): as they sound
     ("S3", ["t:pan", "t:ch", "t:mout"]),
     ("S4", ["t:out", "t:fx", None]),
 ]
-MIXER_NAMES = {"S1": ["SEND 1", "SEND 2", "SEND 3"], "S2": ["INSERT 1", "INSERT 2", "OVERDRIVE"],
+MIXER_NAMES = {"S1": ["SEND 1", "SEND 2", "SEND 3"], "S2": ["OVERDRIVE", "INSERT 1", "INSERT 2"],
                "S3": ["PAN", "MIDI IN", "MIDI OUT"], "S4": ["OUTPUT", "FX", ""]}
 
 # EDIT pads 1-16 (top row 1-8): the menu each opens (Peter 2026-12-21, PERFORM first 2026-12-22).

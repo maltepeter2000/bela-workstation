@@ -558,34 +558,34 @@ expect title FX2
 lcx 176 103 127
 lcx 176 103 127
 expect title T16
-# OVERDRIVE (TRACK MODE page S2, row 3): the LXR-02 distortion on the track
+# OVERDRIVE (TRACK MODE page S2, row 1): the LXR-02 distortion on the track
 load 1 $LIB/test.efe 1
 lcx 182 30 1
 lcx 176 37 127
 lcx 176 107 127
-lcx 191 93 70
+lcx 191 77 70
 expect pop 6
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
-lcx 191 93 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
+lcx 191 77 75
 expect pop 127
 midi 144 60 100
 wait 300
@@ -915,29 +915,29 @@ expect value YES?
 wait 4000
 lcx 176 116 127
 expect value LOADED
-# INSERT 1 / 2 (TRACK MODE page S2, rows 1 / 2): the type with its preset; Shift + pad: row 3 = its parameters
+# INSERT 1 / 2 (TRACK MODE page S2, rows 2 / 3): the type with its preset; Shift + pad: row 3 = its parameters
 load 1 $LIB/test.efe 1
 lcx 182 30 1
 lcx 176 37 127
 lcx 176 107 127
-lcx 191 77 65
+lcx 191 85 65
 expect pop D50 CHORUS 1
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
-lcx 191 85 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
+lcx 191 93 65
 expect pop COMP
 midi 144 60 100
 wait 300
@@ -1011,7 +1011,7 @@ lcx 182 63 127
 lcx 176 37 127
 lcx 182 63 0
 # the effects page (Shift + DAW MIXER, Peter 2026-12-23): page 1 FX 1 / FX 2, row 3 E1 = FX1 TYPE;
-# Page down: INSERT 1 / 2 of the selected track (row 3 E1: the type, row 1 E5: MIX); again: closed
+# Page down: INSERT 1 / 2 of the selected track (row 3: E1 OVERDRIVE, E2 / E3 the types; row 1 E5: MIX); again: closed
 lcx 182 30 2
 lcx 176 37 127
 lcx 182 63 127
@@ -1024,6 +1024,8 @@ expect popname FX1 TYPE
 lcx 176 107 127
 expect title INSERTS TRACK 1
 lcx 191 93 65
+expect popname OVERDRIVE
+lcx 191 94 65
 expect popname INSERT 1
 lcx 191 81 63
 expect popname I1 MIX
@@ -1041,6 +1043,6 @@ lcx 176 106 127
 lcx 176 106 127
 lcx 176 107 127
 lcx 182 63 127
-lcx 191 77 63
+lcx 191 85 63
 lcx 182 63 0
 expect popname T1 INSERT 1 MIX

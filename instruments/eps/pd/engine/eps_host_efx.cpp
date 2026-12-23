@@ -3,7 +3,7 @@
 //           page of controls; the EPS effect: its first eight FX EDIT parameters), row 3: TYPE,
 //           PRESET, RETURN, BYPASS of FX 1 (E1-E4) and FX 2 (E5-E8)
 //   page 2  INSERT 1 (row 1) / INSERT 2 (row 2) of the selected track: E1-E4 its parameters,
-//           E5 MIX; row 3: E1 the type of INSERT 1, E5 of INSERT 2
+//           E5 MIX; row 3 as they sound: E1 OVERDRIVE, E2 the type of INSERT 1, E3 of INSERT 2
 // Page down / up between them, a track pad chooses the track (page 2), Shift + DAW MIXER again
 // closes it. The rows' colours are the effects' colours on the mixer pages (eps_lcxl3).
 #include "eps_host.h"
@@ -39,13 +39,13 @@ void Host::efxShow() {
 }
 
 // what an encoder of the page is: (what, a, b): 1 FX a's parameter b, 2 FX a's setting b,
-// 3 INSERT a's parameter b, 4 INSERT a's MIX, 5 INSERT a's type; 0 nothing
+// 3 INSERT a's parameter b, 4 INSERT a's MIX, 5 INSERT a's type, 6 OVERDRIVE; 0 nothing
 namespace {
 struct Ec { int what, a, b; };
 Ec ecOf(int page, int row, int e) {
     if (page == 1) return row < 2 ? Ec{1, row, e} : Ec{2, e / 4, e % 4};
     if (row < 2) return e < 4 ? Ec{3, row, e} : e == 4 ? Ec{4, row, 0} : Ec{0, 0, 0};
-    return e == 0 ? Ec{5, 0, 0} : e == 4 ? Ec{5, 1, 0} : Ec{0, 0, 0};
+    return e == 0 ? Ec{6, 0, 0} : e == 1 ? Ec{5, 0, 0} : e == 2 ? Ec{5, 1, 0} : Ec{0, 0, 0};
 }
 std::string tpOf(int b) { return "tp0" + std::to_string(b); }
 }  // namespace
@@ -71,7 +71,7 @@ bool Host::efxLive(int row, int e) {
             break;
         }
         case 4: live = tracks_[sel_].ins[c.a] != 0; break;
-        case 5: live = true; break;
+        case 5: case 6: live = true; break;
         default: break;
     }
     fxSel_ = was;
@@ -102,6 +102,7 @@ std::string Host::efxName(int row, int e) {
         }
         case 4: n = in + "MIX"; break;
         case 5: n = "INSERT " + std::to_string(c.a + 1); break;
+        case 6: n = "OVERDRIVE"; break;
         default: break;
     }
     fxSel_ = was;
@@ -131,6 +132,7 @@ std::string Host::efxText(int row, int e) {
         }
         case 4: if (tracks_[sel_].ins[c.a]) v = std::to_string(tracks_[sel_].insmix[c.a]); break;
         case 5: v = insertDef(tracks_[sel_].ins[c.a]).name; break;
+        case 6: v = tracks_[sel_].drive ? std::to_string(tracks_[sel_].drive) : "OFF"; break;
         default: break;
     }
     fxSel_ = was;
@@ -155,6 +157,7 @@ void Host::efxTurn(int row, int e, int d) {
         case 3: T.insp[c.a][c.b] = std::clamp(T.insp[c.a][c.b] + d, 0, 127); changed(); break;
         case 4: T.insmix[c.a] = std::clamp(T.insmix[c.a] + amtStep(d), 0, 127); changed(); break;
         case 5: insSet(T, c.a, T.ins[c.a] + (d > 0 ? 1 : -1)); changed(); break;
+        case 6: T.drive = std::clamp(T.drive + amtStep(d), 0, 127); changed(); break;
         default: break;
     }
     fxSel_ = was;
