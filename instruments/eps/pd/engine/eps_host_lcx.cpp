@@ -391,14 +391,25 @@ std::string Host::macro(const std::string &m, int d, std::string &name) {
         return text("w_key1");
     }
     if (m == "lfodest" || m == "envmoddest") {
+        // NONE (-1, Peter 2026-12-23: no destination at all): the source modulates nothing, its
+        // amounts at every destination 0
         int &dst = m == "lfodest" ? L.lfoDest : L.envDest;
-        dst = std::clamp(dst + (d > 0 ? 1 : -1), 0, 4);
-        return kDest[dst];
+        dst = std::clamp(dst + (d > 0 ? 1 : -1), -1, 4);
+        if (dst >= 0) return kDest[dst];
+        const int src = m == "lfodest" ? kSrcLfo : kSrcEnv1;
+        for (int k = 0; k < 5; ++k) {
+            const Route r = route(k, src);
+            if (r.src && get(r.src) != src) continue;   // that slot belongs to another source
+            set(r.amt, 0);
+            if (r.amt2) set(r.amt2, 0);
+        }
+        return "NONE";
     }
     if (m == "lfodepth" || m == "envmodamt") {
         const bool lfo = m == "lfodepth";
         const int dst = lfo ? L.lfoDest : L.envDest;
         const int src = lfo ? kSrcLfo : kSrcEnv1;
+        if (dst < 0) { name = lfo ? "LFO>NONE" : "ENV1>NONE"; return "-"; }   // no destination
         name = std::string(lfo ? "LFO>" : "ENV1>") + kDest[dst];
         if (lfo && get("w_ldepth") == 0) set("w_ldepth", 127);   // an LFO that moves
         routeStep(dst, src, d);

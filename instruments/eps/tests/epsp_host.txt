@@ -1287,3 +1287,14 @@ midi 144 60 100
 wait 300
 midi 128 60 0
 expectpeak 0.01 2
+# LFO DEST / ENV1 MOD DEST: NONE (no destination: the source modulates nothing)
+load 1 $LIB/test.efe 1
+lcx 182 30 2
+lcx 176 37 127
+expect shown PERFORM TW
+lcx 191 97 63
+expect pop NONE
+lcx 191 100 65
+expect pop -
+lcx 191 97 65
+expect pop PITCH
