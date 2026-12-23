@@ -518,6 +518,10 @@ void Host::mix(int row, int k, int d) {
     } else if (n == "fx") {
         T.fx = d > 0;
         val = T.fx ? "ON" : "OFF";
+    } else if (n == "ins1" || n == "ins2") {         // INSERT 1 / 2: the type, with its preset
+        const int sl = n[3] - '1';
+        insSet(T, sl, T.ins[sl] + (d > 0 ? 1 : -1));
+        val = insertDef(T.ins[sl]).name;
     } else if (n == "drive") {
         T.drive = std::clamp(T.drive + amtStep(d), 0, 127);
         val = T.drive ? std::to_string(T.drive) : "OFF";
@@ -602,7 +606,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
-            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || (n1 == 1 && n2 % 8 < 2))) {
+            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || n1 == 2 || (n1 == 1 && n2 % 8 < 2))) {
                 ctlTarget_ = Lcx3::kEncoderTarget + n1 * 8 + n2 % 8;
                 tsStep(n1 * 8 + n2 % 8, n3);
                 ctlTarget_ = -1;

@@ -27,6 +27,7 @@
 #include "eps_fxrun.h"
 #include "eps_lcxl3.h"
 #include "eps_fxcat.h"
+#include "eps_insert.h"
 #include "eps_loader.h"
 #include "eps_nfx.h"
 #include "eps_plugin.h"
@@ -78,6 +79,8 @@ public:
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
         int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
         int drive = 0;                      // OVERDRIVE 0..127 (0 off): the LXR-02 channel distortion
+        int ins[2] = {0, 0};                // INSERT 1 / 2: the type (eps_insert.h), 0 off
+        int insp[2][4] = {};                // ... its four parameters 0..127
         // tracks 9-16: a plugin instead of an EPS instrument (eps_host_plug.cpp)
         std::unique_ptr<Plugin> plug;       // nullptr: none
         int pidx = -1;                      // its preset chosen in the browser, -1 none
@@ -160,6 +163,12 @@ private:
     Track tracks_[kTracks];
     int sel_ = 0;
     long missed_ = 0;
+    // the inserts' engines, one per stereo pair (the track's four buses), made by tick() when a
+    // type is chosen (never in the audio thread); idle: samples without signal, past 2 s it rests
+    std::unique_ptr<InsertFx> insFx_[kTracks + 1][2][4];
+    int insIdle_[kTracks + 1][2][4] = {};
+    void insEnsure();
+    void insSet(Track &T, int slot, int type);  // a type with its preset
     float driveK_[kTracks + 1] = {};         // (+ the preview slot)             // the audio thread's smoothed distortion shape per track
     std::atomic<int> audioCpu_{-1};      // the core render() runs on (the control thread keeps off it)
     int controlAvoids_ = -1;
@@ -231,6 +240,7 @@ private:
     bool tcOpen_ = false;
     int tcPick_ = 0, tcTo_ = -1;
     std::string tsText(int e);
+    std::string tsName(int e);
     void tsOpen(int k);
     void tsShow();
     void tsStep(int e, int d);

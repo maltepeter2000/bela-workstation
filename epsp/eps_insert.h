@@ -1,0 +1,52 @@
+// eps_insert: the insert effects of a track (TRACK MODE S2, INSERT 1 / INSERT 2; Peter 2026-12-23).
+//   D50 CHORUS 1 .. D50 DIMENSION  the D-50's chorus unit, all eight panel types (d5_effects.h)
+//   JUNO I / II / I+II             the Juno-60 chorus board (juno_fx.h, as juno~ plays it)
+//   P800 CHORUS 1 / 2, FLANGER     the Poly-800 II digital delay with its delay presets (pdoly8~)
+//   P800 PHASER                    a phaser in the same style: the DDL's triangle LFO and rate law
+//                                  over six allpass stages (the Poly-800 has none)
+//   COMP                           the compressor of Signalsmith Basics (dynamics.h, MIT; beside the
+//                                  reverb in effects/sverb/third_party)
+// Every type has up to four parameters 0..127, set to its preset when the type is chosen; the
+// P800 types carry RESONANCE (the feedback of the line, beyond the original's 70 %).
+// An InsertFx works on one stereo pair (a track has four: the EPS buses); the chorus units are
+// mono in, stereo out, as the originals: the pair's dry stays stereo, the wet is added.
+#pragma once
+#include <memory>
+#include <string>
+
+namespace eps {
+
+enum InsType {
+    kInsOff = 0,
+    kInsD50 = 1,        // 1..8: the D-50's panel types
+    kInsJuno = 9,       // 9..11: I, II, I+II
+    kInsP800 = 12,      // 12 CHORUS 1, 13 CHORUS 2, 14 FLANGER, 15 PHASER
+    kInsComp = 16,
+    kInsCount = 17
+};
+
+struct InsertDef {
+    const char *name;           // as the display shows it (<= 12 characters)
+    const char *param[4];       // "" unused
+    int preset[4];              // the values the type starts with
+};
+const InsertDef &insertDef(int type);
+// a parameter in its unit ("1.8 HZ", "-20 DB", "4.0:1" ...)
+std::string insertText(int type, int param, int value);
+
+class InsertFx {
+public:
+    InsertFx(float sampleRate, int maxBlock);
+    ~InsertFx();
+    InsertFx(const InsertFx &) = delete;
+    InsertFx &operator=(const InsertFx &) = delete;
+    // the audio thread, every block: the type (a change starts it fresh) and the parameters
+    void set(int type, const int p[4]);
+    void process(float *l, float *r, int n);   // in place
+    void reset();
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_;
+};
+
+}  // namespace eps

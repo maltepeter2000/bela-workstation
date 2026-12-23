@@ -5,7 +5,8 @@
 // the engine) and read at the start: every track gets its instrument and settings back. One line
 // per track, tab-separated:
 //   track <n 1-16> <ch> <vol> <pan> <send1> <send2> <send3> <out> <fx> <mout> <engine> <index> <trigger> <file>
-// plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>", per effect track
+// plus "selected <n>", "fx <mode> <bank file>", "drive <track> <0-127>",
+// "ins <track> <1|2> <type> <p1> <p2> <p3> <p4>" (INSERT 1 / 2, eps_insert.h), per effect track
 //   fxtrack <k 1-2> <rom effect, -1 none> <return> <bypass> <effect file (#entry inside an image)>
 //   fxnative <k 1-2> <type 1-4> <preset> <place of each control...>   (after its fxtrack line)
 // and per plugin track "plugin <k> <name> <preset, -1 none>", "prand <k> <kind> <seed>" (a random
@@ -154,7 +155,8 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
         for (int k = 0; k < kTracks; ++k) {
             const Track &T = tracks_[k];
             if (!T.sampler && !T.plug && T.work.empty() && T.channel == k + 1 && T.vol == 127 && T.pan == 0 && !T.send[0] && !T.send[1] &&
-                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1 && !T.drive)
+                !T.send[2] && T.out == kOutWs && T.fx && !T.mout && T.trigger == 1 && !T.drive &&
+                !T.ins[0] && !T.ins[1])
                 continue;                            // an empty track as it starts
             o << "track\t" << k + 1 << '\t' << T.channel << '\t' << T.vol << '\t' << T.pan << '\t' << T.send[0]
               << '\t' << T.send[1] << '\t' << T.send[2] << '\t' << T.out << '\t' << (T.fx ? 1 : 0) << '\t' << T.mout
@@ -166,6 +168,13 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
         o << "ui\t" << uiState() << '\n';
         for (int k = 0; k < kTracks; ++k)
             if (tracks_[k].drive) o << "drive\t" << k + 1 << '\t' << tracks_[k].drive << '\n';
+        for (int k = 0; k < kTracks; ++k)             // INSERT 1 / 2: type and parameters
+            for (int sl = 0; sl < 2; ++sl)
+                if (tracks_[k].ins[sl]) {
+                    const int *p = tracks_[k].insp[sl];
+                    o << "ins\t" << k + 1 << '\t' << sl + 1 << '\t' << tracks_[k].ins[sl] << '\t' << p[0] << '\t'
+                      << p[1] << '\t' << p[2] << '\t' << p[3] << '\n';
+                }
         for (int k = 0; k < kTracks; ++k)             // the pads' notes (ROOT, SCALE)
             if (tracks_[k].root || tracks_[k].scale)
                 o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\n';
@@ -314,6 +323,16 @@ void Host::loadState(const std::string &path, bool perf) {
             s >> k >> v;
             std::lock_guard<std::mutex> g(mu_);
             if (k >= 1 && k <= kTracks) tracks_[k - 1].drive = std::clamp(v, 0, 127);
+            continue;
+        }
+        if (what == "ins") {
+            int k = 0, sl = 0, type = 0, p[4] = {0, 0, 0, 0};
+            s >> k >> sl >> type >> p[0] >> p[1] >> p[2] >> p[3];
+            std::lock_guard<std::mutex> g(mu_);
+            if (k < 1 || k > kTracks || sl < 1 || sl > 2) continue;
+            Track &T = tracks_[k - 1];
+            insSet(T, sl - 1, type);
+            if (s) for (int i = 0; i < 4; ++i) T.insp[sl - 1][i] = std::clamp(p[i], 0, 127);
             continue;
         }
         if (what == "fxnative") {
