@@ -36,6 +36,8 @@
 #include "eps_wave.h"
 #include "es5510_compile.h"
 
+struct p8tape_dec;   // (poly800mk3/pd/p8tape.h: the tape read from the input)
+
 namespace eps {
 
 // The encoders' speed (Peter 2026-12-22 / 23): the device sends a bigger delta the faster it
@@ -254,6 +256,25 @@ private:
     std::string tsName(int e);
     bool cellLive(const LcxCell &c);
     bool fxParamStep(int i, int d, std::string &name);
+    // poly800's user bank and the tape (eps_host_p8tape.cpp)
+    mutable std::vector<std::string> p8User_;   // 64 preset lines "poly800 ...", "" empty
+    mutable bool p8UserRead_ = false;
+    std::unique_ptr<Plugin> p8Conv_;            // a poly800 of its own: memory <-> presets
+    std::shared_ptr<::p8tape_dec> p8Dec_;      // listening at the input (shared: deleted where known)
+    std::atomic<bool> p8Listen_{false}, p8Got_{false};
+    long p8Bytes_ = -1;
+    int p8StoreAt_ = -1;
+    std::string p8Dir() const;
+    void p8UserLoad() const;
+    bool p8UserSave();
+    void p8Browse(std::vector<Item> &out, bool user) const;
+    Plugin *p8Conv(std::string &err);
+    bool p8ToUser(const unsigned char *ram, std::string &err);
+    bool p8WriteTape(std::string &name, std::string &err);
+    void p8Open(const Item &it);
+    void p8Feed(const float *inL, const float *inR, int n);
+    void p8Tick();
+    void p8Store();
     // plugin controls that drew a picture though PLUG_PICTURES does not list them ("juno:attack")
     std::set<std::string> plugPicSeen_;
     std::string plugTurned_;                    // the plugin control turned last, its encoder, when

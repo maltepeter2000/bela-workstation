@@ -100,7 +100,13 @@ bool Host::plugPreset(int k, int i, std::string &err) {
     Track &T = tracks_[k];
     if (!T.plug) { err = "no plugin"; return false; }
     T.plug->nowMs = nowMs_;
-    T.plug->preset(i);
+    if (T.plug->name() == "poly800" && i >= 100 && i < 164) {   // a place of the user bank
+        p8UserLoad();
+        const std::string &l = p8User_[size_t(i - 100)];
+        if (l.empty()) { err = "USER PLACE EMPTY"; return false; }
+        T.plug->message("dump " + l);
+        T.plug->shown = "USER " + std::to_string(11 + 10 * ((i - 100) / 8) + (i - 100) % 8);
+    } else T.plug->preset(i);
     T.pidx = i;
     T.prkind = -1;
     T.pset.clear();
@@ -260,11 +266,13 @@ void Host::plugBrowse(std::vector<Item> &out) const {
     const size_t sl = p.find('/');
     if (sl != std::string::npos) {                   // <plugin>/RANDOM: the kinds ('R', index = kind)
         const std::string nm = p.substr(0, sl);
+        if (nm == "poly800" && p.substr(sl + 1) == "USER") { p8Browse(out, true); return; }   // its user bank
         const auto &kinds = Plugin::randomKinds(nm);
         for (size_t i = 0; i < kinds.size(); ++i) out.push_back({kinds[i], nm, 'R', int(i)});
         return;
     }
     out.push_back({"RANDOM/", dir_ + "/RANDOM", 'D', -1});   // first: a patch by chance
+    if (p == "poly800") p8Browse(out, false);        // USER/, the tape (eps_host_p8tape.cpp)
     const std::vector<std::string> ps = Plugin::presetList(p);
     for (size_t i = 0; i < ps.size(); ++i) out.push_back({ps[i], p, 'Q', int(i)});
 }

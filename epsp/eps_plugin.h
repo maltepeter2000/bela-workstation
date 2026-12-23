@@ -54,6 +54,12 @@ class Plugin {
     // SysEx pieces of a 128 x 48 picture), put together here; picNew: a whole one came ("show")
     uint8_t pic[6][128] = {};
     bool picNew = false;
+    // poly800's memory (the tape, the user bank): what it answers to taperead / syxread
+    // ("bank <n> poly800 ...": program n as a preset line), to dump ("dump poly800 ..."), and
+    // its status line ("syxstatus ...")
+    std::vector<std::string> bankIn = std::vector<std::string>(64);
+    int bankGot = 0;
+    std::string dumpLine, syxStatus;
     std::string turning;                                // the parameter being turned (its position
     double turningMs = -1e9;                            //   stays the encoder's for a second)
     double nowMs = 0;

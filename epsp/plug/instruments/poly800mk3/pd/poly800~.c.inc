@@ -1063,6 +1063,8 @@ static void poly800_dump(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
  *   syxch <1-16>       the Poly-800's MIDI channel (header byte 2n); a dump received or read sets it
  *   syxtemplate <file> only the memory outside the programs from a .syx file (no programs out)
  *   syxwrite <file>    the stored memory as a .syx file
+ *   taperead <file>    a tape of the Poly-800 II as audio (.wav, p8tape.h): as syxread
+ *   tapewrite <file>   the stored memory as a tape (.wav, 44.1 kHz mono), for the FROM TAPE input
  * The memory outside the programs (sequencer, chord memory, MIDI channel) is kept from the last
  * dump received or read, so syxsend / syxwrite need one first. */
 #define SYX_RAM 0xA80
@@ -1341,6 +1343,41 @@ static void poly800_syxsend(t_poly800 *x)
     syx_status(x, "64 programs sent");
 }
 
+/* ---- the tape interface as audio (p8tape: in this file, so every build has it) */
+#include "p8tape.c.inc"
+
+static void syx_from_ram(t_poly800 *x, const unsigned char *ram, unsigned char *d, int *n)
+{
+    unsigned sum = 0; int k = 0;
+    d[k++] = 0xF0; d[k++] = 0x42; d[k++] = (unsigned char)(0x20 | ((x->syx_ch - 1) & 15)); d[k++] = 0x0C;
+    for (int i = 0; i < SYX_RAM; i++) { d[k++] = ram[i] & 15; d[k++] = ram[i] >> 4; sum += ram[i]; }
+    d[k++] = (unsigned char)(sum & 15); d[k++] = (unsigned char)((sum >> 4) & 15); d[k++] = 0xF7;
+    *n = k;
+}
+
+static void poly800_taperead(t_poly800 *x, t_symbol *file)
+{
+    char dir[MAXPDSTRING], *base; int fd = canvas_open(x->canvas, file->s_name, "", dir, &base, MAXPDSTRING, 1);
+    if (fd < 0) { pd_error(x, "poly800~: taperead: can't open %s", file->s_name); syx_status(x, "file not found"); return; }
+    sys_close(fd);
+    char path[2 * MAXPDSTRING + 2]; snprintf(path, sizeof path, "%s/%s", dir, base);
+    unsigned char ram[SYX_RAM];
+    if (!p8tape_read_wav(path, ram)) { syx_status(x, "no Poly-800 II tape"); return; }
+    unsigned char d[4 + 2 * SYX_RAM + 3]; int n = 0;
+    if (x->syx_ch < 1) x->syx_ch = 1;
+    syx_from_ram(x, ram, d, &n);
+    syx_take(x, d, n, 1);
+}
+
+static void poly800_tapewrite(t_poly800 *x, t_symbol *file)
+{
+    if (!x->syx_has) { syx_status(x, "no template: presets/poly800mk2-factory.syx missing"); return; }
+    char path[MAXPDSTRING];
+    canvas_makefilename(x->canvas, file->s_name, path, MAXPDSTRING);
+    if (!p8tape_write_wav(path, x->syx_ram)) { pd_error(x, "poly800~: tapewrite: can't write %s", path); syx_status(x, "can't write"); return; }
+    syx_status(x, "tape written");
+}
+
 static void poly800_syxwrite(t_poly800 *x, t_symbol *file)
 {
     if (!x->syx_has) { syx_status(x, "no template: presets/poly800mk2-factory.syx missing"); return; }
@@ -1543,6 +1580,8 @@ void poly800_tilde_setup(void)
     class_addmethod(poly800_class, (t_method)poly800_syxin, gensym("syxin"), A_FLOAT, 0);
     class_addmethod(poly800_class, (t_method)poly800_syxread, gensym("syxread"), A_SYMBOL, 0);
     class_addmethod(poly800_class, (t_method)poly800_syxwrite, gensym("syxwrite"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_taperead, gensym("taperead"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_tapewrite, gensym("tapewrite"), A_SYMBOL, 0);
     class_addmethod(poly800_class, (t_method)poly800_syxtemplate, gensym("syxtemplate"), A_SYMBOL, 0);
     class_addmethod(poly800_class, (t_method)poly800_syxbank, gensym("syxbank"), A_GIMME, 0);
     class_addmethod(poly800_class, (t_method)poly800_syxsend, gensym("syxsend"), 0);
