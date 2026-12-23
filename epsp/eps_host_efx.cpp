@@ -2,7 +2,10 @@
 //   page 1  row 1: FX 1's parameters, row 2: FX 2's (an effect of the host's own: its first
 //           page of controls; the EPS effect: its first eight FX EDIT parameters), row 3: TYPE,
 //           PRESET, RETURN, BYPASS of FX 1 (E1-E4) and FX 2 (E5-E8)
-//   page 2  INSERT 1 (row 1) / INSERT 2 (row 2) of the selected track: E1-E4 its parameters,
+//           (PRESET with TYPE EPS: the effect, the ROM effects then the effect files)
+//   page 2  FX MORE: row 1 / 2 FX 1 / FX 2's parameters 9-16 (the second page of controls),
+//           row 3 their parameters 17-20 (FX 1 E1-E4, FX 2 E5-E8)
+//   page 3  INSERT 1 (row 1) / INSERT 2 (row 2) of the selected track: E1-E4 its parameters,
 //           E5 MIX; row 3 as they sound: E1 OVERDRIVE, E2 the type of INSERT 1, E3 of INSERT 2
 // Page down / up between them, a track pad chooses the track (page 2), Shift + DAW MIXER again
 // closes it. The rows' colours are the effects' colours on the mixer pages (eps_lcxl3).
@@ -24,12 +27,13 @@ int tame(int d) {
 int amtStep(int d) { return d * (std::abs(d) >= 3 ? 2 : 1); }
 const char *const kFxSet[4] = {"ttype", "tpre", "tret", "tbyp"};
 const char *const kFxSetName[4] = {"TYPE", "PRESET", "RETURN", "BYPASS"};
-const char *const kFxIdx[8] = {"0", "1", "2", "3", "4", "5", "6", "7"};   // FX EDIT cells 1-8
+const char *const kFxIdx[24] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11",
+                                "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23"};   // FX EDIT cells
 }  // namespace
 
 void Host::efxShow() {
-    if (lcx_.efx == 1)
-        show("EFFECTS", "FX1 " + fxtName(0), "FX2 " + fxtName(1));
+    if (lcx_.efx <= 2)
+        show(lcx_.efx == 1 ? "EFFECTS" : "EFFECTS MORE", "FX1 " + fxtName(0), "FX2 " + fxtName(1));
     else {
         const Track &T = tracks_[sel_];
         show("INSERTS TRACK " + std::to_string(sel_ + 1), std::string("I1 ") + insertDef(T.ins[0]).name,
@@ -38,16 +42,18 @@ void Host::efxShow() {
     labelControls();
 }
 
-// what an encoder of the page is: (what, a, b): 1 FX a's parameter b, 2 FX a's setting b,
+// what an encoder of the page is: (what, a, b): 1 FX a's parameter b (0-23), 2 FX a's setting b,
 // 3 INSERT a's parameter b, 4 INSERT a's MIX, 5 INSERT a's type, 6 OVERDRIVE; 0 nothing
 namespace {
 struct Ec { int what, a, b; };
 Ec ecOf(int page, int row, int e) {
     if (page == 1) return row < 2 ? Ec{1, row, e} : Ec{2, e / 4, e % 4};
+    if (page == 2) return row < 2 ? Ec{1, row, 8 + e} : Ec{1, e / 4, 16 + e % 4};
     if (row < 2) return e < 4 ? Ec{3, row, e} : e == 4 ? Ec{4, row, 0} : Ec{0, 0, 0};
     return e == 0 ? Ec{6, 0, 0} : e == 1 ? Ec{5, 0, 0} : e == 2 ? Ec{5, 1, 0} : Ec{0, 0, 0};
 }
-std::string tpOf(int b) { return "tp0" + std::to_string(b); }
+// a native effect's control b: page b / 8, slot b % 8
+std::string tpOf(int b) { return "tp" + std::to_string(b / 8) + std::to_string(b % 8); }
 }  // namespace
 
 bool Host::efxLive(int row, int e) {
@@ -64,7 +70,9 @@ bool Host::efxLive(int row, int e) {
             }
             break;
         }
-        case 2: live = c.b != 1 || (fxt_[c.a].nfx && fxt_[c.a].nfx->def().presets); break;
+        case 2:
+            live = c.b != 1 || (fxt_[c.a].nfx ? fxt_[c.a].nfx->def().presets > 0 : !romFx_.empty() || !fxFiles_.empty());
+            break;
         case 3: {
             const Track &T = tracks_[sel_];
             live = T.ins[c.a] && *insertDef(T.ins[c.a]).param[c.b];

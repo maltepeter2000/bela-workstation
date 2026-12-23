@@ -213,7 +213,7 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
                 keysOct = std::clamp(keysOct - d, -3, 3);
                 o.acts.push_back("@keysoct " + num(keysOct));
             } else if (mode == Track && efx && !shift) {   // the effects page: FX 1/2, INSERT 1/2
-                const int p = std::clamp(efx + d, 1, 2);
+                const int p = std::clamp(efx + d, 1, 3);
                 if (p != efx) { efx = p; o.acts.push_back("@efx"); }
             } else if (mode == Track) {
                 if (shift) o.acts.push_back("@patchsel " + num(d));
@@ -338,9 +338,9 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
                 Rgb c = kRow[r];
                 if (efx) {
                     on = (efxRings >> (r * 8 + e) & 1) != 0;
-                    const Rgb a = efx == 1 ? kFx1Col : kIns1Col, b = efx == 1 ? kFx2Col : kIns2Col;
+                    const Rgb a = efx <= 2 ? kFx1Col : kIns1Col, b = efx <= 2 ? kFx2Col : kIns2Col;
                     c = r == 0 ? a : r == 1 ? b
-                      : efx == 1 ? dim(e < 4 ? a : b, 2)
+                      : efx <= 2 ? dim(e < 4 ? a : b, 2)
                       : e == 0 ? kRow[0] : dim(e == 1 ? a : b, 2);   // page 2, row 3: OVERDRIVE, the types
                 } else if (settingRings) on = (settingRings >> (r * 8 + e) & 1) != 0;
                 else {
