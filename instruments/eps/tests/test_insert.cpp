@@ -1,6 +1,7 @@
 // test_insert: every insert type (eps_insert.h) on a sawtooth: finite, bounded, audible (the
-// modulation effects change the signal, OFF leaves it alone), the dynamics (COMP, VARIMU,
-// BUTTERCOMP2) lower a loud signal more than a quiet one; parameter texts.
+// modulation effects change the signal, OFF leaves it alone), the dynamics (VARIMU, BUTTERCOMP2)
+// lower a loud signal more than a quiet one, VARIMU's OUTPUT boosts above 64; the retired type
+// (COMP) is OFF and stepped over; parameter texts.
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -41,6 +42,7 @@ static double run(int type, float amp, double *diff) {
 
 int main() {
     for (int t = 0; t < kInsCount; ++t) {
+        if (t == kInsRetired) continue;
         double d = 0;
         const double e = run(t, 0.5f, &d);
         CHECK(e > 1.0, "%s: silent", insertDef(t).name);
@@ -49,14 +51,31 @@ int main() {
         for (int p = 0; p < 4; ++p)
             if (*insertDef(t).param[p]) CHECK(!insertText(t, p, insertDef(t).preset[p]).empty(), "%s: no text", insertDef(t).name);
     }
-    for (int t = kInsComp; t < kInsCount; ++t) {
+    for (int t = kInsVariMu; t < kInsCount; ++t) {
         const double loud = run(t, 1.f, nullptr), quiet = run(t, 0.01f, nullptr);
         const double gl = loud / run(kInsOff, 1.f, nullptr), gq = quiet / run(kInsOff, 0.01f, nullptr);
         std::printf("  %s: power gain loud %.3f, quiet %.3f\n", insertDef(t).name, gl, gq);
         // (BUTTERCOMP2 settles over seconds, as the plugin: in these 2 s it has just begun)
         CHECK(gl < (t == kInsButter ? 0.8 : 0.5) * gq, "%s: loud %g, quiet %g (power gains)", insertDef(t).name, gl, gq);
     }
-    CHECK(insertText(kInsComp, 1, 42) == "2.0:1", "ratio text %s", insertText(kInsComp, 1, 42).c_str());
+    CHECK(insertStep(kInsP800 + 3, 1) == kInsVariMu && insertStep(kInsVariMu, -1) == kInsP800 + 3, "step over the retired");
+    CHECK(insertValid(kInsRetired) == kInsOff && insertValid(99) == kInsOff, "retired = OFF");
+    {   // VARIMU OUTPUT: 127 louder than 64 (the boost), 64 as the plugin at 1
+        InsertFx a(44100.f, 256), b(44100.f, 256);
+        int p[4] = {64, 64, 64, 0};
+        a.set(kInsVariMu, p);
+        p[2] = 127;
+        b.set(kInsVariMu, p);
+        std::vector<float> l(64), r(64), l2(64), r2(64);
+        double ea = 0, eb = 0;
+        for (int k = 0; k < 400; ++k) {
+            for (int i = 0; i < 64; ++i) l[size_t(i)] = r[size_t(i)] = l2[size_t(i)] = r2[size_t(i)] = 0.3f * std::sin(0.05f * float(k * 64 + i));
+            a.process(l.data(), r.data(), 64);
+            b.process(l2.data(), r2.data(), 64);
+            if (k > 100) for (int i = 0; i < 64; ++i) { ea += double(l[size_t(i)]) * double(l[size_t(i)]); eb += double(l2[size_t(i)]) * double(l2[size_t(i)]); }
+        }
+        CHECK(eb > 3.5 * ea, "varimu boost %g %g", eb, ea);
+    }
     CHECK(insertText(kInsButter, 1, 64) == "+0.0 DB", "butter unity %s", insertText(kInsButter, 1, 64).c_str());
     CHECK(insertText(kInsVariMu, 2, 0) == "-INF DB", "varimu off %s", insertText(kInsVariMu, 2, 0).c_str());
     {   // MIX 0: after its glide, the dry signal

@@ -164,7 +164,7 @@ void Host::efxTurn(int row, int e, int d) {
         case 2: fxSync(); fxSel_ = c.a; fxtStep(kFxSet[c.b], d); break;
         case 3: T.insp[c.a][c.b] = std::clamp(T.insp[c.a][c.b] + d, 0, 127); changed(); break;
         case 4: T.insmix[c.a] = std::clamp(T.insmix[c.a] + amtStep(d), 0, 127); changed(); break;
-        case 5: insSet(T, c.a, T.ins[c.a] + (d > 0 ? 1 : -1)); changed(); break;
+        case 5: insSet(T, c.a, insertStep(T.ins[c.a], d)); changed(); break;
         case 6: T.drive = std::clamp(T.drive + amtStep(d), 0, 127); changed(); break;
         default: break;
     }

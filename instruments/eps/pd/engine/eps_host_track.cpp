@@ -14,7 +14,8 @@
 //                      (what the browser has chosen: an instrument or an empty folder in an image,
 //                      an EFE file), SAVE BANK (tracks 1-8 as a bank into the browser's folder,
 //                      the name as RENAME; eps_host_bank.cpp), CREATE DIR (a folder there, named
-//                      so); Play runs it.
+//                      so), TW LIBRARY (every transwave layer of the library as its own EFE in
+//                      TRANSWAVES/, counted first: eps_host_twlib.cpp); Play runs it.
 #include "eps_host.h"
 
 #include <algorithm>
@@ -31,8 +32,8 @@ const char *const kTs[11] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "V
 // ROOT and SCALE): row 1 E1-E7, row 2 E1-E3; -1 none (row 3: the inserts, 16-23)
 const int kTsRow1[8] = {0, 1, 3, 4, 5, 6, 7, -1}, kTsRow2[8] = {8, 9, 10, -1, -1, -1, -1, -1};
 int tsKey(int e) { return e < 8 ? kTsRow1[e] : e < 16 ? kTsRow2[e - 8] : e; }
-const char *const kTc[8] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
-                            "SAVE BANK", "CREATE DIR"};
+const char *const kTc[9] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
+                            "SAVE BANK", "CREATE DIR", "TW LIBRARY"};
 bool nameEntry(int pick) { return pick == 3 || pick == 4 || pick == 6 || pick == 7; }
 }  // namespace
 
@@ -134,7 +135,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 
 void Host::tcNext() {
     tcAsk_ = -1;
-    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 8 : 0;
+    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 9 : 0;
     tcName_.clear();
     tcOpen_ = true;
     if (tcTo_ < 0) tcTo_ = (sel_ + 1) % kTracks;
@@ -178,6 +179,11 @@ void Host::tcTarget(int d) {
 // Play: run it (with the lock held).
 void Host::tcRun() {
     Track &T = tracks_[sel_];
+    if (tcPick_ == 8) {                              // TW LIBRARY: counted in the background, then asked
+        tcOpen_ = false;
+        twStart();
+        return;
+    }
     // DELETE TRACK, and COPY TO onto a track that holds something: asked first
     const int to0 = std::clamp(tcTo_, 0, kTracks - 1);
     std::string q;

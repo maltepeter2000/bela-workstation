@@ -1,6 +1,7 @@
 // eps_airwin: VariMu and ButterComp2 of Airwindows, see eps_airwin.h (MIT, Chris Johnson).
 #include "eps_airwin.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
@@ -93,7 +94,8 @@ void AwVariMu::process(float *l, float *r, int n, double sampleRate) {
     const double outGain = std::sqrt(makeup);
     const double release = std::pow(1.15 - B, 5) * 32768.0 / overallscale;
     const double fastest = std::sqrt(release);
-    const double output = outGain * C;
+    const double output = outGain * std::min(C, 1.0);   // the plugin's stage (C <= 1) ...
+    const double boost = std::max(C, 1.0);               // ... then above it, the boost
     for (int i = 0; i < n; ++i) {
         double xl = air(noiseL, double(l[i]));
         double xr = air(noiseR, double(r[i]));
@@ -115,10 +117,12 @@ void AwVariMu::process(float *l, float *r, int n, double sampleRate) {
             xr *= (muCoefficientBR + muCoefficientBR * muCoefficientBR) / 2.0;
         }
         flip = !flip;
-        if (output < 1.0) {                         // (as the original: never louder)
+        if (output < 1.0) {                         // (as the original: its stage only cuts)
             xl *= output;
             xr *= output;
         }
+        xl *= boost;
+        xr *= boost;
         l[i] = float(xl);
         r[i] = float(xr);
     }

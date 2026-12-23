@@ -944,16 +944,17 @@ lcx 191 93 65
 lcx 191 93 65
 lcx 191 93 65
 lcx 191 93 65
-expect pop COMP
-lcx 191 93 65
 expect pop VARIMU
 lcx 191 93 65
 expect pop BUTTERCOMP2
 lcx 191 93 65
 expect pop BUTTERCOMP2
 lcx 191 93 63
+expect pop VARIMU
 lcx 191 93 63
-expect pop COMP
+expect pop P800 PHASER
+lcx 191 93 65
+expect pop VARIMU
 midi 144 60 100
 wait 300
 midi 128 60 0
@@ -964,11 +965,12 @@ expect title TRACK 1 SETTINGS
 lcx 191 93 65
 expect pop 1.5 HZ
 lcx 191 97 63
-expect pop -20 DB
-lcx 191 98 63
-expect pop 1.9:1
+expect pop 50 %
 lcx 191 99 63
-expect pop 19 MS
+expect pop -0.1 DB
+lcx 191 99 65
+lcx 191 99 65
+expect pop +0.1 DB
 lcx 182 63 127
 lcx 176 37 127
 lcx 182 63 0
@@ -1112,3 +1114,47 @@ expect value YES?
 lcx 176 116 127
 expect value IN USER
 plugin 9 -
+# TW LIBRARY (track command 9): the library's transwave layers counted in the background (each
+# sound once), YES writes them into TRANSWAVES/; LOAD LAYER (LAYER commands) takes one into the
+# track's instrument: ADD a layer, REPLACE the layer edited (asked first)
+perf load INIT
+lcx 182 30 1
+load 1 $LIB/test.efe 1
+lcx 176 37 127
+lcx 182 63 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 176 118 127
+lcx 182 63 0
+expect shown TW LIBRARY
+lcx 176 116 127
+wait 3000
+expect title TW LIBRARY
+expect shown 1 TW, 4 TWICE
+lcx 176 116 127
+wait 3000
+expect shown 1 WRITTEN
+expect value TRANSWAVES/
+lcx 182 30 2
+lcx 182 63 127
+lcx 176 39 127
+lcx 182 63 0
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+lcx 191 77 65
+expect shown LOAD LAYER
+lcx 176 116 127
+expect value LAYER 4: LAYER C
+lcx 191 79 65
+expect pop REPLACE
+lcx 176 116 127
+expect shown REPLACE LAYER 4?
+lcx 176 116 127
+expect value LAYER 4: LAYER C

@@ -185,6 +185,17 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
         o.acts.push_back("@efx");
         return o;
     }
+    if (efx && (cc == kDawMixer || cc == kDawControl)) {   // the effects page: either closes it
+        if (!down) return o;                         // (Peter 2026-12-23), DAW CONTROL into EDIT
+        if (cc == kDawControl) {
+            o = modeChange(Edit);
+            o.midi.push_back(deviceMode(Edit));
+            resendAt_ = now_ + kRowResendMs;
+        }
+        efx = 0;
+        o.acts.push_back("@efx");
+        return o;
+    }
     if ((cc == kDawMixer && mode == Track) || (cc == kDawControl && mode == Edit)) {
         // the button of the mode one is in: held, the pads play notes (TRACK: the browser's
         // choice heard in the preview slot)

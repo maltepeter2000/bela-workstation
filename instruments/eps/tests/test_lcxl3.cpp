@@ -128,6 +128,14 @@ int main() {
         CHECK(acts(L.input(0xB0, 37, 0, 0)) == "@hnote 0 0");
         CHECK(acts(L.input(0xB0, 66, 0, 0)) == "@hold 0" && !L.holdKeys);
         CHECK(acts(cc(L, 7, 30, 1)) == "");             // the device's report of it: nothing
+        // the effects page: DAW MIXER closes it, DAW CONTROL closes it into EDIT (Peter 2026-12-23)
+        L.efx = 2;
+        CHECK(acts(press(L, 66)) == "@efx" && L.efx == 0 && L.mode == Lcx3::Track);
+        L.efx = 1;
+        o = press(L, 65);
+        CHECK(acts(o) == "@mode|@efx" && L.efx == 0 && L.mode == Lcx3::Edit);
+        press(L, 66);
+        CHECK(L.mode == Lcx3::Track);
     }
 
     // LEDs: one SysEx per pad and ring

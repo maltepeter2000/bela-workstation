@@ -589,7 +589,7 @@ void Host::mix(int row, int k, int d, bool shift) {
         return;
     } else if (n == "ins1" || n == "ins2") {         // INSERT 1 / 2: the type, with its preset
         const int sl = n[3] - '1';
-        insSet(T, sl, T.ins[sl] + (d > 0 ? 1 : -1));
+        insSet(T, sl, insertStep(T.ins[sl], d));
         val = insertDef(T.ins[sl]).name;
     } else if (n == "drive") {
         T.drive = std::clamp(T.drive + amtStep(d), 0, 127);
@@ -639,6 +639,12 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if ((a == "@open" || a == "@save" || cmdRun) && (askKey_ == "save" || askKey_ == ":save")) {
                 std::lock_guard<std::mutex> g(mu_);  // yes: SAVE / a new performance
                 saveAsk(nowMs_, cmdRun);
+                continue;
+            }
+            if (a == "@open" && askKey_ == "twlib") {  // yes: the transwave library written
+                std::lock_guard<std::mutex> g(mu_);
+                askKey_.clear();
+                twWrite();
                 continue;
             }
             if (no) {
