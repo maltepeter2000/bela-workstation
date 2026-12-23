@@ -55,10 +55,26 @@ public:
     // 8-bit sample words, no interpolation, the voices at a fixed 29.4 kHz (DOC scan rate
     // 1 MHz / (32 + 2)), at most 16 voices (the Mirage has 8; more allowed), one 4-pole
     // low-pass with resonance (setResonance) in place of the two EPS filters.
-    enum Engine { kEngineEps = 0, kEngineClassic = 1, kEngineMirage = 2 };
+    enum Engine { kEngineEps = 0, kEngineClassic = 1, kEngineMirage = 2, kEngineAsr = 3 };
+    // the engines in the order they are chosen (Peter 2026-12-21: EPS, ASR, CLASSIC, MIRAGE)
+    static const char *engineName(int e) {
+        static const char *const k[4] = {"EPS", "CLASSIC", "MIRAGE", "ASR"};
+        return k[e >= 0 && e < 4 ? e : 0];
+    }
+    static int engineStep(int e, int d) {
+        static const int order[4] = {kEngineEps, kEngineAsr, kEngineClassic, kEngineMirage};
+        int i = 0;
+        while (i < 4 && order[i] != e) ++i;
+        i = (i >= 4 ? 0 : i) + (d > 0 ? 1 : -1);
+        return order[i < 0 ? 0 : i > 3 ? 3 : i];
+    }
+    // ASR: the ES5506 as the ASR-10 plays, 31 voices at 29.7619 kHz
+    static constexpr float kAsrRate = 29761.9f;
     static float classicRate(int voices);
     static constexpr float kMirageRate = 1000000.f / 34.f;
-    static int maxVoicesOf(int engine) { return engine == kEngineClassic ? 20 : engine == kEngineMirage ? 16 : 32; }
+    static int maxVoicesOf(int engine) {
+        return engine == kEngineClassic ? 20 : engine == kEngineMirage ? 16 : engine == kEngineAsr ? 31 : 32;
+    }
     // Resonance offset -63..+127 added to the wavesamples' resonance (filter mode LP RES,
     // engine MIRAGE; the EPS filter modes have none). Every tick.
     void setResonance(int r);

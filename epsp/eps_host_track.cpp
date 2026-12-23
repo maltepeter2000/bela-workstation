@@ -48,8 +48,7 @@ std::string Host::tsText(int e) {
             return k[std::clamp(T.trigger, 0, 2)];
         }
         case 3: {
-            static const char *const k[3] = {"EPS", "CLASSIC", "MIRAGE"};
-            return T.sampler ? k[std::clamp(T.sampler->engine(), 0, 2)] : "-";
+            return T.sampler ? Sampler::engineName(T.sampler->engine()) : "-";
         }
         case 4: return std::to_string(T.vol);
         case 5: return std::to_string(T.pan);
@@ -100,7 +99,7 @@ void Host::tsStep(int e, int d) {
         case 0: T.channel = std::clamp(T.channel + s, 0, 16); break;
         case 1: T.mout = std::clamp(T.mout + s, 0, 16); break;
         case 2: T.trigger = std::clamp(T.trigger + s, 0, 2); break;
-        case 3: if (T.sampler) T.sampler->setEngine(std::clamp(T.sampler->engine() + s, 0, 2)); break;
+        case 3: if (T.sampler) T.sampler->setEngine(Sampler::engineStep(T.sampler->engine(), s)); break;
         case 4: T.vol = std::clamp(T.vol + d, 0, 127); break;
         case 5: T.pan = std::clamp(T.pan + d, -64, 63); break;
         case 6: T.out = std::clamp(T.out + s, 0, 3); break;
