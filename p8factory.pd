@@ -1,7 +1,7 @@
 #N canvas 120 120 640 500 12;
-#X text 20 10 p8factory: the 64 Poly-800 II factory programs \, read-only. A slot number 0-63 (0 = program 11 \, 7 = 18 \, 8 = 21 ... 63 = 88) sends that program as "dump pdoly8 ..." to the outlet: connect it to pdoly8~ (or to its [s]). Nothing is written back. Argument: another preset file (relative to this abstraction) instead of presets/poly800mk2-factory.txt., f 82;
+#X text 20 10 p8factory: the 64 Poly-800 II factory programs \, read-only. A slot number 0-63 (0 = program 11 \, 7 = 18 \, 8 = 21 ... 63 = 88) sends that program as "dump poly800 ..." to the outlet: connect it to poly800~ (or to its [s]). Nothing is written back. Argument: another preset file (relative to this abstraction) instead of presets/poly800mk2-factory.txt., f 82;
 #X obj 20 130 inlet;
-#X obj 20 330 text define \$0-bank;
+#X obj 330 330 text define \$0-bank;
 #X obj 330 130 loadbang;
 #X obj 330 160 list append \$1;
 #X obj 330 190 route float symbol;
@@ -13,8 +13,8 @@
 #X obj 130 220 text size \$0-bank;
 #X obj 70 250 moses;
 #X obj 70 280 text get \$0-bank;
-#X obj 70 310 route pdoly8;
-#X obj 70 350 list prepend dump pdoly8;
+#X obj 70 310 route poly800 pdoly8;
+#X obj 70 350 list prepend dump poly800;
 #X obj 70 380 list trim;
 #X obj 70 420 outlet;
 #X obj 220 280 list trim;
@@ -36,3 +36,4 @@
 #X connect 14 0 15 0;
 #X connect 15 0 16 0;
 #X connect 16 0 17 0;
+#X connect 14 1 15 0;

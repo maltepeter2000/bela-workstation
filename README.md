@@ -20,7 +20,7 @@ Bela Gem (with network; else clone on the Mac and copy the folder, see `bela-syn
 
 and in the project's `_main.pd`: `[declare -path ../pd-externals/bela-workstation]`. Ready
 projects that do this are in `bela-projects/` (juno, tx81zn-pd, tx81z-pd, rack4: juno,
-d50, cz4 and pdoly8 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
+d50, cz4 and poly800 at once on channels 1-4, and eps: the EPS-16 PLUS sampler with the 16
 tracks and plugins of epsp, its library in `/root/eps-lib`): copy one to
 `/root/Bela/projects/` and run it (tx81z needs its ROM `tx81z-v1.6.bin` beside the externals).
 
@@ -50,7 +50,7 @@ go into this folder too; they are not in git, so `git pull` never touches them.
 | `epsfx~` | Mac | Bela Gem | `epsfx~-help.pd` |
 | `eps~` | Mac | Bela Gem | `eps~-help.pd` |
 | `juno~` | Mac | Bela Gem | `juno~-help.pd` |
-| `pdoly8~` | Mac | Bela Gem | `pdoly8~-help.pd` |
+| `poly800~` | Mac | - | `poly800~-help.pd` |
 | `re3~` | Mac | Bela Gem | `re3~-help.pd` |
 | `sverb~` | Mac | Bela Gem | `sverb~-help.pd` |
 | `tapedelay~` | Mac | Bela Gem | `tapedelay~-help.pd` |

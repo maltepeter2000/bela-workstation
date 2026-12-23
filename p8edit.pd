@@ -1,5 +1,5 @@
 #N canvas 20 20 1330 910 10;
-#X obj 10 14 cnv 10 10 10 empty empty pdoly8~\ editor 24 6 0 22 #1e3791 #000000 0;
+#X obj 10 14 cnv 10 10 10 empty empty poly800~\ editor 24 6 0 22 #1e3791 #000000 0;
 #X obj 6 44 cnv 15 640 118 empty empty PRESETS\ DELAY\ RANDOM 4 8 0 10 #e4ecf4 #1e3791 0;
 #X text 10 64 factory;
 #X floatatom 62 64 3 0 63 0 - - \$0-fac;
@@ -500,7 +500,7 @@
 #X floatatom 1080 500 3 0 127 0 - \$0-v-r3 \$0-e-r3;
 #X symbolatom 1106 500 7 0 0 0 - \$0-t-r3 -;
 #N canvas 40 40 1260 900 logic 0;
-#X text 10 10 cells -> n <name> <value> -> bus (pdoly8~ answers with info on <bus>-out), f 60;
+#X text 10 10 cells -> n <name> <value> -> bus (poly800~ answers with info on <bus>-out), f 60;
 #X obj 10 40 r \$0-e-har1;
 #X msg 10 70 n har1 \$1;
 #X obj 10 100 s \$1;

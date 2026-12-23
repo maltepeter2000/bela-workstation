@@ -1,5 +1,5 @@
 #N canvas 100 100 760 600 12;
-#X text 20 10 p8user: your own presets. Argument: the name of a [text define -k name] in your patch (its lines are saved with the patch \, or with "write file" / "read file" on it). A slot number 0... sends that slot as "dump pdoly8 ..." to the outlet (to pdoly8~ or its [s]) - nothing is written. "store N" stores the current sound in slot N: it asks pdoly8~ for a dump (outlet) and takes the answer at the right inlet (from outlet 2 of pdoly8~ \, e.g. via [s]/[r]). Only "store" ever writes., f 92;
+#X text 20 10 p8user: your own presets. Argument: the name of a [text define -k name] in your patch (its lines are saved with the patch \, or with "write file" / "read file" on it). A slot number 0... sends that slot as "dump poly800 ..." to the outlet (to poly800~ or its [s]) - nothing is written. "store N" stores the current sound in slot N: it asks poly800~ for a dump (outlet) and takes the answer at the right inlet (from outlet 2 of poly800~ \, e.g. via [s]/[r]). Only "store" ever writes., f 92;
 #X obj 20 150 inlet;
 #X obj 20 180 route store;
 #X obj 20 210 t b f f f;
@@ -24,8 +24,8 @@
 #X obj 250 480 text size \$1;
 #X obj 190 510 moses;
 #X obj 190 540 text get \$1;
-#X obj 400 540 route pdoly8;
-#X obj 400 570 list prepend dump pdoly8;
+#X obj 400 540 route poly800 pdoly8;
+#X obj 400 570 list prepend dump poly800;
 #X obj 400 600 list trim;
 #X obj 20 640 outlet;
 #X obj 550 510 list trim;
@@ -62,3 +62,4 @@
 #X connect 25 0 26 0;
 #X connect 26 0 27 0;
 #X connect 27 0 28 0;
+#X connect 25 1 26 0;
