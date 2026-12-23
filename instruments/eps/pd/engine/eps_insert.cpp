@@ -1,6 +1,7 @@
 // eps_insert: the insert effects of a track, see eps_insert.h.
 #include "eps_insert.h"
 #include "eps_airwin.h"
+#include "eps_opto.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,7 +36,8 @@ namespace {
 // Poly-800 II steps: time, feedback, mod rate, mod depth, level) on the 0..127 knobs.
 // VARIMU: speed as the plugin (0.5), output unity (64; above it boosts, Peter 2026-12-23: the
 // plugin only cuts), intensity halfway (the plugin starts at 0, doing nothing). BUTTERCOMP2:
-// compress halfway, output unity (the plugin's 0.5).
+// compress halfway, output unity (the plugin's 0.5). OPTO LEVELER: peak reduction halfway, gain
+// 0 dB (42), COMP, no emphasis.
 const InsertDef kDefs[kInsCount] = {
     {"OFF", {"", "", "", ""}, {0, 0, 0, 0}},
     {"D50 CHORUS 1", {"RATE", "DEPTH", "BALANCE", ""}, {64, 64, 64, 0}},
@@ -56,6 +58,7 @@ const InsertDef kDefs[kInsCount] = {
     {"-", {"", "", "", ""}, {0, 0, 0, 0}},                  // (retired: COMP)
     {"VARIMU", {"INTENSITY", "SPEED", "OUTPUT", ""}, {64, 64, 64, 0}},
     {"BUTTERCOMP2", {"COMPRESS", "OUTPUT", "", ""}, {64, 64, 0, 0}},
+    {"OPTO LEVELER", {"PEAK RED", "GAIN", "MODE", "EMPHASIS"}, {64, 42, 0, 0}},
 };
 
 float u(int v) { return float(std::clamp(v, 0, 127)) / 127.f; }
@@ -73,6 +76,7 @@ float p8Swing(float mi) {                           // the time swings 1:5 at 31
 }
 constexpr int kP8Time[3] = {20, 24, 0};             // CHORUS 1, CHORUS 2, FLANGER (time step 0..99)
 
+double optoGainDb(int v) { return double(std::clamp(v, 0, 127) - 42) * 36.0 / 127.0; }   // 42 = 0 dB, -12 .. +24
 double butterOut(int v) { return double(std::clamp(v, 0, 127)) / 128.0; }   // 64 = the plugin's 0.5
 
 }  // namespace
@@ -100,6 +104,11 @@ std::string insertText(int type, int param, int value) {
         else if (param == 1) std::snprintf(b, sizeof b, "%d", int(std::lround(p8Depth(value))));
         else if (param == 2) std::snprintf(b, sizeof b, "%d %%", int(std::lround(p8Fb(value) * 100.f)));
         else std::snprintf(b, sizeof b, "%d", int(std::lround(p8Level(value))));
+    } else if (type == kInsOpto) {
+        if (param == 0) std::snprintf(b, sizeof b, "%d", int(std::lround(u(value) * 100.f)));
+        else if (param == 1) std::snprintf(b, sizeof b, "%+.1f DB", optoGainDb(value));
+        else if (param == 2) return value < 64 ? "COMP" : "LIMIT";
+        else std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
     } else if (type == kInsVariMu && param < 2) {
         std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
     } else if (type == kInsVariMu || type == kInsButter) {
@@ -206,6 +215,7 @@ struct InsertFx::Impl {
     P800 p8;
     AwVariMu varimu;
     AwButterComp2 butter;
+    OptoLeveler opto;
     std::vector<float> a, b;                        // the juno's copy of the pair
     std::vector<float> da, db;                      // the dry pair (MIX below 127)
     Impl(float s, int mb) : sr(s), maxBlock(mb), a(size_t(mb)), b(size_t(mb)), da(size_t(mb)), db(size_t(mb)) {
@@ -222,6 +232,7 @@ struct InsertFx::Impl {
         } else if (type >= kInsP800 && type < kInsRetired) p8.clear();
         else if (type == kInsVariMu) varimu.reset();
         else if (type == kInsButter) butter.reset();
+        else if (type == kInsOpto) opto.reset();
     }
     void params() {
         if (type >= kInsD50 && type < kInsJuno) {
@@ -239,6 +250,11 @@ struct InsertFx::Impl {
         } else if (type == kInsButter) {
             butter.A = u(p[0]);
             butter.B = butterOut(p[1]);
+        } else if (type == kInsOpto) {
+            opto.peak = u(p[0]);
+            opto.gainDb = optoGainDb(p[1]);
+            opto.limit = p[2] >= 64;
+            opto.emphasis = u(p[3]);
         }
     }
 };
@@ -312,6 +328,7 @@ void InsertFx::run(float *l, float *r, int n) {
     else if (t == kInsP800 + 3) m.p8.phaser(m.p, l, r, n);
     else if (t == kInsVariMu) m.varimu.process(l, r, n, double(m.sr));
     else if (t == kInsButter) m.butter.process(l, r, n, double(m.sr));
+    else if (t == kInsOpto) m.opto.process(l, r, n, double(m.sr));
 }
 
 }  // namespace eps

@@ -948,6 +948,10 @@ expect pop VARIMU
 lcx 191 93 65
 expect pop BUTTERCOMP2
 lcx 191 93 65
+expect pop OPTO LEVELER
+lcx 191 93 65
+expect pop OPTO LEVELER
+lcx 191 93 63
 expect pop BUTTERCOMP2
 lcx 191 93 63
 expect pop VARIMU

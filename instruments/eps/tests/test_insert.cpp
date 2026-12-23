@@ -1,6 +1,6 @@
 // test_insert: every insert type (eps_insert.h) on a sawtooth: finite, bounded, audible (the
-// modulation effects change the signal, OFF leaves it alone), the dynamics (VARIMU, BUTTERCOMP2)
-// lower a loud signal more than a quiet one, VARIMU's OUTPUT boosts above 64; the retired type
+// modulation effects change the signal, OFF leaves it alone), the dynamics (VARIMU, BUTTERCOMP2,
+// OPTO LEVELER) lower a loud signal more than a quiet one, VARIMU's OUTPUT boosts above 64; the retired type
 // (COMP) is OFF and stepped over; parameter texts.
 #include <cmath>
 #include <cstdio>
@@ -59,6 +59,7 @@ int main() {
         CHECK(gl < (t == kInsButter ? 0.8 : 0.5) * gq, "%s: loud %g, quiet %g (power gains)", insertDef(t).name, gl, gq);
     }
     CHECK(insertStep(kInsP800 + 3, 1) == kInsVariMu && insertStep(kInsVariMu, -1) == kInsP800 + 3, "step over the retired");
+    CHECK(insertText(kInsOpto, 1, 42) == "+0.0 DB" && insertText(kInsOpto, 2, 64) == "LIMIT", "opto texts");
     CHECK(insertValid(kInsRetired) == kInsOff && insertValid(99) == kInsOff, "retired = OFF");
     {   // VARIMU OUTPUT: 127 louder than 64 (the boost), 64 as the plugin at 1
         InsertFx a(44100.f, 256), b(44100.f, 256);
