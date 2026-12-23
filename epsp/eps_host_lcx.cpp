@@ -82,7 +82,8 @@ bool Host::ctlPicture(int t) const {
         const Track &T = tracks_[sel_];
         const PlugDef *d = T.plug ? T.plug->def() : nullptr;
         const int row = T.prow + r;
-        return d && row < d->rows && (d->row[row].pics >> e & 1);
+        if (!d || row >= d->rows) return false;
+        return (d->row[row].pics >> e & 1) || plugPicSeen_.count(T.plug->name() + ":" + d->row[row].names[e]) > 0;
     }
     return gfxKind(lcx_.cell(r, e)) != 0;
 }

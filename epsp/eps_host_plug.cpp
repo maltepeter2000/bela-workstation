@@ -179,6 +179,9 @@ void Host::plugTurn(int row, int enc, int d) {
     const int v = std::clamp(was + (d > 0 ? by : -by), 0, 127);
     T.plug->nowMs = nowMs_;
     if (gfxTurnMs_ < 0 && (df->row[T.prow + row].pics >> enc & 1)) gfxTurnMs_ = nowMs_;
+    plugTurned_ = T.plug->name() + ":" + nm;         // (a picture after it: a picture control)
+    plugTurnedT_ = ctlTarget_;
+    plugTurnedMs_ = nowMs_;
     const auto t0 = std::chrono::steady_clock::now();
     T.plug->param(nm, v);
     T.plug->poll();
@@ -224,6 +227,13 @@ void Host::plugTick(double nowMs) {
                     std::fflush(stdout);
                 }
                 if (k == sel_ && lcx_.mode == Lcx3::Edit && !lcx_.cmdOpen && fxSel_ < 0) {
+                    // a control not known to draw (PLUG_PICTURES) drew: quiet from now on, its
+                    // own text display would lie over the picture (Peter 2026-12-23, tx81z)
+                    if (plugTurnedT_ >= 0 && plugTurnedT_ < 64 && nowMs - plugTurnedMs_ < 1000.0 && !ctlPic_[plugTurnedT_]) {
+                        plugPicSeen_.insert(plugTurned_);
+                        ctlPic_[plugTurnedT_] = true;
+                        send(Lcx3::layout(plugTurnedT_, Lcx3::kControlQuiet));
+                    }
                     std::memcpy(gfxPlugPic_, T.plug->pic, sizeof gfxPlugPic_);
                     gfxKind_ = 8;
                     gfxPending_ = true;
