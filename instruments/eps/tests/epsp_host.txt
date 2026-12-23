@@ -915,3 +915,45 @@ expect value YES?
 wait 4000
 lcx 176 116 127
 expect value LOADED
+# INSERT 1 / 2 (TRACK MODE page S2, rows 1 / 2): the type with its preset; Shift + pad: row 3 = its parameters
+load 1 $LIB/test.efe 1
+lcx 182 30 1
+lcx 176 37 127
+lcx 176 107 127
+lcx 191 77 65
+expect pop D50 CHORUS 1
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+lcx 191 85 65
+expect pop COMP
+midi 144 60 100
+wait 300
+midi 128 60 0
+lcx 182 63 127
+lcx 176 37 127
+lcx 182 63 0
+expect title TRACK 1 SETTINGS
+lcx 191 93 65
+expect pop 1.5 HZ
+lcx 191 97 63
+expect pop -20 DB
+lcx 191 98 63
+expect pop 1.9:1
+lcx 191 99 63
+expect pop 19 MS
+lcx 182 63 127
+lcx 176 37 127
+lcx 182 63 0

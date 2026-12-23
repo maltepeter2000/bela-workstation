@@ -69,6 +69,8 @@ void Host::previewPrepare() {
     preview_.vol = T.vol; preview_.pan = T.pan; preview_.out = T.out; preview_.fx = T.fx;
     std::copy(T.send, T.send + 3, preview_.send);
     preview_.drive = T.drive;
+    std::copy(&T.ins[0], &T.ins[0] + 2, preview_.ins);
+    std::copy(&T.insp[0][0], &T.insp[0][0] + 8, &preview_.insp[0][0]);
     usePreview_ = true;
     show("PREVIEW", preview_.name.empty() ? it.name : preview_.name, "PADS = NOTES");
 }

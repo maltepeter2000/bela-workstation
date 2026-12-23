@@ -638,6 +638,21 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             }
             driveK_[k] = kk < 1e-4f && !T.drive ? 0.f : kk;
         }
+        for (int sl = 0; sl < 2; ++sl) {             // INSERT 1 / 2 (after the drive, before volume and pan)
+            if (!T.ins[sl]) continue;
+            for (int c = 0; c < 4; ++c) {
+                InsertFx *f = insFx_[k][sl][c].get();
+                if (!f) continue;
+                const float *a = tc[2 * c], *b = tc[2 * c + 1];
+                bool sig = false;
+                for (int i = 0; i < n && !sig; ++i) sig = a[i] != 0.f || b[i] != 0.f;
+                int &idle = insIdle_[k][sl][c];
+                idle = sig ? 0 : std::min(idle + n, 1 << 30);
+                if (idle > int(2.f * cfg_.sampleRate)) continue;   // its tail is over: rests
+                f->set(T.ins[sl], T.insp[sl]);
+                f->process(tc[2 * c], tc[2 * c + 1], n);
+            }
+        }
         const float gv = trackGain(T.vol);
         const float gl = (T.pan > 0 ? 1.f - T.pan / 64.f : 1.f) * gv, gr = (T.pan < 0 ? 1.f + T.pan / 64.f : 1.f) * gv;
         for (int t = 0; t < kFxTracks; ++t)          // SEND 1 / 2: the effect tracks
@@ -742,6 +757,7 @@ void Host::tick(double nowMs) {
             pthread_setaffinity_np(pthread_self(), sizeof set, &set);
         }
     }
+    insEnsure();
     send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     trash.swap(trash_);                              // (filled by this thread only)
@@ -846,6 +862,30 @@ void Host::tick(double nowMs) {
             for (FxTrack &t : fxt_) if (t.run.m.loaded()) t.run.m.tick();
         } else fxTickMs_ = nowMs - 13.0;             // busy: again at the next tick
     }
+}
+
+}  // namespace eps
+
+namespace eps {
+
+// the engines of the inserts chosen: made here (the control thread), put in place under the lock
+void Host::insEnsure() {
+    for (int k = 0; k <= kTracks; ++k) {
+        const Track &T = k < kTracks ? tracks_[k] : preview_;
+        for (int sl = 0; sl < 2; ++sl) {
+            if (!T.ins[sl] || insFx_[k][sl][0]) continue;
+            std::unique_ptr<InsertFx> made[4];
+            for (auto &m : made) m.reset(new InsertFx(cfg_.sampleRate, 256));
+            std::lock_guard<std::mutex> g(mu_);
+            for (int c = 0; c < 4; ++c) { insFx_[k][sl][c] = std::move(made[c]); insIdle_[k][sl][c] = 1 << 30; }
+        }
+    }
+}
+
+void Host::insSet(Track &T, int slot, int type) {
+    type = std::clamp(type, 0, kInsCount - 1);
+    T.ins[slot] = type;
+    std::copy(insertDef(type).preset, insertDef(type).preset + 4, T.insp[slot]);
 }
 
 }  // namespace eps

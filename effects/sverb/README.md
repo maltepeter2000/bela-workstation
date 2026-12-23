@@ -34,7 +34,8 @@ sverb~ in den Branch `pd` auf.
 
 ## Änderungen an Signalsmith Basics
 
-`third_party/signalsmith` enthält reverb.h und stfx-library.h aus basics (369e906) und die
+`third_party/signalsmith` enthält reverb.h, dynamics.h (Kompressor, für die Inserts des nativen
+EPSP: `instruments/eps/pd/engine/eps_insert.cpp`) und stfx-library.h aus basics (369e906) und die
 nötigen Header aus dsp (ca390d2). In `reverb.h` zwei markierte Änderungen (`bela-workstation:`):
 
 - Der Detune-LFO läuft als rotierender Phasor statt `cos`/`sin` pro Sample. Die Ausgabe ist

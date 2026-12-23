@@ -57,7 +57,20 @@ std::string Host::tsText(int e) {
         case 8: return noteName(T.root);
         case 9: return scales()[std::clamp(T.scale, 0, kScaleCount - 1)].name;
     }
+    if (e >= 16 && e < 24) {                         // row 3: INSERT 1 (E1-E4), INSERT 2 (E5-E8)
+        const int sl = (e - 16) / 4, p = (e - 16) % 4;
+        if (!T.ins[sl] || !*insertDef(T.ins[sl]).param[p]) return "";
+        return insertText(T.ins[sl], p, T.insp[sl][p]);
+    }
     return "";
+}
+
+// row 3's names: "I1 RATE" ... by the insert's type, "-" where it has none
+std::string Host::tsName(int e) {
+    const Track &T = tracks_[tsTrack_];
+    const int sl = (e - 16) / 4, p = (e - 16) % 4;
+    const char *nm = T.ins[sl] ? insertDef(T.ins[sl]).param[p] : "";
+    return *nm ? "I" + std::to_string(sl + 1) + " " + nm : "-";
 }
 
 void Host::tsOpen(int k) {
@@ -86,7 +99,16 @@ void Host::tsStep(int e, int d) {
         case 7: T.fx = s > 0; break;
         case 8: T.root = ((T.root + s) % 12 + 12) % 12; break;
         case 9: T.scale = std::clamp(T.scale + s, 0, kScaleCount - 1); break;
-        default: return;
+        default: {
+            if (e < 16 || e >= 24) return;
+            const int sl = (e - 16) / 4, p = (e - 16) % 4;
+            if (!T.ins[sl] || !*insertDef(T.ins[sl]).param[p]) { pop(tsName(e), "-"); return; }
+            int &v = T.insp[sl][p];
+            v = std::clamp(v + d, 0, 127);
+            changed();
+            pop(tsName(e), tsText(e));
+            return;
+        }
     }
     changed();
     pop(kTs[e], tsText(e));
@@ -96,7 +118,8 @@ void Host::tsStep(int e, int d) {
 void Host::tsLabels(const std::function<void(int, const std::string &, const std::string &)> &label) {
     for (int e = 0; e < 24; ++e) {
         const int k = e < 8 ? e : e < 10 ? e : -1;   // row 1: 0-7, row 2: ROOT, SCALE
-        label(Lcx3::kEncoderTarget + e, k >= 0 ? kTs[k] : "-", k >= 0 ? tsText(k) : "");
+        if (e >= 16) label(Lcx3::kEncoderTarget + e, tsName(e), tsText(e));   // row 3: the inserts
+        else label(Lcx3::kEncoderTarget + e, k >= 0 ? kTs[k] : "-", k >= 0 ? tsText(k) : "");
     }
 }
 
@@ -232,6 +255,8 @@ void Host::tcRun() {
     D.sampler = std::move(made);
     D.name = T.name; D.file = T.file; D.index = T.index;
     D.vol = T.vol; D.pan = T.pan; std::copy(T.send, T.send + 3, D.send); D.drive = T.drive;
+    std::copy(&T.ins[0], &T.ins[0] + 2, D.ins);
+    std::copy(&T.insp[0][0], &T.insp[0][0] + 8, &D.insp[0][0]);
     D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale;   // MIDI IN / OUT stay the target's
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));
