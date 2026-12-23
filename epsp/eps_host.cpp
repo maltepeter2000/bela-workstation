@@ -642,7 +642,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             driveK_[k] = kk < 1e-4f && !T.drive ? 0.f : kk;
         }
         // INSERT 1 / 2, after the drive, before volume and pan; always the modulations first, then
-        // the dynamics (COMP, VARIMU, BUTTERCOMP2), whichever slot holds them (Peter 2026-12-23)
+        // the dynamics (VARIMU, BUTTERCOMP2), whichever slot holds them (Peter 2026-12-23)
         for (int pass = 0; pass < 4; ++pass) {
             const int sl = pass & 1;
             if (!T.ins[sl] || insertDynamics(T.ins[sl]) != (pass >= 2)) continue;
@@ -765,6 +765,7 @@ void Host::tick(double nowMs) {
     }
     insEnsure();
     p8Tick();
+    twTick(nowMs);
     send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     trash.swap(trash_);                              // (filled by this thread only)
@@ -889,7 +890,7 @@ void Host::insEnsure() {
 }
 
 void Host::insSet(Track &T, int slot, int type) {
-    type = std::clamp(type, 0, kInsCount - 1);
+    type = insertValid(type);                        // (the retired COMP: OFF)
     T.ins[slot] = type;
     std::copy(insertDef(type).preset, insertDef(type).preset + 4, T.insp[slot]);
 }

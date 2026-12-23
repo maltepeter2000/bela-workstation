@@ -1,7 +1,8 @@
 // eps_airwin: two compressors of Airwindows (Chris Johnson), ported for the inserts
 // (eps_insert; Peter 2026-12-23: a leveller that catches peaks and colours, little CPU).
 //   VariMu       "a more organic variation on Pressure": vari-mu, it grips harder the hotter the
-//                input; A intensity, B speed, C output (dry/wet: the insert's MIX)
+//                input; A intensity, B speed, C output (dry/wet: the insert's MIX); C above 1
+//                boosts after the plugin's output stage (the plugin only cuts; Peter 2026-12-23)
 //   ButterComp2  four compressors per channel, bipolar and interleaved; its release slows while
 //                the output is hot, it soaks up a little treble; A compress, B output (0.5 = unity)
 // The algorithms as in airwindows/airwindows plugins/LinuxVST/src/{VariMu,ButterComp2}/*Proc.cpp
@@ -26,7 +27,7 @@ namespace eps {
 
 class AwVariMu {
 public:
-    double A = 0.0, B = 0.5, C = 1.0;          // intensity, speed, output (0..1)
+    double A = 0.0, B = 0.5, C = 1.0;          // intensity, speed (0..1), output (0..2)
     void reset();
     void process(float *l, float *r, int n, double sampleRate);
 private:

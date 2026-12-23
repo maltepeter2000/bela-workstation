@@ -277,6 +277,19 @@ private:
     void p8Feed(const float *inL, const float *inR, int n);
     void p8Tick();
     void p8Store();
+    // the transwave library (eps_host_twlib.cpp, Peter 2026-12-23): TW LIBRARY (track command 9)
+    // writes every transwave layer of the library as its own EFE into <library>/TRANSWAVES/;
+    // LOAD LAYER (LAYER commands) takes one of them into the track's instrument
+    struct TwLib;
+    std::shared_ptr<TwLib> tw_;                 // the scan / write in the background
+    std::vector<std::pair<std::string, std::string>> twFiles_;   // LOAD LAYER: name, path
+    int twFilePick_ = 0, twMode_ = 0;           // ... the file, ADD / REPLACE
+    void twStart();                             // Play on TW LIBRARY: count first
+    void twWrite();                             // YES: write them
+    void twTick(double nowMs);
+    void twScanFiles();
+    // (without the lock) layer 1 of a library file into base: appended (at < 0) or in place
+    bool twLoadLayer(const std::string &path, Instrument &base, int at, int &selLayer, int &selWs, std::string &err);
     // plugin controls that drew a picture though PLUG_PICTURES does not list them ("juno:attack")
     std::set<std::string> plugPicSeen_;
     std::string plugTurned_;                    // the plugin control turned last, its encoder, when

@@ -19,11 +19,9 @@
 #if __has_include("plug/instruments/d50/pd/engine/d5_engine/d5_effects.h")
 #include "plug/instruments/d50/pd/engine/d5_engine/d5_effects.h"
 #include "plug/instruments/juno/pd/engine/juno/juno_fx.h"
-#include "plug/effects/sverb/third_party/signalsmith/signalsmith-basics/dynamics.h"
 #else
 #include "../../../d50/pd/engine/d5_engine/d5_effects.h"
 #include "../../../juno/pd/engine/juno/juno_fx.h"
-#include "../../../../effects/sverb/third_party/signalsmith/signalsmith-basics/dynamics.h"
 #endif
 #pragma GCC diagnostic pop
 
@@ -35,9 +33,9 @@ namespace {
 // (mix 127 = the line 1.205 times the direct signal), no hiss, the Juno-60. Poly-800: the delay
 // presets of poly800~ (flanger 0 11 8 31 15, chorus1 20 0 24 21 12, chorus2 24 0 14 26 12, in
 // Poly-800 II steps: time, feedback, mod rate, mod depth, level) on the 0..127 knobs.
-// COMP: threshold -20 dB, 2:1, attack 20 ms, release 150 ms (Basics' defaults), auto gain on.
-// VARIMU: speed and output as the plugin (0.5, 1), intensity halfway (the plugin starts at 0,
-// doing nothing). BUTTERCOMP2: compress halfway, output unity (the plugin's 0.5).
+// VARIMU: speed as the plugin (0.5), output unity (64; above it boosts, Peter 2026-12-23: the
+// plugin only cuts), intensity halfway (the plugin starts at 0, doing nothing). BUTTERCOMP2:
+// compress halfway, output unity (the plugin's 0.5).
 const InsertDef kDefs[kInsCount] = {
     {"OFF", {"", "", "", ""}, {0, 0, 0, 0}},
     {"D50 CHORUS 1", {"RATE", "DEPTH", "BALANCE", ""}, {64, 64, 64, 0}},
@@ -55,8 +53,8 @@ const InsertDef kDefs[kInsCount] = {
     {"P800 CHORUS 2", {"RATE", "DEPTH", "RESONANCE", "LEVEL"}, {57, 107, 0, 102}},
     {"P800 FLANGER", {"RATE", "DEPTH", "RESONANCE", "LEVEL"}, {33, 127, 69, 127}},
     {"P800 PHASER", {"RATE", "DEPTH", "RESONANCE", "LEVEL"}, {41, 100, 64, 127}},
-    {"COMP", {"THRESHOLD", "RATIO", "ATTACK", "RELEASE"}, {64, 42, 97, 101}},
-    {"VARIMU", {"INTENSITY", "SPEED", "OUTPUT", ""}, {64, 64, 127, 0}},
+    {"-", {"", "", "", ""}, {0, 0, 0, 0}},                  // (retired: COMP)
+    {"VARIMU", {"INTENSITY", "SPEED", "OUTPUT", ""}, {64, 64, 64, 0}},
     {"BUTTERCOMP2", {"COMPRESS", "OUTPUT", "", ""}, {64, 64, 0, 0}},
 };
 
@@ -75,15 +73,18 @@ float p8Swing(float mi) {                           // the time swings 1:5 at 31
 }
 constexpr int kP8Time[3] = {20, 24, 0};             // CHORUS 1, CHORUS 2, FLANGER (time step 0..99)
 
-float compDb(int v) { return -40.f + 40.f * u(v); }
-float compRatio(int v) { const float x = u(v); return 1.f + 9.f * x * x; }   // 1:1 .. 10:1
-float compAttack(int v) { return std::pow(50.f, u(v)); }                     // 1 .. 50 ms
-float compRelease(int v) { return 20.f * std::pow(12.5f, u(v)); }           // 20 .. 250 ms
 double butterOut(int v) { return double(std::clamp(v, 0, 127)) / 128.0; }   // 64 = the plugin's 0.5
 
 }  // namespace
 
 const InsertDef &insertDef(int type) { return kDefs[std::clamp(type, 0, kInsCount - 1)]; }
+
+int insertStep(int type, int d) {
+    const int s = d > 0 ? 1 : -1;
+    int t = std::clamp(insertValid(type) + s, 0, kInsCount - 1);
+    if (t == kInsRetired) t = std::clamp(t + s, 0, kInsCount - 1);
+    return t;
+}
 
 std::string insertText(int type, int param, int value) {
     char b[24];
@@ -94,20 +95,15 @@ std::string insertText(int type, int param, int value) {
     } else if (type >= kInsJuno && type < kInsP800) {
         if (param == 2) return value < 64 ? "JUNO-60" : "JUNO-106";
         std::snprintf(b, sizeof b, "%d", value);
-    } else if (type >= kInsP800 && type < kInsComp) {
+    } else if (type >= kInsP800 && type < kInsRetired) {
         if (param == 0) std::snprintf(b, sizeof b, "%.2f HZ", p8Hz(p8Rate(value)));
         else if (param == 1) std::snprintf(b, sizeof b, "%d", int(std::lround(p8Depth(value))));
         else if (param == 2) std::snprintf(b, sizeof b, "%d %%", int(std::lround(p8Fb(value) * 100.f)));
         else std::snprintf(b, sizeof b, "%d", int(std::lround(p8Level(value))));
-    } else if (type == kInsComp) {
-        if (param == 0) std::snprintf(b, sizeof b, "%.0f DB", compDb(value));
-        else if (param == 1) std::snprintf(b, sizeof b, "%.1f:1", compRatio(value));
-        else if (param == 2) std::snprintf(b, sizeof b, "%.0f MS", compAttack(value));
-        else std::snprintf(b, sizeof b, "%.0f MS", compRelease(value));
     } else if (type == kInsVariMu && param < 2) {
         std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
     } else if (type == kInsVariMu || type == kInsButter) {
-        const double g = type == kInsVariMu ? double(u(value)) : 2.0 * butterOut(value);
+        const double g = 2.0 * butterOut(value);
         if (type == kInsButter && param == 0) std::snprintf(b, sizeof b, "%d %%", int(std::lround(u(value) * 100.f)));
         else if (g <= 0.0) return "-INF DB";
         else std::snprintf(b, sizeof b, "%+.1f DB", 20.0 * std::log10(g));
@@ -208,7 +204,6 @@ struct InsertFx::Impl {
     d5::Chorus<2048> d50;
     JunoChorus juno;
     P800 p8;
-    signalsmith::basics::DynamicsFloat comp;
     AwVariMu varimu;
     AwButterComp2 butter;
     std::vector<float> a, b;                        // the juno's copy of the pair
@@ -217,11 +212,6 @@ struct InsertFx::Impl {
         d50.configure(d5::ChorusSpec{}, sr);
         juno.init(sr);
         p8.init(sr);
-        comp.configure(double(sr), size_t(mb), 2);
-        comp.expander.ratio = 1;
-        comp.gate.limitDb = -200;
-        comp.compressor.autoGain = 1;
-        comp.mix = 1;
     }
     void start() {
         if (type >= kInsD50 && type < kInsJuno) {
@@ -229,8 +219,7 @@ struct InsertFx::Impl {
         } else if (type >= kInsJuno && type < kInsP800) {
             juno.reset();
             juno.setMode(type - kInsJuno + 1);      // JUNO_CH_I .. JUNO_CH_III
-        } else if (type >= kInsP800 && type < kInsComp) p8.clear();
-        else if (type == kInsComp) comp.reset();
+        } else if (type >= kInsP800 && type < kInsRetired) p8.clear();
         else if (type == kInsVariMu) varimu.reset();
         else if (type == kInsButter) butter.reset();
     }
@@ -243,15 +232,10 @@ struct InsertFx::Impl {
         } else if (type >= kInsJuno && type < kInsP800) {
             juno.setNoise(u(p[1]));
             juno.setModel106(p[2] >= 64);
-        } else if (type == kInsComp) {
-            comp.compressor.limitDb = compDb(p[0]);
-            comp.compressor.invRatio = 1.f / compRatio(p[1]);
-            comp.timing.attackMs = compAttack(p[2]);
-            comp.timing.releaseMs = compRelease(p[3]);
         } else if (type == kInsVariMu) {
             varimu.A = u(p[0]);
             varimu.B = u(p[1]);
-            varimu.C = u(p[2]);
+            varimu.C = 2.0 * butterOut(p[2]);        // 0 .. 2 (+6 dB), 64 = 1
         } else if (type == kInsButter) {
             butter.A = u(p[0]);
             butter.B = butterOut(p[1]);
@@ -265,7 +249,7 @@ InsertFx::~InsertFx() = default;
 void InsertFx::set(int type, const int p[4], int mix) {
     Impl &m = *m_;
     m.mix = float(std::clamp(mix, 0, 127)) / 127.f;
-    type = std::clamp(type, 0, kInsCount - 1);
+    type = insertValid(type);
     const bool fresh = type != m.type;
     const bool moved = fresh || !std::equal(p, p + 4, m.p);
     if (!moved) return;
@@ -326,15 +310,7 @@ void InsertFx::run(float *l, float *r, int n) {
         }
     } else if (t >= kInsP800 && t < kInsP800 + 3) m.p8.ddl(t - kInsP800, m.p, l, r, n);
     else if (t == kInsP800 + 3) m.p8.phaser(m.p, l, r, n);
-    else if (t == kInsComp) {
-        for (int c0 = 0; c0 < n; c0 += m.maxBlock) {
-            const int k = std::min(n - c0, m.maxBlock);
-            for (int i = 0; i < k; ++i) { m.a[size_t(i)] = l[c0 + i]; m.b[size_t(i)] = r[c0 + i]; }
-            const float *in[2] = {m.a.data(), m.b.data()};
-            float *out[2] = {l + c0, r + c0};
-            m.comp.process(in, out, size_t(k));
-        }
-    } else if (t == kInsVariMu) m.varimu.process(l, r, n, double(m.sr));
+    else if (t == kInsVariMu) m.varimu.process(l, r, n, double(m.sr));
     else if (t == kInsButter) m.butter.process(l, r, n, double(m.sr));
 }
 

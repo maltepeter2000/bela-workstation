@@ -29,12 +29,12 @@ namespace {
 // A parameter of a command: which WaveArgs field, its range, how it is shown.
 enum class Arg { Depth, Zone, Zone50, Range, Rate, ScaleStart, ScaleEnd, Smooth, ToLayer, WithData,
                  ToWs, Balance, Clip, TwMode, TwFrames, TwCycle, Template, ToTrack, ToEnv, FxFile,
-                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, PtDegs, PtDeg, PtDegInt, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut };
+                 PtKey, PtNote, PtFine, PtLo, PtHi, PtSteps, PtInterval, PtRoot, PtFile, PtDegs, PtDeg, PtDegInt, ChopSens, ChopLimit, SnapWhich, RsKey, RsTime, RsOut, TwFile, TwMode2 };
 // commands the host does itself (not waveCommand): wave = -2 - Special
 enum Special { kWsInfo, kEnvTemplate, kEnvCopy, kEnvPaste, kEnvRestore, kInstNew, kInstCopy, kInstDelete, kInstSave,
                kFxLoad, kFxToBank, kFxToInst, kFxSaveBank, kFxDelInst,
                kPtEdit, kPtCopy, kPtDelete, kPtExtrapolate, kPtEqual, kPtScala, kPtRestore, kPtScale,
-               kChop, kSnapZero, kCopyLayerParams, kResample };
+               kChop, kSnapZero, kCopyLayerParams, kResample, kLoadLayer };
 constexpr int sp(Special s) { return -2 - int(s); }
 
 struct CmdDef {
@@ -87,6 +87,7 @@ const std::vector<CmdDef> &layerCmds() {
         {"LAYER", "COPY LAYER", int(W::CopyLayer), {Arg::WithData}},
         {"LAYER", "DELETE LAYER", int(W::DeleteLayer), {}},
         {"LAYER", "COPY LAYER PARAMS", sp(kCopyLayerParams), {Arg::ToLayer}},
+        {"LAYER", "LOAD LAYER", sp(kLoadLayer), {Arg::TwFile, Arg::TwMode2}},   // (TRANSWAVES/, eps_host_twlib)
     };
     return k;
 }
@@ -164,6 +165,8 @@ const char *argName(Arg a) {
         case Arg::RsKey: return "KEY";
         case Arg::RsTime: return "TIME";
         case Arg::RsOut: return "OUTPUT";
+        case Arg::TwFile: return "FILE";
+        case Arg::TwMode2: return "MODE";
     }
     return "?";
 }
@@ -244,6 +247,8 @@ std::string Host::cmdArgText(int k) {
             static const char *const kO[3] = {"L+R", "LEFT", "RIGHT"};
             return kO[std::clamp(a.rsOut, 0, 2)];
         }
+        case Arg::TwFile: return twFiles_.empty() ? "NO TRANSWAVES" : twFiles_[size_t(std::clamp(twFilePick_, 0, int(twFiles_.size()) - 1))].first;
+        case Arg::TwMode2: return twMode_ ? "REPLACE" : "ADD";
     }
     return "";
 }
@@ -324,6 +329,8 @@ void Host::cmdArgStep(int k0, int d) {
         case Arg::RsKey: a.rsKey = std::clamp(a.rsKey + s, 20, 108); break;
         case Arg::RsTime: a.rsTime = std::clamp(a.rsTime + d, 1, 300); break;
         case Arg::RsOut: a.rsOut = std::clamp(a.rsOut + s, 0, 2); break;
+        case Arg::TwFile: twFilePick_ = std::clamp(twFilePick_ + d, 0, std::max(0, int(twFiles_.size()) - 1)); break;
+        case Arg::TwMode2: twMode_ = s > 0 ? 1 : 0; break;
     }
 }
 
@@ -368,6 +375,7 @@ void Host::cmd(const std::vector<std::string> &w) {
         toEnv_ = editor_.env;
         toTrack_ = sel_;
         if (cmdMenu_ == "PITCH") ptScanFiles();
+        if (cmdMenu_ == "LAYER") twScanFiles();
         cmdShow();
     } else if (a == "pick" || a == "group") {
         if (cmdOld_) return;                          // first KEEP or CANCEL
@@ -421,6 +429,7 @@ std::string Host::cmdQuestion() {
         return "REPLACE TRACK " + std::to_string(toTrack_ + 1) + "?";
     if (c->wave == sp(kInstDelete) && s) return "DELETE " + T.name + "?";
     if (c->wave == sp(kFxDelInst) && s) return "DELETE INST EFFECT?";
+    if (c->wave == sp(kLoadLayer) && s && twMode_) return "REPLACE LAYER " + std::to_string(editor_.layer + 1) + "?";
     if (c->wave == sp(kPtCopy) && s && toTrack_ != sel_ && tracks_[toTrack_].sampler) {
         const Instrument &d = tracks_[toTrack_].sampler->instrument();
         for (int l = 0; l < int(d.layers.size()); ++l)
@@ -447,7 +456,7 @@ void Host::cmdRun() {
         }
         cmdAsk_ = -1;
     }
-    if (c->wave <= -2 && c->wave != sp(kChop)) { cmdSpecial(-2 - c->wave, c->name); return; }
+    if (c->wave <= -2 && c->wave != sp(kChop) && c->wave != sp(kLoadLayer)) { cmdSpecial(-2 - c->wave, c->name); return; }
     if (!s) { pop(c->name, "NO INSTRUMENT"); return; }
     show(std::string("CMD ") + c->group, c->name, "DATA BEING PROCESSED");
     // on a copy: the instrument as it plays stays until KEEP
@@ -459,7 +468,10 @@ void Host::cmdRun() {
     const int oldPos = editor_.wsPosition(base), oldLayer = editor_.layer;
     const WaveCmd wc = WaveCmd(c->wave);
     // made, copied, trimmed, appended, deleted: done at once (the sound of what was there stays)
-    const bool direct = c->wave == sp(kChop) || wc == WaveCmd::NewWs || wc == WaveCmd::CopyWs || wc == WaveCmd::DeleteWs ||
+    const std::string twPath = twFiles_.empty() ? "" : twFiles_[size_t(std::clamp(twFilePick_, 0, int(twFiles_.size()) - 1))].second;
+    const std::string twName = twFiles_.empty() ? "" : twFiles_[size_t(std::clamp(twFilePick_, 0, int(twFiles_.size()) - 1))].first;
+    const int twAt = twMode_ ? layer : -1;
+    const bool direct = c->wave == sp(kChop) || c->wave == sp(kLoadLayer) || wc == WaveCmd::NewWs || wc == WaveCmd::CopyWs || wc == WaveCmd::DeleteWs ||
                         wc == WaveCmd::CopyParams || wc == WaveCmd::Truncate || wc == WaveCmd::Splice ||
                         wc == WaveCmd::NewLayer || wc == WaveCmd::CopyLayer || wc == WaveCmd::DeleteLayer;
     int chopCount = 0;
@@ -488,7 +500,8 @@ void Host::cmdRun() {
                 ok = true;
             } else if (err.empty()) err = "NOTHING TO CHOP";
         }
-    } else ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer);
+    } else if (c->wave == sp(kLoadLayer)) ok = twLoadLayer(twPath, base, twAt, selLayer, sel, err);
+    else ok = waveCommand(base, layer, sel, WaveCmd(c->wave), args, sel, err, &selLayer);
     ok = ok && buildInstrument(base, file, err) && parseInstrument(file.data(), file.size(), base.name, out, err);
     std::unique_ptr<Sampler> made;
     if (ok) {
@@ -517,6 +530,7 @@ void Host::cmdRun() {
         std::string done;
         char b[32];
         if (c->wave == sp(kChop)) done = "LAYER " + std::to_string(editor_.layer + 1) + ": " + std::to_string(chopCount) + " SLICES";
+        else if (c->wave == sp(kLoadLayer)) done = "LAYER " + std::to_string(editor_.layer + 1) + ": " + twName;
         else switch (wc) {
             case WaveCmd::NewWs: done = ws + " CREATED"; break;
             case WaveCmd::CopyWs: done = "COPIED TO LAYER " + std::to_string(wargs_.toLayer + 1); break;
@@ -689,7 +703,7 @@ void Host::cmdSpecial(int id, const char *name) {
             say("saved " + path);
             return;
         }
-        case kChop: return;                          // runs through cmdRun (OLD / NEW)
+        case kChop: case kLoadLayer: return;                         // runs through cmdRun (OLD / NEW)
         case kResample: {                            // played and recorded in real time (eps_host_rec)
             if (!s) { pop(name, "NO INSTRUMENT"); return; }
             const Instrument &in = s->instrument();
