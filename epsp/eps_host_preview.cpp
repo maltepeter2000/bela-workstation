@@ -75,7 +75,7 @@ void Host::previewPrepare() {
     show("PREVIEW", preview_.name.empty() ? it.name : preview_.name, "PADS = NOTES");
 }
 
-// pad i: its note in the selected track's scale (from ROOT above C3, the keys' octave)
+// pad i: its note in the selected track's scale (from ROOT, C2-C4, and the keys' octave)
 int Host::padNoteOf(int pad) const {
     const Track &T = tracks_[sel_];
     return scaleNote(T.scale, T.root, lcx_.keysOct, pad);
@@ -86,7 +86,7 @@ void Host::keysColours() {
     static const bool kBlack[12] = {false, true, false, true, false, false, true, false, true, false, true, false};
     for (int i = 0; i < 16; ++i) {
         const int n = padNoteOf(i);
-        if ((n - tracks_[sel_].root) % 12 == 0) rootM |= 1u << i;
+        if (((n - tracks_[sel_].root) % 12 + 12) % 12 == 0) rootM |= 1u << i;
         if (kBlack[n % 12]) blackM |= 1u << i;
     }
     lcx_.keysRoot = rootM;
