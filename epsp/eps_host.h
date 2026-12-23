@@ -374,7 +374,7 @@ private:
     void fxSync();
     // session and SAVE (eps_host_session.cpp)
     bool sessionDirty_ = false;
-    double dirtyMs_ = -1, saveArmMs_ = -1e9, nowMs_ = 0;
+    double dirtyMs_ = -1, nowMs_ = 0;
     void changed();
     void saveAsk(double nowMs, bool fromCmd = false);   // fromCmd: Play confirms, not Record
   public:
@@ -494,8 +494,11 @@ private:
     std::map<std::string, uint64_t> fxCopyHash_;   // the effect copies written last (unchanged: not again)
     bool fxBankDirty_ = false;               // the bank effect differs from its file (edited, a ROM effect, a bank's)
     void loadState(const std::string &path, bool perf);
-    double perfArmMs_ = -1e9;               // OPEN / SAVE in PERFS: the first press asks
-    std::string perfArmPath_;
+    // A question waiting for its answer (Peter 2026-12-23: no double clicks): the first press
+    // asks ("… YES?"), Play answers yes (Record too for SAVE), Shift + Play no; anything else
+    // drops it. The key says what was asked: "perf:<path>", "bank:<path>#<i>", ":save" (a new
+    // performance), "save" (the track's instrument).
+    std::string askKey_;
     bool perfSaveReq_ = false;              // Record twice in PERFS: saved by tick (no lock held)
     void fxFollow();                        // the effect of the selected instrument into the ESP
   public:
