@@ -230,9 +230,11 @@ void Sampler::setEngine(int engine) {
     engine = engine == kEngineClassic || engine == kEngineMirage ? engine : kEngineEps;
     if (engine == engine_) return;
     engine_ = engine;
-    // CLASSIC: 16-bit words in memory, the 13 bits at the DOC II's output (after the filter,
-    // with its linear volume and the ladders' errors: ES5505::setClassicDac)
-    chip_.setSampleBits(engine_ == kEngineMirage ? 8 : 16);
+    // CLASSIC: the samples read as 13-bit words (Peter 2026-12-23: as the Classic's own, the low
+    // bits 0; the samples in memory stay 16 bits), and 13 bits at the DOC II's output again
+    // (after the filter, with its linear volume and the ladders' errors: ES5505::setClassicDac);
+    // MIRAGE: 8-bit words
+    chip_.setSampleBits(engine_ == kEngineMirage ? 8 : engine_ == kEngineClassic ? 13 : 16);
     chip_.setClassicDac(engine_ == kEngineClassic);
     chip_.setMirageVca(engine_ == kEngineMirage);   // the DOC's volume before the CEM3328
     chip_.setInterpolation(engine_ != kEngineMirage);
