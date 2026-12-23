@@ -19,6 +19,7 @@
 //   expectpeak <min> <max>                      fails unless the output's peak so far lies between
 //   peakreset                                   expectpeak from here on
 //   plugin <track 9-16> <name|-> [preset]       a plugin (juno tx81z pdoly8) into a track
+//   browse <dir> [item]                         the browser in that folder (or image), the item chosen
 //   random <track 9-16> <kind 0-6> <seed>       a random patch (PLUCK BASS LEAD BRASS PAD STRINGS TOTAL)
 // $LIB in a line: the library folder.
 #include <cmath>
@@ -161,6 +162,12 @@ int main(int argc, char **argv) {
                 std::printf("line %d: plugin: %s\n", ln, err.c_str());
                 ++bad;
             }
+        } else if (cmd == "browse") {              // browse <dir> [item]: the browser there, the item chosen
+            std::string d, it;
+            s >> d;
+            std::getline(s >> std::ws, it);
+            host.browseTo(d);
+            if (!it.empty() && !host.browsePick(it)) { std::printf("line %d: browse: no %s\n", ln, it.c_str()); ++bad; }
         } else if (cmd == "random") {              // random <track 9-16> <kind 0-6> <seed>
             int t = 0, k = 0;
             unsigned seed = 1;

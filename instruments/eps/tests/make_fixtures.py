@@ -7,6 +7,8 @@ copy of another), then wraps it as:
   test.img  - 800K raw disk image, instrument fragmented across the FAT,
               placed inside a sub-directory
   test.ede  - Giebler EDE disk image with skipped empty blocks
+  test.hfe  - HxC floppy image (HFE v1, MFM; 80 tracks, 2 sides, sectors 0-9 of 512 bytes)
+  test.gkh  - GKH container with the raw image as its image tag
 Expected values are written to expected.txt for the C++ test.
 """
 import math
@@ -211,6 +213,86 @@ ede[160:360] = skip
 ede[509] = 0
 ede[510:512] = struct.pack(">H", 3)
 (out / "test.ede").write_bytes(bytes(ede) + bytes(kept))
+
+# ---- HFE v1 (MFM), as a Gotek / HxC floppy holds it
+
+
+def crc16(data, c=0xFFFF):
+    for v in data:
+        c ^= v << 8
+        for _ in range(8):
+            c = ((c << 1) ^ 0x1021) & 0xFFFF if c & 0x8000 else (c << 1) & 0xFFFF
+    return c
+
+
+SIDE_BYTES = 6272                                    # data bytes per side (12544 cell bytes)
+
+
+def mfm_side(t, h):
+    cells = []
+    prev = [0]
+
+    def byte(v, n=1):
+        for _ in range(n):
+            for k in range(7, -1, -1):
+                d = (v >> k) & 1
+                cells.extend((1 if prev[0] == 0 and d == 0 else 0, d))
+                prev[0] = d
+
+    def sync():
+        for k in range(15, -1, -1):
+            cells.append((0x4489 >> k) & 1)
+        prev[0] = 1
+
+    byte(0x4E, 80); byte(0x00, 12); byte(0x4E, 50)
+    for r in range(10):
+        byte(0x00, 12); sync(); sync(); sync()
+        idf = bytes([0xFE, t, h, r, 2])
+        for v in idf:
+            byte(v)
+        c = crc16(b"\xa1\xa1\xa1" + idf)
+        byte(c >> 8); byte(c & 0xFF)
+        byte(0x4E, 22); byte(0x00, 12); sync(); sync(); sync()
+        at = ((t * 2 + h) * 10 + r) * 512
+        data = bytes([0xFB]) + bytes(img[at:at + 512])
+        for v in data:
+            byte(v)
+        c = crc16(b"\xa1\xa1\xa1" + data)
+        byte(c >> 8); byte(c & 0xFF)
+        byte(0x4E, 30)
+    while len(cells) < SIDE_BYTES * 16:
+        byte(0x4E)
+    out = bytearray()
+    for i in range(0, SIDE_BYTES * 16, 8):           # LSB first
+        v = 0
+        for k in range(8):
+            v |= cells[i + k] << k
+        out.append(v)
+    return out
+
+
+hdr = bytearray(b"\xff" * 512)
+hdr[0:8] = b"HXCPICFE"
+hdr[8] = 0; hdr[9] = 80; hdr[10] = 2; hdr[11] = 0
+hdr[12:14] = struct.pack("<H", 250); hdr[14:16] = struct.pack("<H", 300)
+hdr[16] = 7; hdr[17] = 1; hdr[18:20] = struct.pack("<H", 1)
+tlist = bytearray(b"\x00" * 512)
+tracks = bytearray()
+track_len = 2 * len(mfm_side(0, 0))
+blocks_per_track = (track_len + 511) // 512
+for t in range(80):
+    s0, s1 = mfm_side(t, 0), mfm_side(t, 1)
+    tlist[4 * t:4 * t + 4] = struct.pack("<HH", 2 + t * blocks_per_track, track_len)
+    tr = bytearray()
+    for b in range(0, len(s0), 256):
+        tr += s0[b:b + 256].ljust(256, b"\x00") + s1[b:b + 256].ljust(256, b"\x00")
+    tracks += tr.ljust(blocks_per_track * 512, b"\x00")
+(out / "test.hfe").write_bytes(bytes(hdr) + bytes(tlist) + bytes(tracks))
+
+# ---- GKH: one image tag (0x0B) pointing at the raw image
+gkh = bytearray(b"TDDF") + bytes([ord("I"), 1]) + struct.pack("<H", 1)
+gkh += bytes([0x0B, 0]) + struct.pack("<II", len(img), 18)
+(out / "test.gkh").write_bytes(bytes(gkh) + bytes(img))
 
 # Expected values (checked by the C++ test)
 (out / "expected.txt").write_text(

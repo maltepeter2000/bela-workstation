@@ -453,7 +453,9 @@ void Host::cell(int row, int enc, int d) {
             const auto &p = m.params()[size_t(k)];
             const int span = p.hi - p.lo;
             m.setParam(k, std::clamp(p.value + d * std::max(1, span / 128), p.lo, p.hi));
-            if (fxSel_ < 0) fxEdited_ = true;        // (an FX track's edits stay in its effect)
+            if (fxSel_ < 0) { fxEdited_ = true; if (fxMode_ == 2) fxBankDirty_ = true; }
+            else fxt_[fxSel_].edited = true;         // (kept as its work copy: eps_host_session)
+            changed();
             name = p.name;
         }
         val = cellText(c);
@@ -580,7 +582,8 @@ void Host::lcxDo(const Lcx3::Out &o) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
             if (a == "@mix" && tsTrack_ >= 0 && n1 == 0) { ctlTarget_ = Lcx3::kEncoderTarget + n2 % 8; tsStep(n2 % 8, n3); ctlTarget_ = -1; }
-            else if (a == "@mix" && tcOpen_ && (tcPick_ == 3 || tcPick_ == 4) && (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
+            else if (a == "@mix" && tcOpen_ && (tcPick_ == 3 || tcPick_ == 4 || tcPick_ == 6 || tcPick_ == 7) &&
+                     (n1 == 0 || (n1 == 1 && n2 % 8 < 4))) tcChar(n1 * 8 + n2 % 8, n3);
             else if (a == "@mix" && tcOpen_ && n1 == 0 && n2 % 8 == 0) tcTarget(n3);
             else if (a == "@mix") {}
             else if (a == "@open" && tcOpen_) tcRun();

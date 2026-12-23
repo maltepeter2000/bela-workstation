@@ -9,6 +9,7 @@
 // loads. Record twice inside PERFS saves the state as a new PERFnn (Peter 2026-12-22: the
 // INIT performance in PERFS rather than a track command).
 #include "eps_host.h"
+#include "eps_bank.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -68,11 +69,16 @@ void Host::perfReset() {
         fxtLoad(k, {});
         FxTrack &t = fxt_[k];
         t.rom = -1; t.file = -1; t.fileName.clear(); t.filePath.clear();
-        t.ret = 100; t.bypass = false;
+        t.ret = 100; t.bypass = false; t.edited = false;
     }
     fxtSelect(-1);
     fxMode_ = 1;                                     // INST, as at the start
     fxBankFile_.clear();
+    fxBank_.clear();
+    fxBankName_.clear();
+    fxBankDirty_ = false;
+    bank_.reset();
+    bankName_.clear();
     sel_ = 0;
     changed();
 }
@@ -117,7 +123,7 @@ bool Host::perfSave(std::string &name, std::string &err) {
         if (x) copyFile(T.work + ".epsx", to + ".epsx");
         work[k] = to;
     }
-    const std::string text = sessionText(&work);
+    const std::string text = sessionText(&work, perfDir() + "/" + name + ".");
     const std::string path = perfDir() + "/" + name + ".PRF";
     std::ofstream f(path);
     if (!f) { err = "CANNOT WRITE"; return false; }

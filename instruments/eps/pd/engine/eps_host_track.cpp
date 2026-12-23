@@ -11,7 +11,9 @@
 //                      the instrument's name), SAVE AS (a name as RENAME: a new file in the folder
 //                      the instrument came from, inside a raw image into the image), DELETE FILE
 //                      (what the browser has chosen: an instrument or an empty folder in an image,
-//                      an EFE file); Play runs it.
+//                      an EFE file), SAVE BANK (tracks 1-8 as a bank into the browser's folder,
+//                      the name as RENAME; eps_host_bank.cpp), CREATE DIR (a folder there, named
+//                      so); Play runs it.
 #include "eps_host.h"
 
 #include <algorithm>
@@ -21,7 +23,9 @@ namespace eps {
 
 namespace {
 const char *const kTs[8] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX"};
-const char *const kTc[6] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE"};
+const char *const kTc[8] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
+                            "SAVE BANK", "CREATE DIR"};
+bool nameEntry(int pick) { return pick == 3 || pick == 4 || pick == 6 || pick == 7; }
 const int kChord[4] = {60, 63, 67, 70};              // C3 minor 7 (60 = C3, as the EPS)
 const int kArp[5] = {60, 63, 67, 70, 72};             // up to C4
 }  // namespace
@@ -90,7 +94,7 @@ void Host::tsLabels(const std::function<void(int, const std::string &, const std
 
 void Host::tcNext() {
     tcAsk_ = -1;
-    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 6 : 0;
+    tcPick_ = tcOpen_ ? (tcPick_ + 1) % 8 : 0;
     tcName_.clear();
     tcOpen_ = true;
     if (tcTo_ < 0) tcTo_ = (sel_ + 1) % kTracks;
@@ -102,9 +106,10 @@ void Host::tcShow() {
     if (tcPick_ == 0) v = "TO TRACK " + std::to_string(tcTo_ + 1) + "  PLAY";
     if (tcPick_ == 5)                                // the browser's choice
         v = (pick_ >= 0 && pick_ < int(items_.size()) ? items_[size_t(pick_)].name : std::string("NOTHING")) + "  PLAY";
-    if (tcPick_ == 3 || tcPick_ == 4) {
-        if (tcName_.empty()) {                       // the instrument's name, padded to 12
-            tcName_ = tracks_[sel_].name;
+    if (nameEntry(tcPick_)) {
+        if (tcName_.empty()) {                       // the instrument's name (the bank's, NEW DIR), padded to 12
+            tcName_ = tcPick_ == 6 ? (bankName_.empty() ? std::string("BANK") : bankName_)
+                    : tcPick_ == 7 ? std::string("NEW DIR") : tracks_[sel_].name;
             tcName_.resize(12, ' ');
         }
         v = tcName_ + "  PLAY";
@@ -173,6 +178,16 @@ void Host::tcRun() {
         if (!deleteChosen(what, err)) { show("DELETE " + what, "FAILED", err); return; }
         show("DELETED", what, "");
         say("deleted " + what);
+        return;
+    }
+    if (tcPick_ == 6 || tcPick_ == 7) {              // SAVE BANK / CREATE DIR: in the browser's folder
+        std::string n = tcName_, done, err;
+        while (!n.empty() && n.back() == ' ') n.pop_back();
+        tcName_.clear();
+        const bool ok = tcPick_ == 6 ? bankSave(n, done, err) : createDir(n, done, err);
+        if (!ok) { show(kTc[tcPick_], "FAILED", err); return; }
+        show(tcPick_ == 6 ? "BANK SAVED" : "DIR CREATED", done, err);
+        say(std::string(tcPick_ == 6 ? "saved bank " : "created ") + done + (err.empty() ? "" : " " + err));
         return;
     }
     if (tcPick_ == 2) {                              // DELETE: empty, settings as at the start

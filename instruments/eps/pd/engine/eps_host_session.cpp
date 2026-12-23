@@ -17,6 +17,7 @@
 // is now, as an EFE. Loaded from an EFE: that file is replaced. From an image (EDE, IMG ...):
 // a new <NAME>.efe in the image's folder (writing into images is not native yet).
 #include "eps_host.h"
+#include "eps_imgwrite.h"
 #include "eps_fs.h"
 
 #include <algorithm>
@@ -125,7 +126,8 @@ std::string Host::uiState() const {
 void Host::saveSession() {
     if (cfg_.session.empty()) return;
     workUpdate();                                    // (this thread alone changes instruments)
-    const std::string text = sessionText(nullptr);
+    mkdir(workDir().c_str(), 0755);
+    const std::string text = sessionText(nullptr, workDir() + "/");
     const std::string tmp = cfg_.session + ".new";
     {
         std::ofstream f(tmp);
@@ -137,10 +139,12 @@ void Host::saveSession() {
 
 // The state as text (the session, a performance); work: the work copies to name instead of
 // the tracks' own (a performance keeps copies of its own), nullptr: the tracks' own.
-std::string Host::sessionText(const std::map<int, std::string> *work) {
+std::string Host::sessionText(const std::map<int, std::string> *work, const std::string &fxPrefix) {
     std::ostringstream o;
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> copies;   // the effects' copies to write
     {
         std::lock_guard<std::mutex> g(mu_);
+        fxPark();                                    // FX EDIT's changes into their places first
         for (int k = 0; k < kTracks; ++k) {          // before its track line: loaded in place of the file
             if (!tracks_[k].sampler || tracks_[k].work.empty()) continue;
             std::string w = tracks_[k].work;
@@ -170,16 +174,37 @@ std::string Host::sessionText(const std::map<int, std::string> *work) {
             for (const auto &kv : T.pset) o << "pset\t" << k + 1 << '\t' << kv.first << '\t' << kv.second << '\n';
         }
         o << "fx\t" << fxMode_ << '\t' << fxBankFile_ << '\n';
+        if (!fxBank_.empty() && (fxBankDirty_ || fxBankFile_.empty())) {   // the bank effect as it is
+            const std::string p = fxPrefix + "BANKFX.efe";
+            o << "fxbank\t" << p << '\n';
+            copies.push_back({p, fxBank_});
+        }
         for (int k = 0; k < kFxTracks; ++k) {
             const FxTrack &t = fxt_[k];
             o << "fxtrack\t" << k + 1 << '\t' << t.rom << '\t' << t.ret << '\t' << (t.bypass ? 1 : 0) << '\t'
               << (t.rom < 0 ? t.filePath : "") << '\n';
+            if (t.edited && !t.loaded.empty()) {       // its EPS effect as FX EDIT left it
+                std::vector<uint8_t> b = t.run.m.loaded() ? t.run.m.block() : t.loaded;
+                const std::string p = fxPrefix + "FXT" + std::to_string(k + 1) + ".efe";
+                o << "fxtwork\t" << k + 1 << '\t' << p << '\n';
+                copies.push_back({p, b});
+            }
             if (t.nfx) {
                 o << "fxnative\t" << k + 1 << '\t' << t.type << '\t' << t.nfx->preset();
                 for (int i = 0; i < t.nfx->def().n; ++i) o << '\t' << t.nfx->place(i);
                 o << '\n';
             }
         }
+    }
+    for (const auto &c : copies) {                   // (written only when changed)
+        uint64_t h = 1469598103934665603ull;
+        for (uint8_t b : c.second) h = (h ^ b) * 1099511628211ull;
+        auto it = fxCopyHash_.find(c.first);
+        if (it != fxCopyHash_.end() && it->second == h) continue;
+        std::string err, n = blockName(c.second);
+        if (n.empty()) n = "EFFECT";
+        if (writeEfe(c.first, n, kPlusFx, c.second, err)) fxCopyHash_[c.first] = h;
+        else say("session: " + err);
     }
     return o.str();
 }
@@ -219,6 +244,32 @@ void Host::loadState(const std::string &path, bool perf) {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "fxbank" || what == "fxtwork") {   // an effect as it was edited (an EFE of its own)
+            int k = 0;
+            if (what == "fxtwork") s >> k;
+            std::string p;
+            std::getline(s >> std::ws, p);
+            std::vector<uint8_t> d;
+            {
+                std::ifstream f(p, std::ios::binary);
+                d.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+            }
+            if (d.size() < 512 + 0x100) { say("session: cannot read " + p); continue; }
+            d.erase(d.begin(), d.begin() + 512);
+            const uint32_t len = (uint32_t(d[2] << 8 | d[3]) >> 4) << 12 | (uint32_t(d[0] << 8 | d[1]) >> 4);
+            if (len >= 0x100 && len <= d.size()) d.resize((len + 1) & ~1u);
+            std::lock_guard<std::mutex> g(mu_);
+            if (what == "fxbank") {
+                fxBank_ = d;
+                if (fxBankName_.empty()) fxBankName_ = blockName(d);
+                fxBankDirty_ = true;
+                fxLoaded_.clear();                   // (played anew)
+            } else if (k >= 1 && k <= kFxTracks) {
+                fxtLoad(k - 1, d);
+                fxt_[k - 1].edited = true;
+            }
             continue;
         }
         if (what == "plugin") {                      // (after its track line: the settings stay)
@@ -361,13 +412,13 @@ void Host::loadState(const std::string &path, bool perf) {
 // ---- saving into files and images -----------------------------------------------------------
 
 namespace {
-// the image a track's instrument came from, if this writer can write it (a raw Ensoniq image:
-// floppy, SCSI / ZuluSCSI); the entry's path ("03 07") of its instrument number
+// the image a track's instrument came from, if it can be written (eps_imgwrite: raw floppy and
+// SCSI / ZuluSCSI images, EDE, EDA, GKH, HFE); the entry's path ("03 07") of its instrument number
 bool writableImage(const std::string &file, int index, std::string &entry) {
     if (file.empty() || lowerExt(file) == "efe") return false;
     Disk d;
     std::string err;
-    if (!d.open(file, err) || d.format() != ImageFormat::Raw) return false;
+    if (!d.open(file, err) || !imageWritable(file)) return false;
     const auto l = d.instruments();
     if (index < 0 || index >= int(l.size())) return false;
     entry = l[size_t(index)]->path;
@@ -386,6 +437,14 @@ std::string baseOf(const std::string &p) {
     return sl == std::string::npos ? p : p.substr(sl + 1);
 }
 }  // namespace
+
+// The extension (.epsx) of an instrument inside an image: beside the image, named after its
+// entry: test.img + "03 07" -> test.img.#03-07.epsx
+std::string imgExtPath(const std::string &img, const std::string &entry) {
+    std::string e = entry;
+    for (char &c : e) if (c == ' ') c = '-';
+    return img + ".#" + e + ".epsx";
+}
 
 std::vector<std::pair<int, std::string>> Host::imgHold(const std::string &img) {
     std::vector<std::pair<int, std::string>> v;
@@ -422,9 +481,9 @@ bool Host::saveInstrument(int k, bool asNew, const std::string &name, std::strin
     std::string entry;
     if (writableImage(T.file, T.index, entry)) {     // into the image
         const std::string img = T.file;
-        Volume v;
-        if (!v.open(img, err)) return false;
-        v.setJournal(img + ".undo");                 // the old blocks (eps_fs_tool undo)
+        ImageEdit ed;                                // (raw: in place, old blocks in .undo; a container: packed back)
+        if (!ed.open(img, err)) return false;
+        Volume &v = ed.volume();
         uint32_t dir = 0;
         const std::string parent = parentOf(entry);
         if (!v.dirOfPath(parent, false, dir, err)) return false;
@@ -438,11 +497,16 @@ bool Host::saveInstrument(int k, bool asNew, const std::string &name, std::strin
             if (exists) err = nm + " EXISTS";
             return false;
         }
-        v.close();
+        if (!ed.commit(err)) return false;
         imgFollow(img, held);
         char num[8];
         std::snprintf(num, sizeof num, "%02d", slot);
         const std::string mine = parent.empty() ? num : parent + " " + num;
+        {   // what the EPS file cannot hold: beside the image, per entry
+            const std::string ext = extensionText(in);
+            if (ext.empty()) std::remove(imgExtPath(img, mine).c_str());
+            else std::ofstream(imgExtPath(img, mine)) << ext;
+        }
         Disk d;
         if (d.open(img, err)) {
             const auto l = d.instruments();
@@ -489,17 +553,17 @@ bool Host::deleteChosen(std::string &what, std::string &err) {
             if (!writableImage(img, it.index, entry)) { err = "IMAGE NOT WRITABLE"; return false; }
         } else {
             entry = sub;
-            Disk d;
-            if (!d.open(img, err) || d.format() != ImageFormat::Raw) { err = "IMAGE NOT WRITABLE"; return false; }
+            if (!imageWritable(img)) { err = "IMAGE NOT WRITABLE"; return false; }
         }
-        Volume v;
-        if (!v.open(img, err)) return false;
-        v.setJournal(img + ".undo");
+        ImageEdit ed;
+        if (!ed.open(img, err)) return false;
+        Volume &v = ed.volume();
         uint32_t dir = 0;
         if (!v.dirOfPath(parentOf(entry), false, dir, err)) return false;
         const auto held = imgHold(img);
         if (!v.deleteFile(dir, slotOf(entry), err)) return false;
-        v.close();
+        if (!ed.commit(err)) return false;
+        if (it.kind == 'I') std::remove(imgExtPath(img, entry).c_str());
         imgFollow(img, held);
     } else if (it.kind == 'F' && lowerExt(it.path) == "efe") {
         if (std::remove(it.path.c_str()) != 0) { err = "CANNOT DELETE"; return false; }

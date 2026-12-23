@@ -1,6 +1,7 @@
 // eps_host — see eps_host.h. The mixer and the effect as eps~ (eps_perform), the plugin tracks
 // (eps_host_plug.cpp) and the effect tracks (eps_host_fxtrk.cpp); the surface as eps_lcx.inc.
 #include "eps_host.h"
+#include "eps_bank.h"
 
 #include <sstream>
 
@@ -204,8 +205,9 @@ bool Host::load(int k, const std::string &path, int index, std::string &err) {
     }
     Instrument inst;
     if (!disk.loadInstrument(*list[size_t(index)], inst, err)) return false;
-    {   // what the EPS file cannot hold (LP RES, resonance, its modulation, drive)
-        std::ifstream x(path + ".epsx");
+    {   // what the EPS file cannot hold (LP RES, resonance, its modulation, drive): beside an EFE,
+        // or beside the image for an instrument inside one (imgExtPath)
+        std::ifstream x(disk.format() == ImageFormat::Efe ? path + ".epsx" : imgExtPath(path, list[size_t(index)]->path));
         if (x) {
             std::stringstream b;
             b << x.rdbuf();
@@ -335,18 +337,21 @@ void Host::listDir() {
             // the entries of this folder: path "<sub> nn" (root: "nn"); index = place among all
             // instruments (as load() and the session count)
             const auto l = d.instruments();
-            std::vector<Item> dirs, insts;
+            std::vector<Item> dirs, insts, banks;
             for (const DirEntry &e : d.files()) {
                 const size_t sp = e.path.find_last_of(' ');
                 const std::string parent = sp == std::string::npos ? "" : e.path.substr(0, sp);
                 if (parent != sub) continue;
                 const std::string num = e.path.substr(sp == std::string::npos ? 0 : sp + 1);
                 if (e.type == kSubdir) dirs.push_back({e.name + "/", dir_ + "/#" + num, 'D', -1});
+                else if (e.type == kPlusBank)            // a bank: OPEN (twice) loads it
+                    banks.push_back({e.name + " (BANK)", img, 'B', int(&e - d.files().data())});
                 else if (e.type == kInstrument)
                     for (size_t i = 0; i < l.size(); ++i)
                         if (l[i] == &e) insts.push_back({e.name, img, 'I', int(i)});
             }
             items_.insert(items_.end(), dirs.begin(), dirs.end());
+            items_.insert(items_.end(), banks.begin(), banks.end());
             items_.insert(items_.end(), insts.begin(), insts.end());
             if (items_.size() > 1 && items_[0].kind == 'U') pick_ = 1;
         }
@@ -362,7 +367,14 @@ void Host::listDir() {
             if (dir_ == cfg_.library && (upper(n, 40) == "PLUGINS" || upper(n, 40) == "PERFS")) continue;
             const std::string p = dir_ + "/" + n;
             if (isDir(p)) dirs.push_back({n + "/", p, 'D', -1});   // folders end in /
-            else if (epsFile(n)) files.push_back({n, p, 'F', -1});
+            else if (epsFile(n)) {
+                uint8_t h[0x40] = {};                    // an EFE bank (type 23): OPEN (twice) loads it
+                FILE *f = std::fopen(p.c_str(), "rb");
+                const size_t got = f ? std::fread(h, 1, sizeof h, f) : 0;
+                if (f) std::fclose(f);
+                const bool bank = got == sizeof h && h[0] == 0x0d && h[0x32] == kPlusBank;
+                files.push_back(bank ? Item{n.substr(0, n.size() - 4) + " (BANK)", p, 'B', -1} : Item{n, p, 'F', -1});
+            }
         }
         closedir(d);
     }
@@ -431,6 +443,23 @@ void Host::browseOpen() {
         say((it.path.empty() ? "init performance" : "performance " + it.name));
         std::lock_guard<std::mutex> g(mu_);
         show("PERFS", it.path.empty() ? "INIT" : it.name, "LOADED");
+        return;
+    }
+    if (it.kind == 'B') {                            // a bank: asked first (it replaces tracks 1-8)
+        const std::string key = "bank:" + it.path + "#" + std::to_string(it.index);
+        browseSaid_ = true;
+        std::lock_guard<std::mutex> g(mu_);
+        if (perfArmPath_ != key || nowMs_ - perfArmMs_ > 3000.0) {
+            perfArmPath_ = key;
+            perfArmMs_ = nowMs_;
+            show("LOAD BANK", it.name, "OPEN AGAIN = YES");
+            return;
+        }
+        perfArmMs_ = -1e9;
+        bankReqPath_ = it.path;
+        bankReqIndex_ = it.index;
+        bankReq_ = true;
+        show("LOAD BANK", it.name, "LOADING");
         return;
     }
     if (it.kind == 'R') {                            // RANDOM/<kind>: every OPEN a new patch
@@ -729,6 +758,19 @@ void Host::tick(double nowMs) {
         flush();
     }
     trigTick(nowMs);
+    if (bankReq_) {                                  // a bank to load (OPEN twice on it)
+        bankReq_ = false;
+        std::string err;
+        const bool ok = bankLoad(bankReqPath_, bankReqIndex_, err);
+        {
+            std::lock_guard<std::mutex> g(mu_);
+            const std::string n = bankName_.empty() ? std::string("BANK") : bankName_;
+            if (!ok) show("LOAD BANK", "FAILED", err);
+            else show("BANK " + n, "LOADED", err);
+        }
+        say(ok ? "bank " + bankName_ + (err.empty() ? "" : " " + err) : "bank: " + err);
+        flush();
+    }
     if (perfSaveReq_) {                              // a performance to save (Record twice in PERFS)
         perfSaveReq_ = false;
         std::string name, err;
