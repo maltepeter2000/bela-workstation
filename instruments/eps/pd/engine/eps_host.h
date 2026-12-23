@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <string>
 #include <vector>
@@ -245,6 +246,11 @@ private:
     std::string tsName(int e);
     bool cellLive(const LcxCell &c);
     bool fxParamStep(int i, int d, std::string &name);
+    // plugin controls that drew a picture though PLUG_PICTURES does not list them ("juno:attack")
+    std::set<std::string> plugPicSeen_;
+    std::string plugTurned_;                    // the plugin control turned last, its encoder, when
+    int plugTurnedT_ = -1;
+    double plugTurnedMs_ = -1e9;
     // the effects page (eps_host_efx.cpp; Lcx3::efx)
     void efxShow();
     void efxTurn(int row, int e, int d);

@@ -413,7 +413,8 @@ TX_OP_LABELS = {"out": "LEVEL", "osw": "WAVE", "crs": "COARSE", "fin": "FINE", "
 PLUG_PICTURES = {
     "juno": {"attack", "decay", "sustain", "release", "cutoff", "res", "hpf",
              "pulse", "saw", "sub", "pwm", "pwmmode", "noise"},
-    "tx81z": {"alg", "fb"} | {f"{p}{k}" for p in ("ar", "d1r", "d2r", "rr", "d1l", "osw") for k in "1234"},
+    # (PERFORM: fdbk draws the algorithm, atkc / relc the carrier's envelope: tx81zn~ gfx_kind_of)
+    "tx81z": {"alg", "fb", "fdbk", "atkc", "relc"} | {f"{p}{k}" for p in ("ar", "d1r", "d2r", "rr", "d1l", "osw") for k in "1234"},
     "pdoly8": {"env1", "env2", "env3", "har1", "har2", "cut", "res", "mgr", "mgd", "mgw", "mgk"},
 }
 
