@@ -40,11 +40,14 @@ public:
     ~InsertFx();
     InsertFx(const InsertFx &) = delete;
     InsertFx &operator=(const InsertFx &) = delete;
-    // the audio thread, every block: the type (a change starts it fresh) and the parameters
-    void set(int type, const int p[4]);
+    // the audio thread, every block: the type (a change starts it fresh), the parameters and
+    // MIX 0..127: the effect's share (127 the effect as it is, 0 the dry signal; Shift + the
+    // INSERT encoder, Peter 2026-12-23), glides over a block
+    void set(int type, const int p[4], int mix = 127);
     void process(float *l, float *r, int n);   // in place
     void reset();
 private:
+    void run(float *l, float *r, int n);   // the effect alone, 100 %
     struct Impl;
     std::unique_ptr<Impl> m_;
 };

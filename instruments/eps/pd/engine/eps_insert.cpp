@@ -191,12 +191,14 @@ struct InsertFx::Impl {
     int maxBlock;
     int type = kInsOff;
     int p[4] = {-1, -1, -1, -1};
+    float mix = 1.f, mixWas = 1.f;
     d5::Chorus<2048> d50;
     JunoChorus juno;
     P800 p8;
     signalsmith::basics::DynamicsFloat comp;
     std::vector<float> a, b;                        // the juno's copy of the pair
-    Impl(float s, int mb) : sr(s), maxBlock(mb), a(size_t(mb)), b(size_t(mb)) {
+    std::vector<float> da, db;                      // the dry pair (MIX below 127)
+    Impl(float s, int mb) : sr(s), maxBlock(mb), a(size_t(mb)), b(size_t(mb)), da(size_t(mb)), db(size_t(mb)) {
         d50.configure(d5::ChorusSpec{}, sr);
         juno.init(sr);
         p8.init(sr);
@@ -236,8 +238,9 @@ struct InsertFx::Impl {
 InsertFx::InsertFx(float sampleRate, int maxBlock) : m_(new Impl(sampleRate, maxBlock)) {}
 InsertFx::~InsertFx() = default;
 
-void InsertFx::set(int type, const int p[4]) {
+void InsertFx::set(int type, const int p[4], int mix) {
     Impl &m = *m_;
+    m.mix = float(std::clamp(mix, 0, 127)) / 127.f;
     type = std::clamp(type, 0, kInsCount - 1);
     const bool fresh = type != m.type;
     const bool moved = fresh || !std::equal(p, p + 4, m.p);
@@ -254,8 +257,26 @@ void InsertFx::reset() {
 
 void InsertFx::process(float *l, float *r, int n) {
     Impl &m = *m_;
+    if (m.type == kInsOff || n <= 0) return;
+    if (m.mix >= 1.f && m.mixWas >= 1.f) { run(l, r, n); return; }
+    for (int c0 = 0; c0 < n; c0 += m.maxBlock) {    // the dry kept, the share gliding to MIX
+        const int k = std::min(n - c0, m.maxBlock);
+        std::copy(l + c0, l + c0 + k, m.da.begin());
+        std::copy(r + c0, r + c0 + k, m.db.begin());
+        run(l + c0, r + c0, k);
+        const float g0 = m.mixWas, dg = (m.mix - m.mixWas) / float(k);
+        for (int i = 0; i < k; ++i) {
+            const float g = g0 + dg * float(i + 1);
+            l[c0 + i] = m.da[size_t(i)] + (l[c0 + i] - m.da[size_t(i)]) * g;
+            r[c0 + i] = m.db[size_t(i)] + (r[c0 + i] - m.db[size_t(i)]) * g;
+        }
+        m.mixWas = m.mix;
+    }
+}
+
+void InsertFx::run(float *l, float *r, int n) {
+    Impl &m = *m_;
     const int t = m.type;
-    if (t == kInsOff || n <= 0) return;
     if (t >= kInsD50 && t < kInsJuno) {
         // mono in (the sum of the pair), stereo out: the D-50's own mix of dry and wet; the
         // pair's stereo dry stays: what the chorus adds to its mono dry is added to it

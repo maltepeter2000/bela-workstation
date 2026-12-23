@@ -649,7 +649,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
                 int &idle = insIdle_[k][sl][c];
                 idle = sig ? 0 : std::min(idle + n, 1 << 30);
                 if (idle > int(2.f * cfg_.sampleRate)) continue;   // its tail is over: rests
-                f->set(T.ins[sl], T.insp[sl]);
+                f->set(T.ins[sl], T.insp[sl], T.insmix[sl]);
                 f->process(tc[2 * c], tc[2 * c + 1], n);
             }
         }

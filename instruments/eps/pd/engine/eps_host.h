@@ -81,6 +81,7 @@ public:
         int drive = 0;                      // OVERDRIVE 0..127 (0 off): the LXR-02 channel distortion
         int ins[2] = {0, 0};                // INSERT 1 / 2: the type (eps_insert.h), 0 off
         int insp[2][4] = {};                // ... its four parameters 0..127
+        int insmix[2] = {127, 127};         // ... its share (MIX, Shift + the INSERT encoder)
         // tracks 9-16: a plugin instead of an EPS instrument (eps_host_plug.cpp)
         std::unique_ptr<Plugin> plug;       // nullptr: none
         int pidx = -1;                      // its preset chosen in the browser, -1 none
@@ -242,6 +243,13 @@ private:
     std::string tsText(int e);
     std::string tsName(int e);
     bool cellLive(const LcxCell &c);
+    bool fxParamStep(int i, int d, std::string &name);
+    // the effects page (eps_host_efx.cpp; Lcx3::efx)
+    void efxShow();
+    void efxTurn(int row, int e, int d);
+    bool efxLive(int row, int e);
+    std::string efxName(int row, int e);
+    std::string efxText(int row, int e);
     void tsOpen(int k);
     void tsShow();
     void tsStep(int e, int d);
@@ -449,7 +457,7 @@ private:
     void leds(bool force);
     void fit();
     void cell(int row, int enc, int d);
-    void mix(int row, int track, int d);
+    void mix(int row, int track, int d, bool shift = false);
     std::string macro(const std::string &m, int d, std::string &name);
     std::string cellText(const LcxCell &c);
     int get(const char *name);

@@ -53,6 +53,19 @@ int main() {
     const double gl = loud / run(kInsOff, 1.f, nullptr), gq = quiet / run(kInsOff, 0.01f, nullptr);
     CHECK(gl < 0.5 * gq, "COMP: loud %g, quiet %g (power gains)", gl, gq);
     CHECK(insertText(kInsComp, 1, 42) == "2.0:1", "ratio text %s", insertText(kInsComp, 1, 42).c_str());
+    {   // MIX 0: after its glide, the dry signal
+        InsertFx f(44100.f, 256);
+        f.set(kInsP800 + 2, insertDef(kInsP800 + 2).preset, 0);
+        std::vector<float> l(64), r(64);
+        double d = 0;
+        for (int b = 0; b < 50; ++b) {
+            for (int i = 0; i < 64; ++i) l[size_t(i)] = r[size_t(i)] = std::sin(0.05f * float(b * 64 + i));
+            std::vector<float> l0 = l;
+            f.process(l.data(), r.data(), 64);
+            if (b > 2) for (int i = 0; i < 64; ++i) d += std::fabs(l[size_t(i)] - l0[size_t(i)]);
+        }
+        CHECK(d < 1e-3, "MIX 0 not dry (%g)", d);
+    }
     std::printf(fails ? "test_insert: %d failed\n" : "test_insert: ok\n", fails);
     return fails ? 1 : 0;
 }

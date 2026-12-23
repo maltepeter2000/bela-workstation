@@ -147,6 +147,14 @@ int main() {
         T.colours(s, p, r);
         CHECK(r[7].r > 0 && r[9].g > 0 && r[10].g == 0 && r[16].b > 0 && r[17].b == 0);
     }
+    {   // the effects page: its rows in the effects' colours, only the encoders in use
+        Lcx3 X = L;
+        X.mode = Lcx3::Track;
+        X.efx = 1;
+        X.efxRings = 0xFFu | 1u << 8;
+        X.colours(s, p, r);
+        CHECK(r[0].b == Lcx3::kFx1Col.b && r[8].r == Lcx3::kFx2Col.r && r[9].r + r[9].g + r[9].b == 0);
+    }
     {   // EDIT: pad 16 (KEYS) lit; cells without a function now (liveCells) dark
         Lcx3 E = L;
         E.liveCells = 0xFFFFFFu & ~1u;
