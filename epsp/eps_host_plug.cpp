@@ -105,7 +105,7 @@ bool Host::plugPreset(int k, int i, std::string &err) {
         const std::string &l = p8User_[size_t(i - 100)];
         if (l.empty()) { err = "USER PLACE EMPTY"; return false; }
         T.plug->message("dump " + l);
-        T.plug->shown = "USER " + std::to_string(11 + 10 * ((i - 100) / 8) + (i - 100) % 8);
+        T.plug->shown = p8Name(i - 100);
     } else T.plug->preset(i);
     T.pidx = i;
     T.prkind = -1;
