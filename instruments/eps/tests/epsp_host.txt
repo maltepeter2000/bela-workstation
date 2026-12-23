@@ -344,12 +344,12 @@ expect title TRACK 2 SETTINGS
 lcx 191 79 65
 expect pop C4
 lcx 191 79 65
-expect pop ARP C3-C4
-lcx 191 79 65
-expect pop CHORD C3 M7
+expect pop C4
 lcx 182 63 127
 lcx 176 38 127
 lcx 182 63 0
+expect title TRACK 2
+lcx 176 37 127
 expect title TRACK 1
 # the name view: a track pad shows TRACK n, the name, the instrument (engine / plugin)
 lcx 176 37 127
@@ -411,14 +411,14 @@ lcx 176 47 127
 lcx 191 85 65
 wait 100
 picture ../build/epsp-env.pbm
-# Play in EDIT with TRIGGER NOTE = ARP (track 1): C3 Eb3 G3 Bb3 C4 while held
+# Play in EDIT with TRIGGER NOTE = C4 (track 1; the last choice, ARP and CHORD are gone)
 lcx 182 30 1
 lcx 182 63 127
 lcx 176 37 127
 lcx 182 63 0
 lcx 191 79 65
 lcx 191 79 65
-expect pop ARP C3-C4
+expect pop C4
 lcx 182 63 127
 lcx 176 37 127
 lcx 182 63 0

@@ -771,7 +771,6 @@ void Host::tick(double nowMs) {
         leds(false);
         flush();
     }
-    trigTick(nowMs);
     if (bankReq_) {                                  // a bank to load (OPEN twice on it)
         bankReq_ = false;
         std::string err;

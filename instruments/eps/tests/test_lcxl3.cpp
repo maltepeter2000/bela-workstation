@@ -140,6 +140,13 @@ int main() {
     L.colours(s, p, r);
     CHECK(r[16].r + r[16].g + r[16].b > 0 && r[18].r + r[18].g + r[18].b == 0);
     CHECK(p[14].r + p[14].g + p[14].b == 0);                  // pads 15, 16 free
+    {   // TRACK MODE, a track's settings open: only the encoders in use lit
+        Lcx3 T = L;
+        T.mode = Lcx3::Track;
+        T.settingRings = 0xFFu | 3u << 8 | 1u << 16;
+        T.colours(s, p, r);
+        CHECK(r[7].r > 0 && r[9].g > 0 && r[10].g == 0 && r[16].b > 0 && r[17].b == 0);
+    }
 
     // display
     auto t = Lcx3::text(Lcx3::kOverlay, 1, "CUT 1");
