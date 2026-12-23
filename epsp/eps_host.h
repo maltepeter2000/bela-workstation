@@ -85,6 +85,8 @@ public:
         int vol = 127, pan = 0;             // 0..127, -64..63
         int root = 0, scale = 0;            // the pads' notes (eps_scales.h): ROOT -12..12 around C3 (C2-C4), SCALE
         int oct = 0;                        // ... OCTAVE -3..3 (Page in KEYS / held mode button too)
+        std::string bdir, bpick;            // where the browser was on this track: folder, item (Peter
+                                            // 2026-12-23: back there when the track is selected again)
         int send[3] = {0, 0, 0};            // 1 / 2: the effect tracks FX 1 / 2, 3: bus 1 of the EPS effect
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
@@ -194,6 +196,8 @@ private:
     std::vector<Item> items_;
     int pick_ = 0;
     bool browseSaid_ = false;               // browseOpen showed something itself
+    void browseKeep();                      // (lock held) the browser's place into the selected track
+    bool browseBack();                      // ... and back from it (false: it has none, or it is gone)
     double browseMs_ = -1e9;   // last browse step (steady clock, ms): after a pause the folder is read again
     bool autoLoop_ = true;                  // AUTO-LOOP FINDING when loop points move
 

@@ -175,6 +175,9 @@ std::string Host::sessionText(const std::map<int, std::string> *work, const std:
                     o << "ins\t" << k + 1 << '\t' << sl + 1 << '\t' << tracks_[k].ins[sl] << '\t' << p[0] << '\t'
                       << p[1] << '\t' << p[2] << '\t' << p[3] << '\t' << tracks_[k].insmix[sl] << '\n';
                 }
+        browseKeep();                                // where the browser was, per track: item, folder
+        for (int k = 0; k < kTracks; ++k)
+            if (!tracks_[k].bdir.empty()) o << "browser\t" << k + 1 << '\t' << tracks_[k].bpick << '\t' << tracks_[k].bdir << '\n';
         for (int k = 0; k < kTracks; ++k)             // the pads' notes (ROOT, SCALE)
             if (tracks_[k].root || tracks_[k].scale || tracks_[k].oct)
                 o << "scale\t" << k + 1 << '\t' << tracks_[k].root << '\t' << tracks_[k].scale << '\t' << tracks_[k].oct << '\n';
@@ -234,6 +237,7 @@ void Host::loadState(const std::string &path, bool perf) {
     std::string line, ui;
     int selected = 1;
     std::map<int, std::string> work;                 // track -> its work copy
+    std::map<int, std::pair<std::string, std::string>> places;   // track -> browser item, folder
     while (std::getline(f, line)) {
         std::istringstream s(line);
         std::string what;
@@ -256,6 +260,16 @@ void Host::loadState(const std::string &path, bool perf) {
             for (size_t i = 0; i < fxFiles_.size(); ++i)
                 if (!bank.empty() && fxFiles_[i].path == bank) { fxFilePick_ = int(i); std::string err; fxLoadFile(int(i), err); }
             fxMode_ = std::clamp(m, 0, 2 + int(romFx_.size()));
+            continue;
+        }
+        if (what == "browser") {                     // where the browser was on a track
+            int k = 0;
+            std::string pick, dir;
+            s >> k;
+            s.get();
+            std::getline(s, pick, '\t');
+            std::getline(s, dir);
+            if (k >= 1 && k <= kTracks && !dir.empty()) places[k - 1] = {pick, dir};
             continue;
         }
         if (what == "scale") {
@@ -419,6 +433,10 @@ void Host::loadState(const std::string &path, bool perf) {
         if (T.sampler && engine) T.sampler->setEngine(engine);
     }
     select(std::max(1, std::min(selected, kTracks)) - 1);
+    {   // (after select: it would keep the place before into the track left)
+        std::lock_guard<std::mutex> g(mu_);
+        for (auto &p : places) { tracks_[p.first].bpick = p.second.first; tracks_[p.first].bdir = p.second.second; }
+    }
     if (!ui.empty()) {                               // the surface as it was
         std::istringstream u(ui);
         int mode = 1, layer = 0, ws = 1, env = 0, page = 0;
@@ -436,7 +454,7 @@ void Host::loadState(const std::string &path, bool perf) {
             editor_.ws = ws;
             editor_.fit(sp->instrument());
         }
-        if (!dir.empty() && (isDirPath(dir) || dir == perfRoot() || dir.compare(0, plugRoot().size(), plugRoot()) == 0)) { dir_ = dir; listDir(); }
+        if (!dir.empty() && (isDirPath(dir) || dir == perfRoot() || dir.compare(0, plugRoot().size(), plugRoot()) == 0)) { dir_ = dir; listDir(); browseBack(); }
     }
     fxFollow();
     for (Track &T : tracks_) { T.seen = T.sampler.get(); T.check = perf; }
