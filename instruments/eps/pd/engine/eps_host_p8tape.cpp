@@ -3,6 +3,8 @@
 // The browser's PLUGINS/POLY800 holds, after RANDOM/:
 //   USER/              the user bank: 64 places (11-88), <library>/PLUGINS/POLY800/p8user-bank.txt,
 //                      one line "poly800 v ...;" a place ("-;" empty), as poly800's editor keeps it;
+//                      their names in p8user-names.txt beside it, a line "<place 0-63> <NAME>" (as
+//                      eps~ kept them; a tape carries none: loading one drops them);
 //                      OPEN a place: its sound into the track; Record on a poly800 track with a
 //                      place chosen: the track's sound into it (YES?)
 //   FROM INPUT (TAPE)  OPEN: the Bela listens at its input (1 + 2) for a tape (a cassette, the
@@ -79,6 +81,20 @@ void Host::p8UserLoad() const {
     if (p8UserRead_) return;
     p8UserRead_ = true;
     p8User_.assign(64, "");
+    p8Names_.assign(64, "");
+    {
+        std::ifstream nf(p8Dir() + "/p8user-names.txt");
+        std::string l;
+        while (std::getline(nf, l)) {
+            std::istringstream ls(l);
+            int u = -1;
+            if (!(ls >> u) || u < 0 || u >= 64) continue;
+            std::string nm;
+            std::getline(ls >> std::ws, nm);
+            while (!nm.empty() && (nm.back() == '\r' || nm.back() == ' ')) nm.pop_back();
+            p8Names_[size_t(u)] = nm;
+        }
+    }
     std::ifstream f(p8Dir() + "/p8user-bank.txt");
     std::string all((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
     std::istringstream is(all);
@@ -97,7 +113,17 @@ void Host::p8UserLoad() const {
 bool Host::p8UserSave() {
     std::ofstream o(p8Dir() + "/p8user-bank.txt");
     for (const std::string &l : p8User_) o << (l.empty() ? std::string("-") : l) << ";\n";
-    return bool(o);
+    std::ofstream n(p8Dir() + "/p8user-names.txt");
+    for (int i = 0; i < 64; ++i)
+        if (!p8Names_[size_t(i)].empty()) n << i << ' ' << p8Names_[size_t(i)] << '\n';
+    return bool(o) && bool(n);
+}
+
+// a place's name: "11 DARK ANALOGUE PAD 1" (or "USER 11")
+std::string Host::p8Name(int i) const {
+    p8UserLoad();
+    const std::string &n = p8Names_[size_t(std::clamp(i, 0, 63))];
+    return n.empty() ? "USER " + progName(i) : progName(i) + " " + n;
 }
 
 // the browser: the folder POLY800 (after RANDOM/) or its USER/
@@ -105,7 +131,7 @@ void Host::p8Browse(std::vector<Item> &out, bool user) const {
     p8UserLoad();
     if (user) {
         for (int i = 0; i < 64; ++i)
-            out.push_back({"USER " + progName(i) + (p8User_[size_t(i)].empty() ? " -" : ""), "poly800", 'V', i});
+            out.push_back({p8User_[size_t(i)].empty() ? "USER " + progName(i) + " -" : p8Name(i), "poly800", 'V', i});
         return;
     }
     out.push_back({"USER/", plugRoot() + "/poly800/USER", 'D', -1});
@@ -143,6 +169,7 @@ bool Host::p8ToUser(const unsigned char *ram, std::string &err) {
     if (c->bankGot < 64) { err = c->syxStatus.empty() ? "NOT READ" : c->syxStatus; return false; }
     p8UserLoad();
     p8User_ = c->bankIn;
+    p8Names_.assign(64, "");                         // (a tape has no names)
     if (!p8UserSave()) { err = "CAN'T WRITE THE USER BANK"; return false; }
     listDir();
     return true;
@@ -194,7 +221,7 @@ void Host::p8Open(const Item &it) {
     if (it.kind == 'V') {
         if (sel_ < kPlugFirst) { show("TRACK " + std::to_string(sel_ + 1), "PLUGINS", "TRACKS 9-16 ONLY"); return; }
         p8UserLoad();
-        if (p8User_[size_t(it.index)].empty()) { show("USER " + progName(it.index), "EMPTY", "RECORD STORES HERE"); return; }
+        if (p8User_[size_t(it.index)].empty()) { show(p8Name(it.index), "EMPTY", "RECORD STORES HERE"); return; }
         if (!setPlugin(sel_, "poly800", err) || !plugPreset(sel_, 100 + it.index, err)) say(err);
         return;
     }
@@ -290,7 +317,7 @@ void Host::p8Store() {
     if (askKey_ != key || p8StoreAt_ != it->index) {
         askKey_ = key;
         p8StoreAt_ = it->index;
-        show("STORE " + T.name, "TO USER " + progName(it->index), "YES?");
+        show("STORE " + T.name, "TO " + p8Name(it->index), "YES?");
         return;
     }
     askKey_.clear();
@@ -305,7 +332,7 @@ void Host::p8Store() {
     T.pset.clear();
     changed();
     listDir();
-    show("USER " + progName(it->index), T.name, "STORED");
+    show(p8Name(it->index), T.name, "STORED");
 }
 
 }  // namespace eps

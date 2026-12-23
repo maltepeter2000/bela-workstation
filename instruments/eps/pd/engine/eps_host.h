@@ -258,6 +258,7 @@ private:
     bool fxParamStep(int i, int d, std::string &name);
     // poly800's user bank and the tape (eps_host_p8tape.cpp)
     mutable std::vector<std::string> p8User_;   // 64 preset lines "poly800 ...", "" empty
+    mutable std::vector<std::string> p8Names_;  // ... their names ("" none)
     mutable bool p8UserRead_ = false;
     std::unique_ptr<Plugin> p8Conv_;            // a poly800 of its own: memory <-> presets
     std::shared_ptr<::p8tape_dec> p8Dec_;      // listening at the input (shared: deleted where known)
@@ -267,6 +268,7 @@ private:
     std::string p8Dir() const;
     void p8UserLoad() const;
     bool p8UserSave();
+    std::string p8Name(int i) const;
     void p8Browse(std::vector<Item> &out, bool user) const;
     Plugin *p8Conv(std::string &err);
     bool p8ToUser(const unsigned char *ram, std::string &err);
