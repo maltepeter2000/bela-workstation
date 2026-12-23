@@ -46,8 +46,10 @@ running project:
 It plays the tracks of EPS instruments from `/root/eps-lib` with the EPS effect, notes from
 the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on outputs 1-2.
 `/root/eps-native/epsp.conf` (made on the first run) names the ports; `auto` finds them by name
-(`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
-lcxl3-surface.md.
+(`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`.
+MIDI out of the tracks (MIDI OUT channel, MIDI SEND, MIDI PORT in the track settings) goes to
+`out usb <port>` (auto: a port named Cirklon), `out din1 <port>`, `out din2 <port>`; MIDI PORT ALL
+sends to all of them. What it can do so far: the project doc lcxl3-surface.md.
 
 Plugin tracks (9-16): juno, tx81z and poly800 from the browser's folder PLUGINS. The TX81Z
 needs its ROM `tx81z-v1.6.bin` (and `tx81z.nvram`) in `/root/eps-lib/PLUGINS` or `/root/eps-lib`:

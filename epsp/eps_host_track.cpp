@@ -28,11 +28,13 @@
 namespace eps {
 
 namespace {
-const char *const kTs[11] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX",
-                             "ROOT", "SCALE", "OCTAVE"};   // 8-10: the pads' notes (KEYS, held mode button)
+const char *const kTs[14] = {"MIDI IN", "MIDI OUT", "TRIGGER NOTE", "ENGINE", "VOLUME", "PAN", "OUTPUT", "FX",
+                             "ROOT", "SCALE", "OCTAVE",     // 8-10: the pads' notes (KEYS, held mode button)
+                             "MIDI SEND", "LOCAL", "MIDI PORT"};   // 11-13: MIDI out of the pads and Play
 // the settings on the encoders (Peter 2026-12-23: TRIGGER NOTE off the surface, OCTAVE beside
-// ROOT and SCALE): row 1 E1-E7, row 2 E1-E3; -1 none (row 3: the inserts, 16-23)
-const int kTsRow1[8] = {0, 1, 3, 4, 5, 6, 7, -1}, kTsRow2[8] = {8, 9, 10, -1, -1, -1, -1, -1};
+// ROOT and SCALE; MIDI SEND, LOCAL, MIDI PORT): row 1 E1-E7, row 2 E1-E6; -1 none (row 3: the
+// inserts, 16-23)
+const int kTsRow1[8] = {0, 1, 3, 4, 5, 6, 7, -1}, kTsRow2[8] = {8, 9, 10, 11, 12, 13, -1, -1};
 int tsKey(int e) { return e < 8 ? kTsRow1[e] : e < 16 ? kTsRow2[e - 8] : e; }
 const char *const kTc[Host::kTcCount] = {"COPY TO", "DUPLICATE", "DELETE TRACK", "RENAME", "SAVE AS", "DELETE FILE",
                                          "RENAME FILE", "SAVE BANK", "CREATE DIR", "TW LIBRARY"};
@@ -60,6 +62,12 @@ std::string Host::tsText(int e) {
         case 8: return noteOct(60 + T.root);
         case 9: return scales()[std::clamp(T.scale, 0, kScaleCount - 1)].name;
         case 10: return (T.oct > 0 ? "+" : "") + std::to_string(T.oct);
+        case 11: return T.msend ? "ON" : "OFF";
+        case 12: return T.local ? "ON" : "OFF";
+        case 13: {
+            static const char *const k[4] = {"USB", "DIN 1", "DIN 2", "ALL"};
+            return k[std::clamp(T.mport, 0, 3)];
+        }
     }
     if (e >= 16 && e < 24) {                         // row 3: INSERT 1 (E1-E4), INSERT 2 (E5-E8)
         const int sl = (e - 16) / 4, p = (e - 16) % 4;
@@ -107,6 +115,9 @@ void Host::tsStep(int e, int d) {
         case 8: T.root = std::clamp(T.root + s, -12, 12); break;   // C2 .. C4 (Peter 2026-12-23)
         case 9: T.scale = std::clamp(T.scale + s, 0, kScaleCount - 1); break;
         case 10: T.oct = std::clamp(T.oct + s, -3, 3); break;
+        case 11: T.msend = s > 0; break;
+        case 12: T.local = s > 0; break;
+        case 13: T.mport = std::clamp(T.mport + s, 0, 3); break;
         default: {
             if (e < 16 || e >= 24) return;
             const int sl = (e - 16) / 4, p = (e - 16) % 4;
@@ -283,16 +294,22 @@ void Host::tcRun() {
     std::copy(&T.insmix[0], &T.insmix[0] + 2, D.insmix);
     std::copy(&T.insp[0][0], &T.insp[0][0] + 8, &D.insp[0][0]);
     D.out = T.out; D.fx = T.fx; D.trigger = T.trigger; D.root = T.root; D.scale = T.scale; D.oct = T.oct;   // MIDI IN / OUT stay the target's
+    D.msend = T.msend; D.local = T.local; D.mport = T.mport;
     changed();
     show("TRACK " + std::to_string(sel_ + 1), std::string(kTc[tcPick_]) + " DONE", "TRACK " + std::to_string(to + 1));
 }
 
 // ---- Play in EDIT -------------------------------------------------------------------------
 
+// The pads (KEYS, the held mode button) and Play: the track's sound (LOCAL), and MIDI out (MIDI
+// SEND, on its channel and port; Peter 2026-12-23)
 void Host::trkNote(int k, int note, int vel) {
     Track &T = tracks_[k];
-    if (Sampler *s = T.sampler.get()) { if (vel > 0) s->noteOn(note, vel); else s->noteOff(note); }
-    else if (T.plug) T.plug->midi(vel > 0 ? 0x90 : 0x80, note, vel);
+    if (T.local) {
+        if (Sampler *s = T.sampler.get()) { if (vel > 0) s->noteOn(note, vel); else s->noteOff(note); }
+        else if (T.plug) T.plug->midi(vel > 0 ? 0x90 : 0x80, note, vel);
+    }
+    midiOut(T, vel > 0 ? 0x90 : 0x80, note, vel);
 }
 
 void Host::trigger(bool down) {

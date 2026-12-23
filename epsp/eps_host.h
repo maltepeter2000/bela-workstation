@@ -91,6 +91,11 @@ public:
         int out = kOutWs;
         bool fx = true;                     // off: past the effect (AUX)
         int mout = 0;                       // MIDI OUT channel of its notes, 0 off
+        bool msend = true;                  // MIDI SEND: anything out at all (with a channel); also the
+                                            // pads (KEYS, held mode button) and Play (Peter 2026-12-23)
+        bool local = true;                  // LOCAL: the pads and Play sound the track itself (off: only
+                                            // out, an echo from the sequencer plays it once)
+        int mport = 0;                      // MIDI PORT: 0 USB, 1 DIN 1, 2 DIN 2, 3 ALL
         int trigger = 1;                    // what Play sounds in EDIT: 0 C2, 1 C3, 2 C4, 3 ARP, 4 CHORD
         int drive = 0;                      // OVERDRIVE 0..127 (0 off): the LXR-02 channel distortion
         int ins[2] = {0, 0};                // INSERT 1 / 2: the type (eps_insert.h), 0 off
@@ -142,6 +147,9 @@ public:
     // Out: MIDI for the LCXL3, MIDI out of the tracks, messages (errors, what loaded).
     std::function<void(const std::vector<uint8_t> &)> toSurface;
     std::function<void(const std::vector<uint8_t> &)> toMidiOut;
+    // MIDI out to a port: 0 USB, 1 DIN 1, 2 DIN 2, 3 all (the track's MIDI PORT); when set, used
+    // instead of toMidiOut (epsp.conf: out usb|din1|din2 <port>)
+    std::function<void(int port, const std::vector<uint8_t> &)> toMidiPort;
     std::function<void(const std::string &)> log;
 
     // The browser of the selected track: the folder shown and the item chosen in it.
@@ -368,7 +376,8 @@ private:
     int trigTrack_ = -1;
     int trigNote_ = -1;
     void trigger(bool down);
-    void trkNote(int k, int note, int vel);   // a note on track k (EPS instrument or plugin)
+    void trkNote(int k, int note, int vel);
+    void midiOut(const Track &T, int type, int d1, int d2);   // on the track's channel and port   // a note on track k (EPS instrument or plugin)
     // the effect modes, files, FX EDIT (eps_host_fx.cpp)
     int fxMode_ = 1;                         // 0 OFF, 1 INST, 2 BANK, 3.. ROM effect 1..
     std::vector<uint8_t> fxBank_;

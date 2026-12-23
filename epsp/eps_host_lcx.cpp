@@ -219,7 +219,7 @@ void Host::leds(bool force) {
     if (lcx_.keys || lcx_.holdKeys) keysColours();   // (the track's scale may have changed)
     unsigned rings = 0;                              // the track settings: the encoders in use
     if (tsTrack_ >= 0) {
-        rings = 0x7Fu | 7u << 8;                     // row 1 E1-E7, row 2 ROOT / SCALE / OCTAVE
+        rings = 0x7Fu | 0x3Fu << 8;                  // row 1 E1-E7, row 2 ROOT .. MIDI PORT
         const Track &T = tracks_[tsTrack_];
         for (int sl = 0; sl < 2; ++sl)               // row 3: the inserts' parameters
             for (int p = 0; p < 4; ++p)
@@ -717,7 +717,7 @@ void Host::lcxDo(const Lcx3::Out &o) {
         if (lcx_.mode == Lcx3::Track && (tsTrack_ >= 0 || tcOpen_)) {
             std::lock_guard<std::mutex> g(mu_);
             bool used = true;
-            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || n1 == 2 || (n1 == 1 && n2 % 8 < 3))) {
+            if (a == "@mix" && tsTrack_ >= 0 && (n1 == 0 || n1 == 2 || (n1 == 1 && n2 % 8 < 6))) {
                 ctlTarget_ = Lcx3::kEncoderTarget + n1 * 8 + n2 % 8;
                 tsStep(n1 * 8 + n2 % 8, n3);
                 ctlTarget_ = -1;

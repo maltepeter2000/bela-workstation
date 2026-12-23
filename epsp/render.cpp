@@ -11,6 +11,9 @@
 // auto (or no line): the ports from `amidi -l`, by name: the LCXL3's port with DAW in its name
 // (else its second port), the keyboard every other port that is not a DAW port.
 //   gain <factor>         output gain                                     [1]
+//   out usb <port>        MIDI out of the tracks, port USB  [auto: a port named Cirklon]
+//   out din1 <port>       ... port DIN 1, out din2 <port> port DIN 2 (the track's MIDI PORT;
+//                         ALL: every one of them)                          [none]
 // The session (instruments of the tracks, mixer) is kept in /root/eps-native/epsp-session.txt.
 //   debug 1               print the MIDI from and to the LCXL3 (first 200 messages each)
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
@@ -21,6 +24,7 @@
 #include <cerrno>
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -47,6 +51,7 @@ struct Conf {
     std::string lcxl3 = "auto";
     float gain = 1.f;
     bool debug = false;
+    std::string out[3] = {"auto", "", ""};        // MIDI out: USB, DIN 1, DIN 2
 };
 
 Conf readConf(const std::string &path) {
@@ -62,6 +67,12 @@ Conf readConf(const std::string &path) {
         else if (k == "lcxl3") c.lcxl3 = v;
         else if (k == "gain") c.gain = std::stof(v);
         else if (k == "debug") c.debug = v != "0";
+        else if (k == "out") {
+            std::string p;
+            s >> p;
+            const int i = v == "usb" ? 0 : v == "din1" ? 1 : v == "din2" ? 2 : -1;
+            if (i >= 0 && !p.empty()) c.out[i] = p;
+        }
     }
     return c;
 }
@@ -102,6 +113,17 @@ void autoPorts(Conf &c) {
     if (c.keys.empty())
         for (const auto &p : ports)
             if (!isLcx(p.second) && p.second.find("DAW") == std::string::npos) c.keys.push_back(p.first);
+    if (c.out[0] == "auto") {                         // USB: the Cirklon, if it is there
+        c.out[0].clear();
+        for (const auto &p : ports) {
+            std::string n = p.second;
+            for (char &ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+            if (n.find("cirklon") != std::string::npos && c.out[0].empty()) c.out[0] = p.first;
+        }
+    }
+    static const char *const kOut[3] = {"USB", "DIN 1", "DIN 2"};
+    for (int i = 0; i < 3; ++i)
+        std::printf("epsp: MIDI out %s: %s\n", kOut[i], c.out[i].empty() ? "none" : c.out[i].c_str());
 }
 
 // A running MIDI parser over the raw bytes of a port (running status). SysEx: collected (up to
@@ -181,6 +203,8 @@ private:
 };
 
 std::vector<std::unique_ptr<RawPort>> gKeys;
+std::vector<std::unique_ptr<RawPort>> gOuts;     // MIDI out ports that are no keyboard port
+RawPort *gOut[3] = {nullptr, nullptr, nullptr};  // USB, DIN 1, DIN 2
 std::unique_ptr<RawPort> gLcx;
 
 // The LCXL3's output on a thread of its own: a write can wait while the device is busy (a
@@ -316,11 +340,29 @@ bool setup(BelaContext *context, void *) {
     std::printf("epsp: library %s, effects %s\n", gConf.library.c_str(), gHost->fxSystem() ? "on" : "off (no ROM / OS)");
     for (const std::string &p : gConf.keys) {
         std::unique_ptr<RawPort> m(new RawPort());
-        if (m->open(p, false)) {
+        const bool out = p == gConf.out[0] || p == gConf.out[1] || p == gConf.out[2];   // also MIDI out
+        if (m->open(p, out)) {
             std::printf("epsp: keys on %s\n", p.c_str());
+            for (int i = 0; i < 3; ++i) if (p == gConf.out[i]) gOut[i] = m.get();
             gKeys.push_back(std::move(m));
         } else std::printf("epsp: no MIDI on %s\n", p.c_str());
     }
+    for (int i = 0; i < 3; ++i) {                    // MIDI out ports of their own
+        if (gConf.out[i].empty() || gOut[i]) continue;
+        for (int j = 0; j < i; ++j) if (gConf.out[j] == gConf.out[i]) gOut[i] = gOut[j];
+        if (gOut[i]) continue;
+        std::unique_ptr<RawPort> m(new RawPort());
+        if (m->open(gConf.out[i], true)) { gOut[i] = m.get(); gOuts.push_back(std::move(m)); }
+        else std::printf("epsp: no MIDI out on %s\n", gConf.out[i].c_str());
+    }
+    gHost->toMidiPort = [](int port, const std::vector<uint8_t> &b) {   // 0 USB, 1 DIN 1, 2 DIN 2, 3 all
+        for (int i = 0; i < 3; ++i) {
+            if ((port != 3 && port != i) || !gOut[i]) continue;
+            bool twice = false;                      // (the same port under two names: once)
+            for (int j = 0; j < i; ++j) twice = twice || (port == 3 && gOut[j] == gOut[i]);
+            if (!twice) gOut[i]->write(b);
+        }
+    };
     gLcx.reset(new RawPort());
     if (!gConf.lcxl3.empty() && gLcx->open(gConf.lcxl3, true)) {
         std::printf("epsp: Launch Control XL 3 on %s\n", gConf.lcxl3.c_str());
@@ -364,7 +406,9 @@ void render(BelaContext *context, void *) {
 void cleanup(BelaContext *, void *) {
     gRun.store(false);
     if (gControl.joinable()) gControl.join();
+    gHost->toMidiPort = nullptr;
     gKeys.clear();
+    gOuts.clear();
     gLcxOut.reset();                                 // (its queue written out first)
     gLcx.reset();
     gHost.reset();

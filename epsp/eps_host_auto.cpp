@@ -59,7 +59,9 @@ std::string Host::asNeed() const {
 // a key to the source (lock held): the plugin, or MIDI out on EXT's channel
 void Host::asNote(int note, int vel) {
     if (as_.ext) {
-        if (toMidiOut) toMidiOut({uint8_t((vel ? 0x90 : 0x80) | ((as_.ch - 1) & 15)), uint8_t(note & 127), uint8_t(vel & 127)});
+        const std::vector<uint8_t> b = {uint8_t((vel ? 0x90 : 0x80) | ((as_.ch - 1) & 15)), uint8_t(note & 127), uint8_t(vel & 127)};
+        if (toMidiPort) toMidiPort(std::clamp(tracks_[std::clamp(as_.dest, 0, kTracks - 1)].mport, 0, 3), b);   // (the port of the track sampled into)
+        else if (toMidiOut) toMidiOut(b);
         return;
     }
     if (as_.track >= 0 && tracks_[as_.track].plug) tracks_[as_.track].plug->midi(vel ? 0x90 : 0x80, note, vel);

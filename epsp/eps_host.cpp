@@ -533,8 +533,7 @@ void Host::midi(int status, int d1, int d2) {
         if (!(T.channel == ch || (k == sel_ && T.channel == 0))) continue;
         if (T.plug) {                                // a plugin track: its plugin takes the MIDI
             if (type >= 0x80 && type <= 0xE0) T.plug->midi(type, d1, d2);
-            if (T.mout && toMidiOut && (type == 0x80 || type == 0x90))
-                toMidiOut({uint8_t(type | (T.mout - 1)), uint8_t(d1), uint8_t(d2)});
+            if (type == 0x80 || type == 0x90) midiOut(T, type, d1, d2);
             continue;
         }
         if (!s) {                                    // an empty track can still take a root key
@@ -556,9 +555,16 @@ void Host::midi(int status, int d1, int d2) {
         else if (type == 0xD0) s->setPressure(d1 / 127.f);
         else if (type == 0xE0) s->setBend(((d2 << 7 | d1) - 8192) / 8192.f);
         else continue;
-        if (T.mout && toMidiOut && (type == 0x80 || type == 0x90))
-            toMidiOut({uint8_t(type | (T.mout - 1)), uint8_t(d1), uint8_t(d2)});
+        if (type == 0x80 || type == 0x90) midiOut(T, type, d1, d2);
     }
+}
+
+// A note out on the track's MIDI OUT channel and MIDI PORT (MIDI SEND on, a channel set).
+void Host::midiOut(const Track &T, int type, int d1, int d2) {
+    if (!T.mout || !T.msend) return;
+    const std::vector<uint8_t> b = {uint8_t(type | (T.mout - 1)), uint8_t(d1 & 127), uint8_t(d2 & 127)};
+    if (toMidiPort) toMidiPort(std::clamp(T.mport, 0, 3), b);
+    else if (toMidiOut) toMidiOut(b);
 }
 
 // ---- audio --------------------------------------------------------------------------------
