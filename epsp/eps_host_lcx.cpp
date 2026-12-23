@@ -594,6 +594,11 @@ void Host::lcxDo(const Lcx3::Out &o) {
             tsTrack_ = -1;                           // anything else closes them
             tcOpen_ = false;
         }
+        if (a == "@hold") {                          // the mode's button held: pads = notes (loads without the lock)
+            if (n1) previewPrepare();
+            else { std::lock_guard<std::mutex> g(mu_); holdEnd(); showMenu(); }
+            continue;
+        }
         if (a == "@open" || a == "@up") {
             const std::string was = tracks_[sel_].file + tracks_[sel_].name;
             browseSaid_ = false;
@@ -651,6 +656,16 @@ void Host::lcxDo(const Lcx3::Out &o) {
             if (pick_ >= 0 && pick_ < int(items_.size()))
                 show("TRACK " + std::to_string(sel_ + 1), "BROWSE", items_[size_t(pick_)].name);
             else show("TRACK " + std::to_string(sel_ + 1), "BROWSE", "NOTHING IN " + up(dir_.substr(dir_.find_last_of('/') + 1), 12));
+        } else if (a == "@keys") {                   // KEYS on / off (EDIT, pad 16)
+            if (!n1 && keysOn_) { if (Sampler *sp = tracks_[sel_].sampler.get()) sp->allNotesOff(); }
+            keysOn_ = n1 != 0;
+            pop("KEYS", keysOn_ ? "ON  C" + std::to_string(3 + lcx_.keysOct) : "OFF");
+        } else if (a == "@hnote") {                  // a pad while the mode's button is held
+            holdNote(n1, n2 != 0);
+        } else if (a == "@key") {                    // a key of KEYS: the note on the selected track
+            trkNote(sel_, n1, n2 ? 100 : 0);
+        } else if (a == "@keysoct") {
+            pop("KEYS OCTAVE", "C" + std::to_string(3 + n1) + " ON PAD 1");
         } else if (a == "@trigger") {
             if (n1 && recRootKey(60)) {}             // PLAY ROOT KEY: C3
             else trigger(n1 != 0);

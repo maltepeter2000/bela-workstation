@@ -92,6 +92,7 @@ Lcx3::Out Lcx3::modeChange(Mode m) {
     }
     if (m != mode) {
         mode = m;
+        if (keys) { keys = false; keysDown = 0; o.acts.push_back("@keys 0"); }   // (KEYS belongs to EDIT)
         o.acts.push_back("@mode");
     }
     return o;
@@ -99,6 +100,25 @@ Lcx3::Out Lcx3::modeChange(Mode m) {
 
 Lcx3::Out Lcx3::pad(int i, bool down) {
     Out o;
+    if (holdKeys && i >= 0 && i < 16) {               // the mode's button held: the pads are keys
+        const int note = std::clamp(60 + 12 * keysOct + i, 0, 127);
+        if (down) keysDown |= 1u << i; else keysDown &= ~(1u << i);
+        o.acts.push_back("@hnote " + num(note) + (down ? " 1" : " 0"));
+        return o;
+    }
+    if (mode == Edit && !shift && !cmdOpen && i == kKeysPad) {   // KEYS on / off
+        if (!down) return o;
+        keys = !keys;
+        keysDown = 0;
+        o.acts.push_back(std::string("@keys ") + (keys ? "1" : "0"));
+        return o;
+    }
+    if (mode == Edit && keys && !shift && i >= 0 && i < kKeysPad) {   // a key: note on / off
+        const int note = std::clamp(60 + 12 * keysOct + i, 0, 127);
+        if (down) keysDown |= 1u << i; else keysDown &= ~(1u << i);
+        o.acts.push_back("@key " + num(note) + (down ? " 1" : " 0"));
+        return o;
+    }
     if (!down) return o;
     if (mode == Track) {
         o.acts.push_back((shift ? "@tracksettings " : "@track ") + num(i));
@@ -154,6 +174,14 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
     Out o;
     const bool up = cc == kPageUp, left = cc == kTrackLeft;
     const int d = (up || left) ? -1 : 1;
+    if ((cc == kDawMixer && mode == Track) || (cc == kDawControl && mode == Edit)) {
+        // the button of the mode one is in: held, the pads play notes (TRACK: the browser's
+        // choice heard in the preview slot)
+        holdKeys = down;
+        keysDown = 0;
+        o.acts.push_back(std::string("@hold ") + (down ? "1" : "0"));
+        return o;
+    }
     if (cc == kPlay) {
         if (mode == Edit && !cmdOpen) {
             o.acts.push_back(std::string("@trigger ") + (down ? "1" : "0"));
@@ -170,7 +198,10 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
     if (!down) return o;
     switch (cc) {
         case kPageUp: case kPageDown:
-            if (mode == Track) {
+            if (mode == Track && holdKeys) {         // the keys' octave
+                keysOct = std::clamp(keysOct - d, -3, 3);
+                o.acts.push_back("@keysoct " + num(keysOct));
+            } else if (mode == Track) {
                 if (shift) o.acts.push_back("@patchsel " + num(d));
                 else {
                     const int p = std::clamp(mixPage + d, 0, kLcxMixerCount - 1);
@@ -180,6 +211,10 @@ Lcx3::Out Lcx3::button(int cc, bool down) {
                     }
                 }
             } else if (cmdOpen) o.acts.push_back("@cmd group " + num(d));
+            else if ((keys || holdKeys) && !shift) { // KEYS: the octave
+                keysOct = std::clamp(keysOct - d, -3, 3);
+                o.acts.push_back("@keysoct " + num(keysOct));
+            }
             else if (shift) o.acts.push_back("@layer " + num(d));
             break;
         case kTrackLeft: case kTrackRight:
@@ -281,6 +316,19 @@ void Lcx3::colours(const Status &st, Rgb pads[16], Rgb rings[24]) const {
         static const Rgb kRow[3] = {{127, 0, 0}, {0, 127, 0}, {0, 0, 127}};
         for (int r = 0; r < 3; r++)
             for (int e = 0; e < 8; e++) rings[r * 8 + e] = kLcxMixer[mixPage].row[r].kind ? kRow[r] : Rgb{0, 0, 0};
+        return;
+    }
+    if ((keys && mode == Edit) || holdKeys) {        // KEYS: white and black keys, held ones lit, pad 16 orange
+        Lcx3 plain = *this;                          // (the encoder rings as without KEYS)
+        plain.keys = false;
+        plain.holdKeys = false;
+        plain.colours(st, pads, rings);
+        static const bool kBlack[12] = {false, true, false, true, false, false, true, false, true, false, true, false};
+        for (int i = 0; i < 16; i++) {
+            if (i == kKeysPad && !holdKeys) { pads[i] = {127, 60, 0}; continue; }
+            const int pc = ((i + 12 * keysOct) % 12 + 12) % 12;
+            pads[i] = keysDown >> i & 1 ? Rgb{0, 127, 0} : kBlack[pc] ? Rgb{0, 0, 40} : Rgb{60, 60, 60};
+        }
         return;
     }
     if (plugRows > 0) {                              // a plugin track: its rows in their areas' colours

@@ -77,6 +77,16 @@ public:
     int mixPage = 0;           // kLcxMixer index
     bool shift = false;
     bool cmdOpen = false;      // a command page is open
+    // KEYS (EDIT, pad 16; Peter 2026-12-23): pads 1-15 play the chromatic scale from C3 + 12 * keysOct
+    // on the selected track (press = note on, release = off), Page up/down the octave
+    bool keys = false;
+    int keysOct = 0;
+    unsigned keysDown = 0;     // the pads held (their LEDs lit)
+    // the button of the mode one is in held (DAW MIXER in TRACK, DAW CONTROL in EDIT; Peter
+    // 2026-12-23): the 16 pads play notes from C3 + 12 * keysOct (TRACK: the browser's choice in
+    // the preview slot, or the track), Page up/down the octave
+    bool holdKeys = false;
+    static constexpr int kKeysPad = 15;
     bool faderEdit = false;    // faders = R1 parameters in EDIT (pickup confirmed)
     Status status;             // eps~ keeps it up to date
     // What the macros remember (eps~ uses them, eps_lcx.inc): the filter mod source
