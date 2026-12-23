@@ -605,7 +605,7 @@ static void txn_random(t_txn *x, t_symbol *s, t_floatarg seed)
 	uint8_t vc[93], ac[23];
 	if (!random_voice(s->s_name, unsigned(seed), vc, ac))
 	{
-		pd_error(x, "tx81zn~: random pluck / bass / lead / brass / pad / strings / total");
+		pd_error(x, "tx81zn~: random pluck / bass / lead / brass / pad / strings / total / evolving / stab");
 		return;
 	}
 	load_voice(x, vc, ac);

@@ -36,7 +36,7 @@ class Plugin {
     const std::vector<std::string> &presets() const { return presets_; }
     void preset(int i);
     // a patch by chance (random <kind> <seed>: the same seed gives the same patch)
-    static const std::vector<std::string> &randomKinds();   // PLUCK BASS LEAD BRASS PAD STRINGS TOTAL
+    static const std::vector<std::string> &randomKinds(const std::string &plugin);   // PLUCK BASS ... TOTAL (tx81z: + EVOLVING STAB)
     void random(int kind, unsigned seed);
     void param(const std::string &name, int v);         // n <name> <v>
     void ask(const std::string &name);                  // its value reported (row shown)
