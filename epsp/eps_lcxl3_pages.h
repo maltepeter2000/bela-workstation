@@ -36,7 +36,7 @@ constexpr int kLcxMixerCount = 4;
 static const char *const kLcxPads[16] = {"PERFORM", "INST", "LAYER", "WAVE", "PITCH", "FILTER", "AMP", "LFO", "ENV", "ENV", "ENV", "FX", "FXEDIT", "MOD", "", ""};
 struct LcxMacro { const char *name, *what; };
 static const LcxMacro kLcxMacros[] = {
-    {"env1type", "ENV1 form: morph 0-127 as pdoly8, GATE .. LONG PAD, then complex forms; below 0 EIGENE"},
+    {"env1type", "ENV1 form: morph 0-127 as poly800, GATE .. LONG PAD, then complex forms; below 0 EIGENE"},
     {"env1scale", "ENV1 time of the form"},
     {"env2type", "ENV2 form (follows ENV3 until turned)"},
     {"env2scale", "ENV2 time of the form"},

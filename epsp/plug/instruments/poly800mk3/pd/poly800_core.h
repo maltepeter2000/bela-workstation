@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: BSD-3-Clause
- * pdoly8_core : Korg Poly-800 tone generation (MSM5232 + waveform networks),
+ * poly800_core : Korg Poly-800 tone generation (MSM5232 + waveform networks),
  * C99, single precision, no allocation, no platform dependencies.
  *
  * Model (Poly-800 service manual, circuits 19, 22, 31, 32, 27):
@@ -21,8 +21,8 @@
  * Every level step is band-limited (windowed-sinc BLEP), so the output has
  * the analog square edges of the original without digital aliasing.
  */
-#ifndef PDOLY8_CORE_H
-#define PDOLY8_CORE_H
+#ifndef POLY800_CORE_H
+#define POLY800_CORE_H
 
 #include <stdint.h>
 

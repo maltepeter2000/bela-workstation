@@ -49,7 +49,7 @@ the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on output
 (`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`. What it can do so far: the project doc
 lcxl3-surface.md.
 
-Plugin tracks (9-16): juno, tx81z and pdoly8 from the browser's folder PLUGINS. The TX81Z
+Plugin tracks (9-16): juno, tx81z and poly800 from the browser's folder PLUGINS. The TX81Z
 needs its ROM `tx81z-v1.6.bin` (and `tx81z.nvram`) in `/root/eps-lib/PLUGINS` or `/root/eps-lib`:
 your own files, never part of this branch.
 

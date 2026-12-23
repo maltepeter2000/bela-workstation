@@ -1,14 +1,14 @@
-// eps_host_plug — plugin tracks (9-16) in the native EPSP: juno, tx81z or pdoly8 instead of an
+// eps_host_plug — plugin tracks (9-16) in the native EPSP: juno, tx81z or poly800 instead of an
 // EPS instrument (eps_plugin.h, the Pd externals through eps_pdshim), as epsp.i~ makes them in
 // the Pd version.
 //
 //   Browser   PLUGINS/ at the top of the library: the plugins, in each its presets (juno its
-//             names, tx81z A01-D32 and I01-I32, pdoly8 PROG 11-88). A preset loads into the
+//             names, tx81z A01-D32 and I01-I32, poly800 PROG 11-88). A preset loads into the
 //             selected track (9-16 only), the plugin made when it is not there yet.
 //   Audio     the plugin's stereo out onto one chip pair of the track: WS BUS / DRY to DRY, FX1
 //             to FX1, AUX to AUX (effect off: AUX); then volume, pan, OVERDRIVE and the sends
 //             as an EPS track.
-//   MIDI      the track's channel goes to the plugin (juno / tx81z the bytes, pdoly8 notes).
+//   MIDI      the track's channel goes to the plugin (juno / tx81z the bytes, poly800 notes).
 //   EDIT      pads 1.. the plugin's rows (epsp_plugins.h, as the controller layer); a pad shows
 //             its row on encoder row 1 and the next two on rows 2 and 3, and the display its 8
 //             parameters as a picture (the preview, every plugin: Peter 2026-12-22); an encoder turns

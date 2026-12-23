@@ -29,7 +29,7 @@ std::string afterWords(const std::string &s, int k) {   // the text after the fi
     i = s.find_first_not_of(' ', i);
     if (i == std::string::npos) return "";
     std::string t = s.substr(i);
-    // pdoly8 writes no-break spaces (one symbol in Pd): plain spaces here
+    // poly800 writes no-break spaces (one symbol in Pd): plain spaces here
     std::string o;
     for (size_t j = 0; j < t.size(); ++j) {
         if (j + 1 < t.size() && uint8_t(t[j]) == 0xC2 && uint8_t(t[j + 1]) == 0xA0) { o += ' '; ++j; }
@@ -40,7 +40,7 @@ std::string afterWords(const std::string &s, int k) {   // the text after the fi
 }  // namespace
 
 const std::vector<std::string> &Plugin::names() {
-    static const std::vector<std::string> v = {"juno", "tx81z", "pdoly8"};
+    static const std::vector<std::string> v = {"juno", "tx81z", "poly800"};
     return v;
 }
 
@@ -54,7 +54,7 @@ std::vector<std::string> Plugin::presetList(const std::string &name) {
             std::snprintf(b, sizeof b, "%c%02d", i < 128 ? "ABCD"[i / 32] : 'I', i % 32 + 1);
             v.push_back(b);
         }
-    else if (name == "pdoly8")
+    else if (name == "poly800")
         for (int i = 0; i < 64; ++i) v.push_back("PROG " + std::to_string((i / 8 + 1) * 10 + i % 8 + 1));
     return v;
 }
@@ -65,7 +65,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
     std::vector<std::string> args;
     if (name == "juno") cls = "juno~";
     else if (name == "tx81z") { cls = "tx81zn~"; args = {"tx81z-v1.6.bin", "tx81z.nvram"}; }
-    else if (name == "pdoly8") cls = "pdoly8~";
+    else if (name == "poly800") cls = "poly800~";
     else { err = "no plugin " + name; return nullptr; }
     std::unique_ptr<Plugin> p(new Plugin());
     p->name_ = name;
@@ -74,7 +74,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
     p->obj_ = PdObject::create(cls, args, dir, sampleRate, p->block_, err);
     if (!p->obj_) return nullptr;
     // its own pictures stay on (lkgfx): poll puts them together, the host shows them (envelopes ...)
-    if (name == "pdoly8") p->obj_->send("ch1 0");    // as epsp-slot: omni
+    if (name == "poly800") p->obj_->send("ch1 0");    // as epsp-slot: omni
     p->presets_ = presetList(name);
     p->poll();
     return p;
@@ -82,7 +82,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
 
 void Plugin::midi(int status, int d1, int d2) {
     const int t = status & 0xF0;
-    if (name_ == "pdoly8") {                         // notes as lists, bend as a message
+    if (name_ == "poly800") {                         // notes as lists, bend as a message
         if (t == 0x90 || t == 0x80) obj_->sendList(0, {float(d1), float(t == 0x80 ? 0 : d2)});
         else if (t == 0xE0) {
             char b[48];
@@ -106,7 +106,7 @@ void Plugin::preset(int i) {
     } else if (i >= 0 && i < 64) obj_->send(std::string("dump ") + kP8Factory[i]);
     if (i >= 0 && i < int(presets_.size())) shown = presets_[size_t(i)];
     if (name_ == "tx81z") code_ = shown;
-    if (name_ != "pdoly8") askAll();
+    if (name_ != "poly800") askAll();
 }
 
 // the kinds of RANDOM/ (their index is what the session keeps: new kinds go at the end);
@@ -125,7 +125,7 @@ void Plugin::random(int kind, unsigned seed) {
     obj_->send("random " + w + " " + std::to_string(seed % 16000000u + 1u));   // (a float: exact below 2^24)
     shown = "RANDOM " + k[size_t(kind)];
     if (name_ == "tx81z") code_.clear();
-    if (name_ != "pdoly8") askAll();
+    if (name_ != "poly800") askAll();
 }
 
 void Plugin::param(const std::string &nm, int v) {
@@ -136,7 +136,7 @@ void Plugin::param(const std::string &nm, int v) {
 }
 
 void Plugin::ask(const std::string &nm) {
-    if (name_ == "pdoly8") obj_->send("ninfo " + nm);
+    if (name_ == "poly800") obj_->send("ninfo " + nm);
 }
 
 void Plugin::askAll() {
@@ -148,7 +148,7 @@ void Plugin::askAll() {
 }
 
 void Plugin::init() {
-    if (name_ == "pdoly8") obj_->send(std::string("dump ") + kP8Factory[0]);
+    if (name_ == "poly800") obj_->send(std::string("dump ") + kP8Factory[0]);
     else obj_->send("init");
     shown = "INIT";
     askAll();

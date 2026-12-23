@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: BSD-3-Clause
- * pdoly8_core : Korg Poly-800 tone generation, see pdoly8_core.h
+ * poly800_core : Korg Poly-800 tone generation, see poly800_core.h
  *
  * The MSM5232 scale ROM (programmable counter value and binary divider per
  * pitch code) is the chip's data as documented in MAME's msm5232.cpp
  * (Jarek Burczynski, Hiromitsu Shioya); the code here is written from the
  * Poly-800 service manual and does not use MAME code.
  */
-#include "pdoly8_core.h"
+#include "poly800_core.h"
 #include <math.h>
 #include <string.h>
 

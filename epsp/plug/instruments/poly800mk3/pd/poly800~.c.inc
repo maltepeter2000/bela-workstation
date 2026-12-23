@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: BSD-3-Clause
- * pdoly8~ : 4-voice Korg Poly-800 tone generation for Pure Data (Mac,
- * Linux, Bela). Wraps pdoly8_core (MSM5232 dividers, foot buses, waveform
+ * poly800~ : 4-voice Korg Poly-800 tone generation for Pure Data (Mac,
+ * Linux, Bela). Wraps poly800_core (MSM5232 dividers, foot buses, waveform
  * networks, band-limited).
  *
  * Inlet   1  messages: notes ("note p v", the list "p v", or "p v ch" from
- *            [notein]), controls, settings, presets, see pdoly8~-help.pd
+ *            [notein]), controls, settings, presets, see poly800~-help.pd
  * Inlet   2  signal: external FM of both DCOs (depth extfm), about -1..1
  * Outlets 1, 2  signal left, right
- *         3     events: "dump pdoly8 <values>" (for [skpreset]), "value <name> <v>"
+ *         3     events: "dump poly800 <values>" (for [skpreset]), "value <name> <v>"
  * Message conventions follow cz4~ and skandrums-pd (dump / params / defaults / get).
  *
  * DEG1-3, VCF, MG, EQ and digital delay as on the Poly-800 II.
@@ -17,7 +17,7 @@
 #define _DARWIN_C_SOURCE
 #endif
 #include "../../../../pdshim/m_pd.h"
-#include "pdoly8_core.h"
+#include "poly800_core.h"
 #include "../../../common/gfx/lkgfx_pd.h"
 #include "../../../common/gfx/cvmod.h"
 /* the CV modulation targets (cvmod, eps~'s MOD matrix) and their units at 100 % */
@@ -73,9 +73,9 @@ static const float EXT_DEFAULT[NEXT] = {
 static const char *PERF_NAME[3] = {"atk", "rel", "vol"};
 static const float PERF_DEFAULT[3] = {0, 0, 100};
 
-static t_class *pdoly8_class;
+static t_class *poly800_class;
 
-typedef struct _pdoly8 {
+typedef struct _poly800 {
     t_object x_obj;
     t_outlet *x_dump;
     p8_engine_t e;
@@ -115,14 +115,14 @@ typedef struct _pdoly8 {
     struct sockaddr_in o_to;
     pthread_t o_th;
 #endif
-} t_pdoly8;
+} t_poly800;
 
 static float clampf_(float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 
 /* ------------------------------------------------------------------ DSP */
-static t_int *pdoly8_perform(t_int *w)
+static t_int *poly800_perform(t_int *w)
 {
-    t_pdoly8 *x = (t_pdoly8 *)(w[1]);
+    t_poly800 *x = (t_poly800 *)(w[1]);
     t_sample *in = (t_sample *)(w[2]), *out_l = (t_sample *)(w[3]), *out_r = (t_sample *)(w[4]);
     int n = (int)(w[5]);
     float *ol = x->buf, *or_ = x->buf + n, *fi = x->buf + 2 * n;
@@ -144,7 +144,7 @@ static t_int *pdoly8_perform(t_int *w)
     return w + 6;
 }
 
-static void pdoly8_dsp(t_pdoly8 *x, t_signal **sp)
+static void poly800_dsp(t_poly800 *x, t_signal **sp)
 {
     int n = sp[0]->s_n;
     float sr = (float)sp[0]->s_sr;
@@ -160,28 +160,28 @@ static void pdoly8_dsp(t_pdoly8 *x, t_signal **sp)
     cvmod_set_fs(&x->cvm, sr);
     /* sp[0]: external FM, sp[1..8]: CV 1-8, sp[9], sp[10]: left, right */
     for (int c = 0; c < CVMOD_INS; c++) x->cvin[c] = sp[1 + c]->s_vec;
-    dsp_add(pdoly8_perform, 5, x, sp[0]->s_vec, sp[1 + CVMOD_INS]->s_vec, sp[2 + CVMOD_INS]->s_vec, (t_int)n);
+    dsp_add(poly800_perform, 5, x, sp[0]->s_vec, sp[1 + CVMOD_INS]->s_vec, sp[2 + CVMOD_INS]->s_vec, (t_int)n);
 }
 
 /* ------------------------------------------------------- applying values */
 /* Group levels. Below full scale each is a plain level; when lev1 + lev2
  * goes above it, both are scaled so that the sum stays at full scale (as
  * cz4~ does), so DOUBLE cannot clip where one DCO alone does not. */
-static void update_levels(t_pdoly8 *x)
+static void update_levels(t_poly800 *x)
 {
     float a1 = (float)x->ctl[C_LEV1] / 127.0f, a2 = (float)x->ctl[C_LEV2] / 127.0f, sum = a1 + a2;
     float k = sum > 1.0f ? 1.0f / sum : 1.0f;
     x->e.lev[0] = a1 * k; x->e.lev[1] = a2 * k;
 }
 
-static void rep_kick(t_pdoly8 *x);
+static void rep_kick(t_poly800 *x);
 
 /* Delay sync: the delay time from the tempo (MIDI clock or bpm), in note values of a quarter.
  * Only for echoes: below 50 ms (flanger, chorus) the time set stays, see p8_set_ddl. Longer
  * than the delay's 1.08 s: halved until it fits. */
 static const float SYNC_BEATS[] = {0, 0.125f, 1.0f / 6, 0.25f, 1.0f / 3, 0.375f, 0.5f, 2.0f / 3, 0.75f, 1, 4.0f / 3, 1.5f, 2};
 #define NSYNC ((int)(sizeof SYNC_BEATS / sizeof SYNC_BEATS[0]))
-static void sync_update(t_pdoly8 *x)
+static void sync_update(t_poly800 *x)
 {
     p8_engine_t *e = &x->e;
     const int k = (int)x->ext[X_DSYN];
@@ -195,7 +195,7 @@ static void sync_update(t_pdoly8 *x)
 }
 
 /* bpm <x>: the tempo directly (0 = none) */
-static void pdoly8_bpm(t_pdoly8 *x, t_floatarg f)
+static void poly800_bpm(t_poly800 *x, t_floatarg f)
 {
     x->bpm = f > 0 ? clampf_((float)f, 20.0f, 400.0f) : 0.0f;
     sync_update(x);
@@ -204,7 +204,7 @@ static void pdoly8_bpm(t_pdoly8 *x, t_floatarg f)
 /* midiclock: one MIDI clock tick (0xF8, 24 per quarter), from [midirealtimein]. The mean tick
  * interval gives the tempo; the delay follows only changes above 0.3 %, so clock jitter does
  * not move it. A pause of more than 0.5 s starts the measurement again. */
-static void pdoly8_midiclock(t_pdoly8 *x)
+static void poly800_midiclock(t_poly800 *x)
 {
     const double dt = clock_gettimesince(x->tick_t);
     x->tick_t = clock_getlogicaltime();
@@ -214,9 +214,9 @@ static void pdoly8_midiclock(t_pdoly8 *x)
     if (x->bpm <= 0.0f || fabsf(bpm - x->bpm) > 0.003f * x->bpm) { x->bpm = bpm; sync_update(x); }
 }
 
-static void apply_ctl_(t_pdoly8 *x, int i, t_float v);
-static void apply_ctl(t_pdoly8 *x, int i, t_float v) { apply_ctl_(x, i, v); rep_kick(x); }
-static void apply_ctl_(t_pdoly8 *x, int i, t_float v)
+static void apply_ctl_(t_poly800 *x, int i, t_float v);
+static void apply_ctl(t_poly800 *x, int i, t_float v) { apply_ctl_(x, i, v); rep_kick(x); }
+static void apply_ctl_(t_poly800 *x, int i, t_float v)
 {
     if (i < 0 || i >= NCTL) return;
     p8_engine_t *e = &x->e;
@@ -245,9 +245,9 @@ static void apply_ctl_(t_pdoly8 *x, int i, t_float v)
     p8_update(e);
 }
 
-static void apply_ext_(t_pdoly8 *x, int i, t_float v);
-static void apply_ext(t_pdoly8 *x, int i, t_float v) { apply_ext_(x, i, v); rep_kick(x); }
-static void apply_ext_(t_pdoly8 *x, int i, t_float v)
+static void apply_ext_(t_poly800 *x, int i, t_float v);
+static void apply_ext(t_poly800 *x, int i, t_float v) { apply_ext_(x, i, v); rep_kick(x); }
+static void apply_ext_(t_poly800 *x, int i, t_float v)
 {
     p8_engine_t *e = &x->e;
     switch (i) {
@@ -377,7 +377,7 @@ static void apply_ext_(t_pdoly8 *x, int i, t_float v)
  * held one is stolen. With hold on, released voices keep sounding until the
  * next phrase, so an external VCA's release keeps the whole chord. The
  * chip's counters run freely, so a note-on does not reset any phase. */
-static void note_on(t_pdoly8 *x, t_float pitch)
+static void note_on(t_poly800 *x, t_float pitch)
 {
     int v, pick = -1;
     for (v = 0; v < P8_VOICES; v++) if (x->held[v] && x->key[v] == pitch) return;
@@ -399,7 +399,7 @@ static void note_on(t_pdoly8 *x, t_float pitch)
     x->last = pitch;
 }
 
-static void note_off(t_pdoly8 *x, t_float pitch)
+static void note_off(t_poly800 *x, t_float pitch)
 {
     for (int v = 0; v < P8_VOICES; v++)
         if (x->held[v] && x->key[v] == pitch) {
@@ -412,7 +412,7 @@ static void note_off(t_pdoly8 *x, t_float pitch)
  * retriggers the envelopes on every key; legato only on the first key of a
  * phrase - further keys (and returning to a held one) only change the pitch,
  * with portamento if it is on. */
-static void mono_on(t_pdoly8 *x, t_float pitch)
+static void mono_on(t_poly800 *x, t_float pitch)
 {
     int i, n = x->nstack;
     for (i = 0; i < n; i++) if (x->stack[i] == pitch) break;
@@ -428,7 +428,7 @@ static void mono_on(t_pdoly8 *x, t_float pitch)
     x->last = pitch;
 }
 
-static void mono_off(t_pdoly8 *x, t_float pitch)
+static void mono_off(t_poly800 *x, t_float pitch)
 {
     int i, n = x->nstack;
     for (i = 0; i < n; i++) if (x->stack[i] == pitch) break;
@@ -444,7 +444,7 @@ static void mono_off(t_pdoly8 *x, t_float pitch)
     x->key[0] = back; x->last = back;
 }
 
-static void play(t_pdoly8 *x, t_float pitch, t_float vel)
+static void play(t_poly800 *x, t_float pitch, t_float vel)
 {
     if (vel > 0) {                               /* velocity: for the voice about to play */
         int pick = 0;
@@ -464,9 +464,9 @@ static void play(t_pdoly8 *x, t_float pitch, t_float vel)
     if (vel > 0) note_on(x, pitch); else note_off(x, pitch);
 }
 
-static void pdoly8_note(t_pdoly8 *x, t_floatarg pitch, t_floatarg vel) { play(x, pitch, vel); }
+static void poly800_note(t_poly800 *x, t_floatarg pitch, t_floatarg vel) { play(x, pitch, vel); }
 
-static void pdoly8_list(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void poly800_list(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     if (argc < 2) return;
@@ -478,7 +478,7 @@ static void pdoly8_list(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
     play(x, p, v);
 }
 
-static void pdoly8_panic(t_pdoly8 *x)
+static void poly800_panic(t_poly800 *x)
 {
     for (int v = 0; v < P8_VOICES; v++) { x->held[v] = 0; p8_voice_off(&x->e, v); }
     x->keys = 0; x->nstack = 0;
@@ -487,7 +487,7 @@ static void pdoly8_panic(t_pdoly8 *x)
 /* pitch bend -1..1, scaled by bnd (semitones); acts on the master clock */
 /* delay presets: delay flanger | chorus1 | chorus2 | slap | long | off
  * (time, feedback, mod rate, mod depth, level in Poly-800 II steps) */
-static void pdoly8_delay(t_pdoly8 *x, t_symbol *s)
+static void poly800_delay(t_poly800 *x, t_symbol *s)
 {
     static const struct { const char *n; float v[5]; } P[] = {
         {"flanger", { 0, 11,  8, 31, 15}},   /* 4 ms, slow sweep 1:5, feedback */
@@ -502,51 +502,51 @@ static void pdoly8_delay(t_pdoly8 *x, t_symbol *s)
             for (int j = 0; j < 5; j++) apply_ext(x, X_DTIM + j, P[k].v[j]);
             return;
         }
-    pd_error(x, "pdoly8~: delay: unknown preset %s (flanger chorus1 chorus2 slap long off)", s->s_name);
+    pd_error(x, "poly800~: delay: unknown preset %s (flanger chorus1 chorus2 slap long off)", s->s_name);
 }
 
-static void pdoly8_bend(t_pdoly8 *x, t_floatarg f)
+static void poly800_bend(t_poly800 *x, t_floatarg f)
 {
     x->bend = clampf_((float)f, -1.0f, 1.0f);
     x->e.bend_semi = (float)(x->bend * x->ext[X_BND]);
 }
 
-static void pdoly8_voice(t_pdoly8 *x, t_floatarg v, t_floatarg pitch)
+static void poly800_voice(t_poly800 *x, t_floatarg v, t_floatarg pitch)
 {
     int i = (int)v;
     if (i >= 0 && i < P8_VOICES) p8_voice_on(&x->e, i, (float)pitch);
 }
-static void pdoly8_voiceoff(t_pdoly8 *x, t_floatarg v) { p8_voice_off(&x->e, (int)v); }
+static void poly800_voiceoff(t_poly800 *x, t_floatarg v) { p8_voice_off(&x->e, (int)v); }
 
 /* ------------------------------------------------- named value messages */
-static void out_display(t_pdoly8 *x, t_symbol *name);
+static void out_display(t_poly800 *x, t_symbol *name);
 
 /* <name> <value>: one setting; reported as "display <label> <value>" for the Launchkey / OLED */
-static void apply_perf(t_pdoly8 *x, int i, t_float v);
-static void pdoly8_anything(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void apply_perf(t_poly800 *x, int i, t_float v);
+static void poly800_anything(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     if (s == gensym("cvmod")) {    /* cvmod clear | cvmod <target> <cv 1-8> <amount -100..100> <bi 0|1> */
         if (argc >= 1 && argv[0].a_type == A_SYMBOL && argv[0].a_w.w_symbol == gensym("clear")) { cvmod_clear(&x->cvm); return; }
         if (argc < 3 || argv[0].a_type != A_SYMBOL) return;
         if (cvmod_add(&x->cvm, argv[0].a_w.w_symbol->s_name, (int)atom_getfloat(argv + 1), atom_getfloat(argv + 2),
                       argc > 3 && atom_getfloat(argv + 3) != 0, CVM_NAME, P8_CVM_N) < 0)
-            pd_error(x, "pdoly8~: cvmod: no target '%s'", argv[0].a_w.w_symbol->s_name);
+            pd_error(x, "poly800~: cvmod: no target '%s'", argv[0].a_w.w_symbol->s_name);
         return;
     }
-    if (argc < 1) { pd_error(x, "pdoly8~: %s needs a value", s->s_name); return; }
+    if (argc < 1) { pd_error(x, "poly800~: %s needs a value", s->s_name); return; }
     t_float v = atom_getfloatarg(0, argc, argv);
-    if (argv[0].a_type == A_SYMBOL) { pd_error(x, "pdoly8~: %s needs a number", s->s_name); return; }
+    if (argv[0].a_type == A_SYMBOL) { pd_error(x, "poly800~: %s needs a number", s->s_name); return; }
     for (int i = 0; i < NCTL; i++) if (s == gensym(CTL_NAME[i])) { apply_ctl(x, i, v); out_display(x, s); return; }
     if (s == gensym("fm1") || s == gensym("fm2") || s == gensym("fmr") || s == gensym("fmhz")
         || s == gensym("fms") || s == gensym("fmig")) {
-        pd_error(x, "pdoly8~: '%s' is gone, FM is now xmod (DCO2 -> DCO1) and extfm (inlet 2)", s->s_name); return;
+        pd_error(x, "poly800~: '%s' is gone, FM is now xmod (DCO2 -> DCO1) and extfm (inlet 2)", s->s_name); return;
     }
     for (int i = 0; i < NEXT; i++) if (s == gensym(EXT_NAME[i])) { apply_ext(x, i, v); out_display(x, s); return; }
     for (int i = 0; i < 3; i++) if (s == gensym(PERF_NAME[i])) { apply_perf(x, i, v); out_display(x, s); return; }
-    pd_error(x, "pdoly8~: unknown message '%s'", s->s_name);
+    pd_error(x, "poly800~: unknown message '%s'", s->s_name);
 }
 
-static void pdoly8_ctl(t_pdoly8 *x, t_floatarg i, t_floatarg v) { apply_ctl(x, (int)i, v); }
+static void poly800_ctl(t_poly800 *x, t_floatarg i, t_floatarg v) { apply_ctl(x, (int)i, v); }
 
 /* 0-127 (a pot, CV or MIDI CC) to a parameter's range and back:
  * 'i' up to 15 values: whole numbers in equal zones, more: continuous (fractions from
@@ -657,7 +657,7 @@ static const t_p8range *find_range(t_symbol *s)
 /* performance controls: the same three in every instrument's page 1 (with cut, res, mgi,
  * dlev, egi); laid over the sound, not stored in it. A sound recalled sets atk and rel to 0. */
 
-static t_float *find_value(t_pdoly8 *x, t_symbol *s)
+static t_float *find_value(t_poly800 *x, t_symbol *s)
 {
     for (int i = 0; i < NCTL; i++) if (s == gensym(CTL_NAME[i])) return &x->ctl[i];
     for (int i = 0; i < NEXT; i++) if (s == gensym(EXT_NAME[i])) return &x->ext[i];
@@ -665,7 +665,7 @@ static t_float *find_value(t_pdoly8 *x, t_symbol *s)
     return 0;
 }
 
-static void apply_perf(t_pdoly8 *x, int i, t_float v)
+static void apply_perf(t_poly800 *x, int i, t_float v)
 {
     if (i == 2) {                                /* vol: 100 = 0 dB, square law, 127 = +4 dB */
         v = clampf_((float)v, 0.0f, 127.0f); x->perf[2] = v;
@@ -679,7 +679,7 @@ static void apply_perf(t_pdoly8 *x, int i, t_float v)
 }
 
 /* a sound recalled: attack and release back to the sound */
-static void perf_reset(t_pdoly8 *x)
+static void perf_reset(t_poly800 *x)
 {
     if (x->perf[0] != 0) apply_perf(x, 0, 0);
     if (x->perf[1] != 0) apply_perf(x, 1, 0);
@@ -710,7 +710,7 @@ static float range_to127(const t_p8range *r, float v)
 }
 
 #ifdef P8_OLED
-static void oled_put(t_pdoly8 *x, const char *l1, const char *l2)
+static void oled_put(t_poly800 *x, const char *l1, const char *l2)
 {
     if (!x->o_on) return;
     unsigned s = x->o_seq;
@@ -730,7 +730,7 @@ static int osc_str(char *p, const char *s)                   /* OSC string, padd
 
 static void *oled_thread(void *arg)
 {
-    t_pdoly8 *x = (t_pdoly8 *)arg;
+    t_poly800 *x = (t_poly800 *)arg;
     unsigned sent = 0;
     struct timespec ts = {0, 40 * 1000 * 1000};             /* at most every 40 ms */
     while (!x->o_quit) {
@@ -751,20 +751,20 @@ static void *oled_thread(void *arg)
 }
 
 /* oled <host> <port>: send the changed setting (and oledtext) to O2O from a thread of its own */
-static void pdoly8_oled(t_pdoly8 *x, t_symbol *host, t_floatarg port)
+static void poly800_oled(t_poly800 *x, t_symbol *host, t_floatarg port)
 {
     if (x->o_on) return;
     x->o_sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (x->o_sock < 0) { pd_error(x, "pdoly8~: oled: no socket"); return; }
+    if (x->o_sock < 0) { pd_error(x, "poly800~: oled: no socket"); return; }
     memset(&x->o_to, 0, sizeof x->o_to);
     x->o_to.sin_family = AF_INET; x->o_to.sin_port = htons((unsigned short)port);
-    if (inet_pton(AF_INET, host->s_name, &x->o_to.sin_addr) != 1) { pd_error(x, "pdoly8~: oled: bad address"); close(x->o_sock); return; }
+    if (inet_pton(AF_INET, host->s_name, &x->o_to.sin_addr) != 1) { pd_error(x, "poly800~: oled: bad address"); close(x->o_sock); return; }
     x->o_quit = 0; x->o_on = 1;
-    if (pthread_create(&x->o_th, 0, oled_thread, x) != 0) { x->o_on = 0; close(x->o_sock); pd_error(x, "pdoly8~: oled: no thread"); }
+    if (pthread_create(&x->o_th, 0, oled_thread, x) != 0) { x->o_on = 0; close(x->o_sock); pd_error(x, "poly800~: oled: no thread"); }
 }
 
 /* oledtext <line 1> <line 2>: show two lines (e.g. the program) */
-static void pdoly8_oledtext(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void poly800_oledtext(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     char a[48] = "", b[48] = "";
@@ -774,16 +774,16 @@ static void pdoly8_oledtext(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
 }
 #endif
 
-static int disp_text(t_pdoly8 *x, t_symbol *name, const char **label, char *buf, size_t nb);
+static int disp_text(t_poly800 *x, t_symbol *name, const char **label, char *buf, size_t nb);
 
 /* n <name> <0-127>: set a parameter from a pot, CV or CC; "none" is ignored */
-static void pdoly8_n(t_pdoly8 *x, t_symbol *name, t_floatarg c)
+static void poly800_n(t_poly800 *x, t_symbol *name, t_floatarg c)
 {
     if (name == gensym("none")) return;
     const t_p8range *r = find_range(name);
-    if (!r) { pd_error(x, "pdoly8~: n: no 0-127 range for '%s'", name->s_name); return; }
+    if (!r) { pd_error(x, "poly800~: n: no 0-127 range for '%s'", name->s_name); return; }
     t_atom a; SETFLOAT(&a, range_from127(r, c));
-    pdoly8_anything(x, name, 1, &a);
+    poly800_anything(x, name, 1, &a);
 #ifdef P8_OLED
     if (x->o_on) { const char *l; char v[48]; if (disp_text(x, name, &l, v, sizeof v)) oled_put(x, l, v); }
 #endif
@@ -791,7 +791,7 @@ static void pdoly8_n(t_pdoly8 *x, t_symbol *name, t_floatarg c)
 
 /* disp <name>: outlet 3 gets "disp <label> <value>", two symbols for a display
  * (OLED): the setting's name and its value with unit, switch name or target */
-static int disp_text(t_pdoly8 *x, t_symbol *name, const char **label, char *buf, size_t nb)
+static int disp_text(t_poly800 *x, t_symbol *name, const char **label, char *buf, size_t nb)
 {
     const t_p8range *r = find_range(name);
     t_float *pv = find_value(x, name);
@@ -812,7 +812,7 @@ static int disp_text(t_pdoly8 *x, t_symbol *name, const char **label, char *buf,
     return 1;
 }
 
-static void pdoly8_disp(t_pdoly8 *x, t_symbol *name)
+static void poly800_disp(t_poly800 *x, t_symbol *name)
 {
     const char *l; char buf[64];
     if (!disp_text(x, name, &l, buf, sizeof buf)) return;
@@ -844,7 +844,7 @@ static int gfx_kind_of(t_symbol *s)
 
 static void gfx_draw(void *owner, lkg_t *g, int kind)
 {
-    t_pdoly8 *x = (t_pdoly8 *)owner;
+    t_poly800 *x = (t_poly800 *)owner;
     p8_engine_t *e = &x->e;
     if (kind >= 1 && kind <= 3) {
         /* DEG: a, d (time to the break point), bp (level), sl (slope time), su (sustain level), r;
@@ -902,9 +902,9 @@ static void gfx_draw(void *owner, lkg_t *g, int kind)
     }
 }
 
-static void pdoly8_lkgfx(t_pdoly8 *x, t_floatarg f) { lkg_pd_on(&x->gfx, f != 0); }
+static void poly800_lkgfx(t_poly800 *x, t_floatarg f) { lkg_pd_on(&x->gfx, f != 0); }
 
-static void out_display(t_pdoly8 *x, t_symbol *name)
+static void out_display(t_poly800 *x, t_symbol *name)
 {
     const char *l; char buf[64];
     if (!disp_text(x, name, &l, buf, sizeof buf)) return;
@@ -914,7 +914,7 @@ static void out_display(t_pdoly8 *x, t_symbol *name)
 }
 
 /* nget <name> <tag>: outlet 3 gets "norm <tag> <0-127>", the parameter's value as a pot position */
-static void pdoly8_nget(t_pdoly8 *x, t_symbol *name, t_floatarg tag)
+static void poly800_nget(t_poly800 *x, t_symbol *name, t_floatarg tag)
 {
     const t_p8range *r = find_range(name);
     t_float *v = find_value(x, name);
@@ -924,7 +924,7 @@ static void pdoly8_nget(t_pdoly8 *x, t_symbol *name, t_floatarg tag)
 }
 
 /* info <name> <0-127> <value text> on outlet 3: the pot position and the value with its unit */
-static void emit_info(t_pdoly8 *x, const t_p8range *r, t_float v)
+static void emit_info(t_poly800 *x, const t_p8range *r, t_float v)
 {
     const char *l; char buf[64];
     if (!disp_text(x, gensym(r->name), &l, buf, sizeof buf)) return;
@@ -938,7 +938,7 @@ static void emit_info(t_pdoly8 *x, const t_p8range *r, t_float v)
 }
 
 /* ninfo <name>: info for one setting now */
-static void pdoly8_ninfo(t_pdoly8 *x, t_symbol *name)
+static void poly800_ninfo(t_poly800 *x, t_symbol *name)
 {
     const t_p8range *r = find_range(name);
     t_float *v = find_value(x, name);
@@ -947,7 +947,7 @@ static void pdoly8_ninfo(t_pdoly8 *x, t_symbol *name)
 
 /* every change (message, n, preset, defaults) is reported once as info, in the same logical
  * time (clock 0): the controller layer sends it back to the controller, the editor shows it */
-static void rep_tick(t_pdoly8 *x)
+static void rep_tick(t_poly800 *x)
 {
     for (int i = 0; i < NRANGE; i++) {
         if (!x->rep_v[i] || *x->rep_v[i] == x->rep_last[i]) continue;
@@ -959,9 +959,9 @@ static void rep_tick(t_pdoly8 *x)
         }
     }
 }
-static void rep_kick(t_pdoly8 *x) { if (x->rep_clk) clock_delay(x->rep_clk, 0); }
+static void rep_kick(t_poly800 *x) { if (x->rep_clk) clock_delay(x->rep_clk, 0); }
 
-static void pdoly8_params(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void poly800_params(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     for (int i = 0; i < argc && i < NCTL; i++) apply_ctl(x, i, atom_getfloatarg(i, argc, argv));
@@ -969,7 +969,7 @@ static void pdoly8_params(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
 
 /* the MIDI channel (ch1) is part of the setup, not of a sound: defaults and presets keep it;
  * the first time it is 1 (one channel per instrument, see the controller layer) */
-static void set_defaults(t_pdoly8 *x)
+static void set_defaults(t_poly800 *x)
 {
     float ch = x->inited ? x->ext[X_CH1] : 1;
     x->restoring = 1;
@@ -980,10 +980,10 @@ static void set_defaults(t_pdoly8 *x)
     perf_reset(x);
     x->inited = 1;
 }
-static void pdoly8_defaults(t_pdoly8 *x) { set_defaults(x); }
-static void pdoly8_reset(t_pdoly8 *x) { pdoly8_panic(x); set_defaults(x); pdoly8_bend(x, 0); p8_settle(&x->e); }
+static void poly800_defaults(t_poly800 *x) { set_defaults(x); }
+static void poly800_reset(t_poly800 *x) { poly800_panic(x); set_defaults(x); poly800_bend(x, 0); p8_settle(&x->e); }
 
-static void pdoly8_get(t_pdoly8 *x, t_symbol *name)
+static void poly800_get(t_poly800 *x, t_symbol *name)
 {
     t_atom a[2];
     for (int i = 0; i < NCTL + NEXT; i++) {
@@ -994,7 +994,7 @@ static void pdoly8_get(t_pdoly8 *x, t_symbol *name)
             return;
         }
     }
-    pd_error(x, "pdoly8~: get: unknown name '%s'", name->s_name);
+    pd_error(x, "poly800~: get: unknown name '%s'", name->s_name);
 }
 
 /* ------------------------------------------------------- presets */
@@ -1021,18 +1021,19 @@ static void legacy_fm(float *v)
     for (int i = 0; i < NEXT; i++) if (is_legacy(i)) v[NCTL + i] = EXT_DEFAULT[i];
 }
 
-static void pdoly8_dump(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void poly800_dump(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
     if (argc == 0) {
         t_atom a[1 + NCTL + NEXT];
-        SETSYMBOL(a, gensym("pdoly8"));
+        SETSYMBOL(a, gensym("poly800"));
         for (int i = 0; i < NCTL; i++) SETFLOAT(a + 1 + i, x->ctl[i]);
         for (int i = 0; i < NEXT; i++) SETFLOAT(a + 1 + NCTL + i, x->ext[i]);
         outlet_anything(x->x_dump, gensym("dump"), 1 + NCTL + NEXT, a);
         return;
     }
-    if (argv[0].a_type != A_SYMBOL || argv[0].a_w.w_symbol != gensym("pdoly8")) return;
+    /* (pdoly8: the name before 2026-12-23, in older presets and user banks) */
+    if (argv[0].a_type != A_SYMBOL || (argv[0].a_w.w_symbol != gensym("poly800") && argv[0].a_w.w_symbol != gensym("pdoly8"))) return;
     /* settings first (mode decides the levels), then the controls */
     const int nvals = argc - 1;
     float v[NCTL + NEXT];
@@ -1054,10 +1055,10 @@ static void pdoly8_dump(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
 /* ------------------------------------------------- Poly-800 II sysex (as tools/p8sysex.py)
  * Data dump: F0 42 21 0C, the RAM (2688 bytes) as 5376 nibbles (low first), the 8-bit sum of the
  * RAM as two nibbles, F7. 64 programs of 26 bytes from 400H, fields = one bit stream, LSB first.
- *   syxin <byte>       bytes from [sysexin]; a complete dump -> "bank <n> pdoly8 v ..." for every
+ *   syxin <byte>       bytes from [sysexin]; a complete dump -> "bank <n> poly800 v ..." for every
  *                      program on outlet 3, then "syxstatus received"
  *   syxread <file>     the same from a .syx file
- *   syxbank <n> pdoly8 v ...   put a preset into program n (0-63) of the stored memory
+ *   syxbank <n> poly800 v ...   put a preset into program n (0-63) of the stored memory
  *   syxsend            the stored memory as a dump: "syxbyte <b>" on outlet 3 (-> [midiout])
  *   syxch <1-16>       the Poly-800's MIDI channel (header byte 2n); a dump received or read sets it
  *   syxtemplate <file> only the memory outside the programs from a .syx file (no programs out)
@@ -1229,14 +1230,14 @@ static void syx_from_line(unsigned char *ram, int n, const float *v)
 #undef V
 }
 
-static void syx_status(t_pdoly8 *x, const char *s)
+static void syx_status(t_poly800 *x, const char *s)
 {
     t_atom a; SETSYMBOL(&a, gensym(s));
     outlet_anything(x->x_dump, gensym("syxstatus"), 1, &a);
 }
 
 /* a dump (from F0 to F7) -> the memory and the 64 programs as presets */
-static void syx_take(t_pdoly8 *x, const unsigned char *d, int n, int emit)
+static void syx_take(t_poly800 *x, const unsigned char *d, int n, int emit)
 {
     int i = 0;
     while (i + 4 <= n && !(d[i] == 0xF0 && d[i + 1] == 0x42 && (d[i + 2] & 0xF0) == 0x20 && d[i + 3] == 0x0C)) i++;
@@ -1251,7 +1252,7 @@ static void syx_take(t_pdoly8 *x, const unsigned char *d, int n, int emit)
     t_atom a[2 + NCTL + NEXT]; float v[NCTL + NEXT];
     for (int p = 0; p < 64; p++) {
         syx_to_line(x->syx_ram, p, v);
-        SETFLOAT(a, p); SETSYMBOL(a + 1, gensym("pdoly8"));
+        SETFLOAT(a, p); SETSYMBOL(a + 1, gensym("poly800"));
         for (int k = 0; k < NCTL + NEXT; k++) SETFLOAT(a + 2 + k, v[k]);
         outlet_anything(x->x_dump, gensym("bank"), 2 + NCTL + NEXT, a);
     }
@@ -1260,7 +1261,7 @@ static void syx_take(t_pdoly8 *x, const unsigned char *d, int n, int emit)
     syx_status(x, (sum & 0xFF) == cs ? "64 programs received" : "received, check sum differs");
 }
 
-static void pdoly8_syxin(t_pdoly8 *x, t_floatarg f)
+static void poly800_syxin(t_poly800 *x, t_floatarg f)
 {
     int b = (int)f & 0xFF;
     if (b == 0xF0) x->syx_n = 0;
@@ -1268,10 +1269,10 @@ static void pdoly8_syxin(t_pdoly8 *x, t_floatarg f)
     if (b == 0xF7) { syx_take(x, x->syx_in, x->syx_n, 1); x->syx_n = 0; }
 }
 
-static void syx_file(t_pdoly8 *x, t_symbol *file, int emit)
+static void syx_file(t_poly800 *x, t_symbol *file, int emit)
 {
     char dir[MAXPDSTRING], *base; int fd = canvas_open(x->canvas, file->s_name, "", dir, &base, MAXPDSTRING, 1);
-    if (fd < 0) { pd_error(x, "pdoly8~: syxread: can't open %s", file->s_name); syx_status(x, "file not found"); return; }
+    if (fd < 0) { pd_error(x, "poly800~: syxread: can't open %s", file->s_name); syx_status(x, "file not found"); return; }
     sys_close(fd);
     char path[2 * MAXPDSTRING + 2]; snprintf(path, sizeof path, "%s/%s", dir, base);
     FILE *fp = sys_fopen(path, "rb");
@@ -1281,15 +1282,16 @@ static void syx_file(t_pdoly8 *x, t_symbol *file, int emit)
     syx_take(x, d, n, emit);
     freebytes(d, 0x4000);
 }
-static void pdoly8_syxread(t_pdoly8 *x, t_symbol *file) { syx_file(x, file, 1); }
+static void poly800_syxread(t_poly800 *x, t_symbol *file) { syx_file(x, file, 1); }
 /* syxtemplate <file>: only the memory outside the programs (sequencer, chord memory ...) from a
  * .syx file, nothing goes out; the editor loads the factory dump this way at start */
-static void pdoly8_syxtemplate(t_pdoly8 *x, t_symbol *file) { syx_file(x, file, 0); }
+static void poly800_syxtemplate(t_poly800 *x, t_symbol *file) { syx_file(x, file, 0); }
 
-static void pdoly8_syxbank(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
+static void poly800_syxbank(t_poly800 *x, t_symbol *s, int argc, t_atom *argv)
 {
     (void)s;
-    if (argc < 3 || argv[1].a_type != A_SYMBOL || argv[1].a_w.w_symbol != gensym("pdoly8")) return;
+    if (argc < 3 || argv[1].a_type != A_SYMBOL ||
+        (argv[1].a_w.w_symbol != gensym("poly800") && argv[1].a_w.w_symbol != gensym("pdoly8"))) return;
     int n = (int)atom_getfloatarg(0, argc, argv);
     if (n < 0 || n > 63) return;
     float v[NCTL + NEXT];
@@ -1303,7 +1305,7 @@ static void pdoly8_syxbank(t_pdoly8 *x, t_symbol *s, int argc, t_atom *argv)
     syx_from_line(x->syx_ram, n, v);
 }
 
-static int syx_bytes(t_pdoly8 *x, unsigned char *out)
+static int syx_bytes(t_poly800 *x, unsigned char *out)
 {
     int k = 0; unsigned sum = 0;
     out[k++] = 0xF0; out[k++] = 0x42; out[k++] = (unsigned char)(0x20 | ((x->syx_ch - 1) & 15)); out[k++] = 0x0C;
@@ -1314,7 +1316,7 @@ static int syx_bytes(t_pdoly8 *x, unsigned char *out)
 
 /* txchannel <0-16>: the channel the controller layer sends its feedback on (0 = the receive
  * channel ch1). Reported, so the layer follows it; the same message in every instrument. */
-static void pdoly8_txchannel(t_pdoly8 *x, t_floatarg f)
+static void poly800_txchannel(t_poly800 *x, t_floatarg f)
 {
     x->txch = (int)clampf_(f, 0, 16);
     t_atom a; SETFLOAT(&a, x->txch);
@@ -1322,14 +1324,14 @@ static void pdoly8_txchannel(t_pdoly8 *x, t_floatarg f)
 }
 
 /* syxch <1-16>: the MIDI channel of the Poly-800 II (it only takes a dump on its own channel) */
-static void pdoly8_syxch(t_pdoly8 *x, t_floatarg f)
+static void poly800_syxch(t_poly800 *x, t_floatarg f)
 {
     x->syx_ch = (int)clampf_(f, 1, 16);
     t_atom a; SETFLOAT(&a, x->syx_ch);
     outlet_anything(x->x_dump, gensym("syxch"), 1, &a);
 }
 
-static void pdoly8_syxsend(t_pdoly8 *x)
+static void poly800_syxsend(t_poly800 *x)
 {
     if (!x->syx_has) { syx_status(x, "no template: presets/poly800mk2-factory.syx missing"); return; }
     unsigned char d[4 + 2 * SYX_RAM + 3];
@@ -1339,13 +1341,13 @@ static void pdoly8_syxsend(t_pdoly8 *x)
     syx_status(x, "64 programs sent");
 }
 
-static void pdoly8_syxwrite(t_pdoly8 *x, t_symbol *file)
+static void poly800_syxwrite(t_poly800 *x, t_symbol *file)
 {
     if (!x->syx_has) { syx_status(x, "no template: presets/poly800mk2-factory.syx missing"); return; }
     char path[MAXPDSTRING];
     canvas_makefilename(x->canvas, file->s_name, path, MAXPDSTRING);
     FILE *fp = sys_fopen(path, "wb");
-    if (!fp) { pd_error(x, "pdoly8~: syxwrite: can't write %s", path); syx_status(x, "can't write"); return; }
+    if (!fp) { pd_error(x, "poly800~: syxwrite: can't write %s", path); syx_status(x, "can't write"); return; }
     unsigned char d[4 + 2 * SYX_RAM + 3];
     fwrite(d, 1, (size_t)syx_bytes(x, d), fp); fclose(fp);
     syx_status(x, "written");
@@ -1355,37 +1357,37 @@ static void pdoly8_syxwrite(t_pdoly8 *x, t_symbol *file)
 /* ------------------------------------------------- random voices (as tx81z~)
  * random <pluck|bass|lead|brass|pad|strings|total> [seed]: a new sound from the defaults, with
  * ranges per kind for the timbres, envelopes, filter, modulation and delay. MIDI channel stays. */
-static float rnd01(t_pdoly8 *x)
+static float rnd01(t_poly800 *x)
 {
     x->rnd ^= x->rnd << 13; x->rnd ^= x->rnd >> 17; x->rnd ^= x->rnd << 5;
     return (x->rnd >> 8) * (1.0f / 16777216.0f);
 }
-static float rf(t_pdoly8 *x, float lo, float hi) { return lo + (hi - lo) * rnd01(x); }
-static int ri(t_pdoly8 *x, int lo, int hi) { return lo + (int)fminf((float)(hi - lo), floorf(rnd01(x) * (hi - lo + 1))); }
-static int chance(t_pdoly8 *x, int pct) { return ri(x, 1, 100) <= pct; }
-static float pickf(t_pdoly8 *x, const float *v, int n) { return v[ri(x, 0, n - 1)]; }
+static float rf(t_poly800 *x, float lo, float hi) { return lo + (hi - lo) * rnd01(x); }
+static int ri(t_poly800 *x, int lo, int hi) { return lo + (int)fminf((float)(hi - lo), floorf(rnd01(x) * (hi - lo + 1))); }
+static int chance(t_poly800 *x, int pct) { return ri(x, 1, 100) <= pct; }
+static float pickf(t_poly800 *x, const float *v, int n) { return v[ri(x, 0, n - 1)]; }
 #define PICK(...) pickf(x, (const float[]){__VA_ARGS__}, (int)(sizeof((const float[]){__VA_ARGS__}) / sizeof(float)))
 
-static void setv(t_pdoly8 *x, const char *name, float v)
+static void setv(t_poly800 *x, const char *name, float v)
 {
     for (int i = 0; i < NCTL; i++) if (!strcmp(CTL_NAME[i], name)) { apply_ctl(x, i, v); return; }
     for (int i = 0; i < NEXT; i++) if (!strcmp(EXT_NAME[i], name)) { apply_ext(x, i, v); return; }
 }
 
-static void chorus(t_pdoly8 *x, int pct)
+static void chorus(t_poly800 *x, int pct)
 {
     if (!chance(x, pct)) return;
     setv(x, "dtim", ri(x, 4, 18)); setv(x, "dfb", ri(x, 0, 3)); setv(x, "dmf", ri(x, 4, 14));
     setv(x, "dmi", ri(x, 10, 26)); setv(x, "dlev", ri(x, 6, 12));
 }
 
-static void pdoly8_random(t_pdoly8 *x, t_symbol *kind, t_floatarg seed)
+static void poly800_random(t_poly800 *x, t_symbol *kind, t_floatarg seed)
 {
     const char *k = kind->s_name;
     if (seed != 0) x->rnd = (unsigned)seed * 2654435761u | 1;
     if (strcmp(k, "pluck") && strcmp(k, "bass") && strcmp(k, "lead") && strcmp(k, "brass") && strcmp(k, "pad")
         && strcmp(k, "strings") && strcmp(k, "total")) {
-        pd_error(x, "pdoly8~: random pluck / bass / lead / brass / pad / strings / total"); return;
+        pd_error(x, "poly800~: random pluck / bass / lead / brass / pad / strings / total"); return;
     }
     set_defaults(x);
     float saw = ri(x, 0, 63), any = ri(x, 0, 127);
@@ -1450,24 +1452,24 @@ static void pdoly8_random(t_pdoly8 *x, t_symbol *kind, t_floatarg seed)
 }
 #undef PICK
 
-static void pdoly8_print(t_pdoly8 *x)
+static void poly800_print(t_poly800 *x)
 {
     char line[1024]; int n = 0;
-    post("pdoly8~: sample rate %g, 4 voices of 2 DCOs", x->e.fs);
+    post("poly800~: sample rate %g, 4 voices of 2 DCOs", x->e.fs);
     for (int i = 0; i < NCTL; i++) n += snprintf(line + n, sizeof line - (size_t)n, "%s %g  ", CTL_NAME[i], x->ctl[i]);
-    post("pdoly8~: %s", line);
+    post("poly800~: %s", line);
     n = 0;
     for (int i = 0; i < NEXT && n < (int)sizeof line - 32; i++) if (!is_legacy(i)) n += snprintf(line + n, sizeof line - (size_t)n, "%s %g  ", EXT_NAME[i], x->ext[i]);
-    post("pdoly8~: %s", line);
+    post("poly800~: %s", line);
     for (int v = 0; v < P8_VOICES; v++)
-        post("pdoly8~: voice %d note %g (code %d / %d) %s", v, x->e.tg[v].note, x->e.tg[v].code, x->e.tg[v + 4].code,
+        post("poly800~: voice %d note %g (code %d / %d) %s", v, x->e.tg[v].note, x->e.tg[v].code, x->e.tg[v + 4].code,
              x->held[v] ? "held" : p8_voice_sounding(&x->e, v) ? "released, sounding" : "off");
 }
 
 /* ------------------------------------------------------------ lifecycle */
-static void *pdoly8_new(void)
+static void *poly800_new(void)
 {
-    t_pdoly8 *x = (t_pdoly8 *)pd_new(pdoly8_class);
+    t_poly800 *x = (t_poly800 *)pd_new(poly800_class);
     float sr = (float)sys_getsr();
     p8_init(&x->e, sr > 0.0f ? sr : 44100.0f);
     x->e.mode = P8_DOUBLE;                       /* always 4 voices of DCO1 + DCO2; lev1 / lev2 set the mix */
@@ -1500,7 +1502,7 @@ static void *pdoly8_new(void)
     return x;
 }
 
-static void pdoly8_free(t_pdoly8 *x)
+static void poly800_free(t_poly800 *x)
 {
     freebytes(x->cvbuf, (size_t)x->cvbufn * sizeof(float));
     clock_free(x->rep_clk);
@@ -1511,47 +1513,47 @@ static void pdoly8_free(t_pdoly8 *x)
     freebytes(x->buf, (size_t)x->bufn * sizeof(float));
 }
 
-#define M1(name) class_addmethod(pdoly8_class, (t_method)pdoly8_##name, gensym(#name), A_FLOAT, 0)
-#define M0(name) class_addmethod(pdoly8_class, (t_method)pdoly8_##name, gensym(#name), 0)
+#define M1(name) class_addmethod(poly800_class, (t_method)poly800_##name, gensym(#name), A_FLOAT, 0)
+#define M0(name) class_addmethod(poly800_class, (t_method)poly800_##name, gensym(#name), 0)
 
 #if defined(_WIN32)
 __declspec(dllexport)
 #else
 __attribute__((visibility("default")))
 #endif
-void pdoly8_tilde_setup(void)
+void poly800_tilde_setup(void)
 {
-    pdoly8_class = class_new(gensym("pdoly8~"), (t_newmethod)pdoly8_new, (t_method)pdoly8_free,
-                             sizeof(t_pdoly8), CLASS_DEFAULT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_dsp, gensym("dsp"), A_CANT, 0);
-    class_addlist(pdoly8_class, (t_method)pdoly8_list);
-    class_addanything(pdoly8_class, (t_method)pdoly8_anything);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_note, gensym("note"), A_FLOAT, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_bpm, gensym("bpm"), A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_lkgfx, gensym("lkgfx"), A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_midiclock, gensym("midiclock"), 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_ctl, gensym("ctl"), A_FLOAT, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_voice, gensym("voice"), A_FLOAT, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_dump, gensym("dump"), A_GIMME, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_params, gensym("params"), A_GIMME, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_get, gensym("get"), A_SYMBOL, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_n, gensym("n"), A_SYMBOL, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_nget, gensym("nget"), A_SYMBOL, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_ninfo, gensym("ninfo"), A_SYMBOL, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxin, gensym("syxin"), A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxread, gensym("syxread"), A_SYMBOL, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxwrite, gensym("syxwrite"), A_SYMBOL, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxtemplate, gensym("syxtemplate"), A_SYMBOL, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxbank, gensym("syxbank"), A_GIMME, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxsend, gensym("syxsend"), 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_syxch, gensym("syxch"), A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_txchannel, gensym("txchannel"), A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_random, gensym("random"), A_SYMBOL, A_DEFFLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_disp, gensym("disp"), A_SYMBOL, 0);
+    poly800_class = class_new(gensym("poly800~"), (t_newmethod)poly800_new, (t_method)poly800_free,
+                             sizeof(t_poly800), CLASS_DEFAULT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_dsp, gensym("dsp"), A_CANT, 0);
+    class_addlist(poly800_class, (t_method)poly800_list);
+    class_addanything(poly800_class, (t_method)poly800_anything);
+    class_addmethod(poly800_class, (t_method)poly800_note, gensym("note"), A_FLOAT, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_bpm, gensym("bpm"), A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_lkgfx, gensym("lkgfx"), A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_midiclock, gensym("midiclock"), 0);
+    class_addmethod(poly800_class, (t_method)poly800_ctl, gensym("ctl"), A_FLOAT, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_voice, gensym("voice"), A_FLOAT, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_dump, gensym("dump"), A_GIMME, 0);
+    class_addmethod(poly800_class, (t_method)poly800_params, gensym("params"), A_GIMME, 0);
+    class_addmethod(poly800_class, (t_method)poly800_get, gensym("get"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_n, gensym("n"), A_SYMBOL, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_nget, gensym("nget"), A_SYMBOL, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_ninfo, gensym("ninfo"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxin, gensym("syxin"), A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxread, gensym("syxread"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxwrite, gensym("syxwrite"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxtemplate, gensym("syxtemplate"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxbank, gensym("syxbank"), A_GIMME, 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxsend, gensym("syxsend"), 0);
+    class_addmethod(poly800_class, (t_method)poly800_syxch, gensym("syxch"), A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_txchannel, gensym("txchannel"), A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_random, gensym("random"), A_SYMBOL, A_DEFFLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_disp, gensym("disp"), A_SYMBOL, 0);
 #ifdef P8_OLED
-    class_addmethod(pdoly8_class, (t_method)pdoly8_oled, gensym("oled"), A_SYMBOL, A_FLOAT, 0);
-    class_addmethod(pdoly8_class, (t_method)pdoly8_oledtext, gensym("oledtext"), A_GIMME, 0);
+    class_addmethod(poly800_class, (t_method)poly800_oled, gensym("oled"), A_SYMBOL, A_FLOAT, 0);
+    class_addmethod(poly800_class, (t_method)poly800_oledtext, gensym("oledtext"), A_GIMME, 0);
 #endif
-    class_addmethod(pdoly8_class, (t_method)pdoly8_delay, gensym("delay"), A_SYMBOL, 0);
+    class_addmethod(poly800_class, (t_method)poly800_delay, gensym("delay"), A_SYMBOL, 0);
     M1(voiceoff); M1(bend); M0(panic); M0(defaults); M0(reset); M0(print);
 }

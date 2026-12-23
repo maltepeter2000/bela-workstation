@@ -2,7 +2,7 @@
 // through forms, a second one sets the time of the form. Written into the EPS envelope
 // parameters: the instrument stays an EPS one.
 //
-// TYPE (Peter, 2026-12-22: as pdoly8's env1-3, plus complex forms): a position 0..127 on a line
+// TYPE (Peter, 2026-12-22: as poly800's env1-3, plus complex forms): a position 0..127 on a line
 // of forms, each parameter blended between two neighbours (levels soft and hard, times, the
 // release level); around every form a short plateau, so the form itself is easy to find. 0 is
 // a plain gate (alone, no blend), then the simple forms from a short pluck to a long pad, then
@@ -78,7 +78,7 @@ int scaleTime(int v, double f) {
     return best;
 }
 
-// the two forms around position pos and how far between them (0..1), as pdoly8's morph
+// the two forms around position pos and how far between them (0..1), as poly800's morph
 void between(int pos, int &a, int &b, double &t) {
     const auto &F = forms();
     if (pos <= 0) { a = b = 0; t = 0; return; }      // the gate alone

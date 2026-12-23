@@ -347,7 +347,7 @@ void select_program(t_juno* x, int pgm) {
     else y.select_patch(pgm);
 }
 
-// random <kind> [seed]: a patch by chance in the character of the kind (as pdoly8~ and tx81zn~
+// random <kind> [seed]: a patch by chance in the character of the kind (as poly800~ and tx81zn~
 // have it): the init patch, then each control drawn within a range that suits the kind.
 bool random_patch(juno::Synth& y, const char* kind, unsigned seed) {
     static const char* const kKinds[7] = {"pluck", "bass", "lead", "brass", "pad", "strings", "total"};

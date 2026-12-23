@@ -1,5 +1,5 @@
 // eps_pdshim — the part of Pd's API the plugin externals use, without Pd (see eps_pdshim.h).
-// Written for juno~, tx81zn~ and pdoly8~: methods with up to 6 pointer / 5 float arguments
+// Written for juno~, tx81zn~ and poly800~: methods with up to 6 pointer / 5 float arguments
 // (called as Pd calls them: the pointers, then the floats, which on aarch64 and x86-64 go in
 // separate registers), float / list / anything / gimme methods, proxy and float inlets, signal
 // inlets and outlets, clocks, the canvas's folder and post / pd_error.
@@ -440,7 +440,7 @@ extern "C" __attribute__((weak)) void juno_tilde_setup(void);
 extern "C" __attribute__((weak)) void d50rev_tilde_setup(void);
 extern "C" __attribute__((weak)) void sverb_tilde_setup(void);
 extern "C" __attribute__((weak)) void tx81zn_tilde_setup(void);
-extern "C" __attribute__((weak)) void pdoly8_tilde_setup(void);
+extern "C" __attribute__((weak)) void poly800_tilde_setup(void);
 namespace eps {
 namespace {
 void setupAll() {
@@ -457,7 +457,7 @@ void setupAll() {
     }
     if (juno_tilde_setup) juno_tilde_setup();
     if (tx81zn_tilde_setup) tx81zn_tilde_setup();
-    if (pdoly8_tilde_setup) pdoly8_tilde_setup();
+    if (poly800_tilde_setup) poly800_tilde_setup();
     if (d50rev_tilde_setup) d50rev_tilde_setup();
     if (sverb_tilde_setup) sverb_tilde_setup();
 }

@@ -299,6 +299,7 @@ void Host::loadState(const std::string &path, bool perf) {
             int k = 0, pi = -1;
             std::string nm;
             s >> k >> nm >> pi;
+            if (nm == "pdoly8") nm = "poly800";      // (its name before 2026-12-23)
             std::string err;
             if (k < 1 || k > kTracks || !setPlugin(k - 1, nm, err) || (pi >= 0 && !plugPreset(k - 1, pi, err)))
                 say("session: plugin " + nm + ": " + err);
