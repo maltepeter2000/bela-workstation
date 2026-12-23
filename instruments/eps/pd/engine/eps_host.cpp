@@ -252,7 +252,9 @@ void Host::select(int k) {
     {
         std::lock_guard<std::mutex> g(mu_);
         fxPark();
+        browseKeep();                                // the browser: where this track was, back on that one
         sel_ = k;
+        browseBack();
         lcx_.track = k;
         for (int e = 0; e < 3; ++e) { envPos_[e] = -1; envScale_[e] = 0; }
         if (Sampler *s = tracks_[k].sampler.get()) editor_.fit(s->instrument());
@@ -260,6 +262,30 @@ void Host::select(int k) {
     }
     changed();
     fxFollow();
+}
+
+void Host::browseKeep() {
+    Track &T = tracks_[sel_];
+    T.bdir = dir_;
+    T.bpick = pick_ >= 0 && pick_ < int(items_.size()) ? items_[size_t(pick_)].name : "";
+}
+
+bool Host::browseBack() {
+    const Track &T = tracks_[sel_];
+    if (T.bdir.empty()) return false;
+    if (T.bdir != dir_ || items_.empty()) {
+        std::string img, sub;
+        struct stat st;
+        const bool there = T.bdir == perfRoot() || T.bdir.compare(0, plugRoot().size(), plugRoot()) == 0 ||
+                           stat((imgSplit(T.bdir, img, sub) ? img : T.bdir).c_str(), &st) == 0;
+        if (!there) return false;
+        dir_ = T.bdir;
+        listDir();
+    }
+    for (size_t i = 0; i < items_.size(); ++i)
+        if (items_[i].name == T.bpick) { pick_ = int(i); break; }
+    browseMs_ = -1e9;                                // the first press shows where it is
+    return true;
 }
 
 // The block the effect mode plays: OFF none, INST the selected instrument's (as edited),

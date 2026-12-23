@@ -122,7 +122,7 @@ SAN_O = $(patsubst engine/%.cpp,../build/san/%.o,$(ENGINE))
 test: $(MUSASHI_O) $(PLUG_O) $(SAN_O) $(wildcard engine/*.h) $(wildcard $(TESTDIR)/*.cpp)
 	mkdir -p $(FIX)
 	rm -f $(FIX)/*.epsx $(FIX)/*.undo $(FIX)/*.bak $(FIX)/TEST_SYNTH_A.efe
-	rm -rf $(FIX)/PERFS $(FIX)/PLUGINS/POLY800 $(FIX)/TRANSWAVES
+	rm -rf $(FIX)/PERFS $(FIX)/PLUGINS/POLY800 $(FIX)/TRANSWAVES "$(FIX)/NEW DIR"
 	mkdir -p $(FIX)/AFOLDER $(FIX)/PLUGINS
 	python3 $(TESTDIR)/make_fixtures.py $(FIX)
 	$(CXX) $(SAN) -Iengine -o ../build/test_loader $(TESTDIR)/test_loader.cpp engine/eps_loader.cpp engine/eps_mirage.cpp

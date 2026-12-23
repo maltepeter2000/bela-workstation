@@ -816,6 +816,7 @@ expect title BANK BANK
 expect shown LOADED
 lcx 176 38 127
 expect value EPS
+browse $LIB/test.img
 lcx 182 63 127
 lcx 176 118 127
 lcx 176 118 127
@@ -1162,3 +1163,16 @@ lcx 176 116 127
 expect shown REPLACE LAYER 4?
 lcx 176 116 127
 expect value LAYER 4: LAYER C
+# the browser keeps its place per track (Peter 2026-12-23): back on a track, it is where it was there
+perf load INIT
+lcx 182 30 1
+lcx 176 37 127
+browse $LIB/test.img/#00 TEST SYNTH
+lcx 176 38 127
+browse $LIB AFOLDER/
+lcx 176 37 127
+lcx 176 102 127
+expect value TEST SYNTH
+lcx 176 38 127
+lcx 176 102 127
+expect value AFOLDER/
