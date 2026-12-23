@@ -592,6 +592,14 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
     }
     // the effect on its own core: the block it was given at the end of the last render is done
     // by now (it had a whole block for it); taken here, never waited for
+    if (as_.on && as_.ext && (inL || inR)) {         // AUTO SAMPLE of an external instrument: the input
+        float *ai = tmp_[0].data();
+        for (int i = 0; i < n; ++i) {
+            const float a = inL ? inL[i] : 0.f, b = inR ? inR[i] : a;
+            ai[i] = as_.in == 0 ? a : as_.in == 1 ? b : 0.5f * (a + b);
+        }
+        asCapture(ai, nullptr, n);
+    }
     bool fxGot = false, tGot[kFxTracks] = {false, false};
     if (fxw_) {
         fxw_->audioCpu.store(sched_getcpu(), std::memory_order_relaxed);
@@ -638,6 +646,7 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
             const int pr = !T.fx ? 2 : kPair[std::clamp(T.out, 0, 3)];
             for (int c = 0; c < 8; ++c) std::fill(tc[c], tc[c] + n, 0.f);
             T.plug->process(tc[pr], tc[pr + 1], n);
+            if (as_.on && !as_.ext && k == as_.track) asCapture(tc[pr], tc[pr + 1], n);   // AUTO SAMPLE: dry
         } else {
             // the buses: 0 FX1 1 FX2 2 DRY 3 AUX, -1 as the wavesamples say
             s->setBusOverride(!T.fx ? 3 : T.out == kOutFx1 ? 0 : T.out == kOutDry ? 2 : T.out == kOutAux ? 3 : -1);
@@ -792,6 +801,7 @@ void Host::tick(double nowMs) {
     insEnsure();
     p8Tick();
     twTick(nowMs);
+    asTick(nowMs);
     send(lcx_.poll(nowMs));
     std::vector<std::unique_ptr<Sampler>> trash;
     trash.swap(trash_);                              // (filled by this thread only)
