@@ -493,6 +493,8 @@ private:
         bool monitor = true, filter = true;
         double shownMs = 0;
         int shownState = 0;
+        bool settings = false;              // a setting turned at the level: the settings alone shown
+                                            // (Record: back to the level, again: armed)
     } rec_;
     std::vector<float> recIn_;
     void recInit();

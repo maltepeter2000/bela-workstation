@@ -252,6 +252,15 @@ picture ../build/epsp-envrep.pbm
 lcx 182 30 2
 lcx 176 118 127
 expect title SAMPLE LEVEL
+# a setting turned: the settings alone; Record back to the level, then Record arms
+lcx 191 77 65
+expect title SAMPLE SETTINGS
+lcx 191 77 63
+expect title SAMPLE SETTINGS
+wait 300
+expect title SAMPLE SETTINGS
+lcx 176 118 127
+expect title SAMPLE LEVEL
 input 440 0.5
 lcx 176 118 127
 wait 300
