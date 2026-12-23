@@ -46,7 +46,8 @@ class Sampler {
 public:
     // The playback engine (an approximation of the earlier chip, to be refined with
     // recordings): EPS = the ES5505 of the EPS-16 PLUS at the host rate; CLASSIC = the
-    // ES5504 (DOC-II) of the EPS Classic: 13-bit sample words and a playback rate that
+    // ES5504 (DOC-II) of the EPS Classic: 13-bit sample words (read so, the samples in memory
+    // stay 16 bits), 13 bits at the output, and a playback rate that
     // depends on the number of voices (625 kHz / voices: 20 voices 31.25 kHz,
     // 12 voices 52.1 kHz, as the EPS manual and reviews give it; at most 52.1 kHz,
     // at most 20 voices), resampled to the host rate (windowed sinc).
