@@ -600,8 +600,8 @@ void Host::render(float *l, float *r, int n, const float *inL, const float *inR)
         tOn[t] = fxt_[t].on();
         if (tOn[t]) { std::fill(fs_[t][0].begin(), fs_[t][0].begin() + n, 0.f); std::fill(fs_[t][1].begin(), fs_[t][1].begin() + n, 0.f); }
     }
-    for (int k = 0; k < kTracks; ++k) {
-        Track &T = tracks_[k];
+    for (int k = 0; k <= kTracks; ++k) {             // the tracks, then the preview slot (eps_host_preview)
+        Track &T = k < kTracks ? tracks_[k] : preview_;
         Sampler *s = T.sampler.get();
         if (!s && !T.plug) continue;
         if (T.plug) {

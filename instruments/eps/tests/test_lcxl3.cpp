@@ -123,8 +123,11 @@ int main() {
         CHECK(acts(o) == "@mode" && L.mode == Lcx3::Edit && o.midi.size() == 1 && o.midi[0] == Lcx3::Bytes({0xB6, 30, 2}));
         o = press(L, 66);
         CHECK(acts(o) == "@mode" && L.mode == Lcx3::Track && o.midi.size() == 1 && o.midi[0] == Lcx3::Bytes({0xB6, 30, 1}));
-        CHECK(acts(press(L, 66)) == "");                // already TRACK: nothing to do
-        CHECK(acts(cc(L, 7, 30, 1)) == "");             // the device's report of it: nothing either
+        CHECK(acts(cc(L, 1, 66, 127)) == "@hold 1" && L.holdKeys);   // already TRACK: held, the pads play notes
+        CHECK(acts(L.input(0xB0, 37, 127, 0)) == "@hnote 60 1");
+        CHECK(acts(L.input(0xB0, 37, 0, 0)) == "@hnote 60 0");
+        CHECK(acts(L.input(0xB0, 66, 0, 0)) == "@hold 0" && !L.holdKeys);
+        CHECK(acts(cc(L, 7, 30, 1)) == "");             // the device's report of it: nothing
     }
 
     // LEDs: one SysEx per pad and ring

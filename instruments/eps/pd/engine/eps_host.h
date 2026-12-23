@@ -159,7 +159,7 @@ private:
     Track tracks_[kTracks];
     int sel_ = 0;
     long missed_ = 0;
-    float driveK_[kTracks] = {};             // the audio thread's smoothed distortion shape per track
+    float driveK_[kTracks + 1] = {};         // (+ the preview slot)             // the audio thread's smoothed distortion shape per track
     std::atomic<int> audioCpu_{-1};      // the core render() runs on (the control thread keeps off it)
     int controlAvoids_ = -1;
     Editor editor_;
@@ -390,7 +390,8 @@ private:
     void browseTo(const std::string &dir) { std::lock_guard<std::mutex> g(mu_); dir_ = dir; listDir(); }
     bool browsePick(const std::string &name) {
         std::lock_guard<std::mutex> g(mu_);
-        for (size_t i = 0; i < items_.size(); ++i) if (items_[i].name == name) { pick_ = int(i); browseMs_ = nowMs_; return true; }
+        auto up = [](std::string t) { for (char &c : t) c = char(std::toupper(static_cast<unsigned char>(c))); return t; };
+        for (size_t i = 0; i < items_.size(); ++i) if (up(items_[i].name) == up(name)) { pick_ = int(i); browseMs_ = nowMs_; return true; }
         return false;
     }
   private:
@@ -473,6 +474,14 @@ private:
     std::string bankReqPath_;               // OPEN twice on a bank: loaded by tick (no lock held)
     int bankReqIndex_ = -1;
     bool bankReq_ = false;
+    // preview and KEYS (eps_host_preview.cpp)
+    Track preview_;                          // the slot the browser's choice is heard in (not a track)
+    std::string previewKey_;                 // what it holds
+    bool usePreview_ = false;               // the held pads play the preview slot (else the track)
+    void previewPrepare();
+    void holdNote(int note, bool on);        // (lock held)
+    void holdEnd();                          // (lock held)
+    bool keysOn_ = false;
     void trackReset(int k);                  // (lock held) empty, settings as at the start
     // fxPrefix: where the effects' copies go (the session: <work dir>/, a performance:
     // <PERFS>/<NAME>.); they are written after the state is read

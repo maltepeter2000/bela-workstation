@@ -197,6 +197,7 @@ void Host::plugTurn(int row, int enc, int d) {
 void Host::plugTick(double nowMs) {
     bool any = false;
     for (int k = kPlugFirst; k < kTracks; ++k) any = any || tracks_[k].plug;
+    any = any || preview_.plug;
     if (any) {
         std::lock_guard<std::mutex> g(mu_);
         const auto held = std::chrono::steady_clock::now();
@@ -209,6 +210,7 @@ void Host::plugTick(double nowMs) {
             }
         } report{held};
         PdObject::tick(nowMs);
+        if (preview_.plug) { preview_.plug->nowMs = nowMs; preview_.plug->poll(); preview_.plug->picNew = false; }
         for (int k = kPlugFirst; k < kTracks; ++k) {
             Track &T = tracks_[k];
             if (!T.plug) continue;

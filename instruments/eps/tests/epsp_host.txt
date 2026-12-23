@@ -833,3 +833,57 @@ expect shown IN TEST.EDE/SOUNDS
 load 4 $LIB/test.ede 1
 lcx 176 40 127
 expect value EPS
+# KEYS (EDIT, pad 16): pads 1-15 chromatic on the selected track; held = note on
+perf load INIT
+load 1 $LIB/test.efe 1
+lcx 182 30 1
+lcx 176 37 127
+lcx 182 30 2
+lcx 176 52 127
+expect pop ON  C3
+peakreset
+lcx 176 37 127
+wait 300
+lcx 176 37 0
+wait 100
+expectpeak 0.01 1
+lcx 176 106 127
+expect pop C4 ON PAD 1
+lcx 176 52 127
+expect pop OFF
+# HOLD + PADS: TRACK, DAW MIXER held: the browser's choice heard (track 9 stays empty); EDIT,
+# DAW CONTROL held: the track
+lcx 182 30 1
+lcx 176 45 127
+expect shown EMPTY
+browse $LIB/:PLUGINS/juno STRINGS 1
+peakreset
+lcx 176 66 127
+expect title PREVIEW
+lcx 176 37 127
+wait 400
+lcx 176 37 0
+lcx 176 66 0
+wait 100
+expectpeak 0.005 1
+lcx 176 45 127
+expect shown EMPTY
+browse $LIB/test.img/#00 TEST SYNTH
+peakreset
+lcx 176 66 127
+lcx 176 40 127
+wait 300
+lcx 176 40 0
+lcx 176 66 0
+wait 100
+expectpeak 0.005 1
+lcx 176 37 127
+lcx 182 30 2
+peakreset
+lcx 176 65 127
+lcx 176 38 127
+wait 300
+lcx 176 38 0
+lcx 176 65 0
+wait 100
+expectpeak 0.01 1
