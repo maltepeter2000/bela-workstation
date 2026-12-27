@@ -53,8 +53,8 @@ def envelope(seed):
 
 
 def wavesample(name, copy, root, loop_mode, start, end, lstart, lend, rate_idx, klo, khi, pcm,
-               wavemod=(0, 0, 0, 0, 0), cutoff=(80, 90)):
-    b = bytes(6) + text_words(name, 12) + w(copy) + w(0)
+               wavemod=(0, 0, 0, 0, 0), cutoff=(80, 90), before=0, after=0):
+    b = bytes(2) + w(before) + w(after) + text_words(name, 12) + w(copy) + w(0)
     b += envelope(1) + envelope(2) + envelope(3)
     b += bytes([root, 0])                                   # root, vol-mod curve
     b += w(-16) + w(8) + w(0) + w(2) + w(0) + w(-5) + w(0)  # pitch block
@@ -72,8 +72,9 @@ def wavesample(name, copy, root, loop_mode, start, end, lstart, lend, rate_idx, 
     return eps_long(len(b) + 4) + b
 
 
-def layer(index, name, vlo, vhi, keymap):
-    b = bytes(2) + w(index) + bytes(2) + text_words(name, 12)
+def layer(name, vlo, vhi, keymap):
+    used = [k for k in dict.fromkeys(keymap) if k]          # the chain of its wavesamples: last, first
+    b = bytes(2) + w(used[-1]) + w(used[0]) + text_words(name, 12)
     b += bytes([0, 0, 5, 0, 0, 0]) + w(vlo) + w(vhi) + w(0) + w(0)
     b += b"".join(w(k) for k in keymap)
     return eps_long(len(b) + 4) + b
@@ -88,8 +89,8 @@ tw = [int(10000 * math.sin(2 * math.pi * (i % 100) / 100)
       for i in range(800)]
 
 ws_blocks = {
-    1: wavesample("SAW LOW", 0, 48, 2, 0, 1099, 200, 1000, 1, 21, 59, saw),
-    2: wavesample("SINE HI", 0, 72, 2, 0, 703, 64, 640, 25, 60, 108, sine),
+    1: wavesample("SAW LOW", 0, 48, 2, 0, 1099, 200, 1000, 1, 21, 59, saw, after=2),
+    2: wavesample("SINE HI", 0, 72, 2, 0, 703, 64, 640, 25, 60, 108, sine, before=1),
     3: wavesample("SAW COPY", 1, 60, 0, 0, 999, 0, 999, 1, 21, 108, []),
     4: wavesample("TRANSWAVE", 0, 69, 2, 0, 799, 0, 100, 1, 21, 108, tw, (10, 127, 11, 7, 0), (150, 150)),   # range 11 = 1024 samples, type 7 transwave
 }
@@ -120,7 +121,7 @@ offsets_layer, offsets_ws = [], {}
 for i, (nm, vlo, vhi, km) in enumerate([("LAYER A", 0, 127, keymap1), ("LAYER B", 64, 127, keymap2),
                                          ("LAYER C", 0, 127, keymap3)]):
     offsets_layer.append(644 + len(body))
-    body += layer(i + 1, nm, vlo, vhi, km)
+    body += layer(nm, vlo, vhi, km)
 for idx, blk in ws_blocks.items():
     offsets_ws[idx] = 644 + len(body)
     body += blk

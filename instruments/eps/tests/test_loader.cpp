@@ -296,6 +296,35 @@ int main(int argc, char **argv) {
         CHECK(!eps::parseInstrument(tiny.data(), tiny.size(), "x", in, err));
     }
 
+    // The chain layer -> wavesamples, which the OS needs to edit an instrument.
+    {
+        eps::Instrument in;
+        eps::newInstrument(in);
+        in.layers = {eps::newLayer(1), eps::newLayer(2)};
+        for (int i = 1; i <= 4; ++i) { in.waveSamples[i] = eps::newWaveSample(i); in.waveSamples[i].pcm.assign(64, int16_t(i)); }
+        for (int k = 0; k < 88; ++k) {
+            in.layers[0].keyMap[k] = uint8_t(k < 30 ? 1 : k < 60 ? 3 : 2);
+            in.layers[1].keyMap[k] = 4;
+        }
+        std::vector<uint8_t> f, g;
+        std::string err;
+        CHECK(eps::buildInstrument(in, f, err));
+        auto at = [&f](size_t o) { return size_t(f[o + 3] >> 4) << 20 | size_t(f[o]) << 12 | size_t(f[o + 2]) << 4; };
+        auto links = [&](size_t field, int back, int next) { return f[at(field) + 6] == back && f[at(field) + 8] == next; };
+        auto ws = [&](int i, int back, int next) { return links(132 + 4 * size_t(i), back, next); };
+        CHECK(links(100, 2, 1) && ws(1, 0, 3) && ws(3, 1, 2) && ws(2, 3, 0));   // layer: last, first
+        CHECK(links(104, 4, 4) && ws(4, 0, 0));
+        // the order of the OS (the newest first) stays; a broken chain is repaired when the file is written again
+        auto put = [&](size_t field, int back, int next) { f[at(field) + 6] = uint8_t(back); f[at(field) + 8] = uint8_t(next); };
+        put(100, 1, 3); put(132 + 12, 0, 2); put(132 + 8, 3, 1); put(132 + 4, 2, 0);
+        eps::Instrument back;
+        CHECK(eps::parseInstrument(f.data(), f.size(), "X", back, err) && eps::encodeInstrument(back, g, err) && g == f);
+        put(100, 1, 0);
+        CHECK(eps::parseInstrument(f.data(), f.size(), "X", back, err) && eps::encodeInstrument(back, g, err));
+        f = g;
+        CHECK(links(100, 2, 1) && ws(1, 0, 3) && ws(3, 1, 2) && ws(2, 3, 0) && links(104, 4, 4));
+    }
+
     printf(failures ? "%d FAILURE(S)\n" : "all checks passed\n", failures);
     return failures ? 1 : 0;
 }
