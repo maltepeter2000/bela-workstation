@@ -237,9 +237,7 @@ bool parseWaveSample(int index, const uint8_t *d, size_t n, WaveSample &ws, std:
 }
 
 bool codeLayer(Codec &c, Layer &l) {
-    c.skip(2);
-    c.s8w(l.index);
-    c.skip(2);
+    c.skip(6);            // the first and the last wavesample: linkWaveSamples()
     c.ascii(l.name, 12);
     c.u8(l.glideMode);
     c.u8(l.delayModByVelocity);
@@ -457,6 +455,7 @@ bool parseInstrumentFile(const uint8_t *data, size_t size, const std::string &fa
         if (len < 4 || off + len > size) { err = "layer length out of range"; return false; }
         Layer l;
         if (!parseLayer(data + off + 4, len - 4, l, err)) return false;
+        l.index = i + 1;
         l.fileOffset = off;
         out.layers.push_back(l);
     }
@@ -493,6 +492,59 @@ bool parseInstrumentFile(const uint8_t *data, size_t size, const std::string &fa
     return true;
 }
 
+// The OS edits a layer along a chain of its wavesamples: layer byte 8 = the first, byte 6 = the
+// last; wavesample byte 8 = the next, byte 6 = the one before (0 = none). Without it an
+// instrument plays, but EDIT shows WS=* and opens no page (seen on the original OS 1.30).
+// A chain that is whole stays as it is (it may hold wavesamples no key plays); any other is
+// written anew in key order. A wavesample stands in one chain only.
+static void linkWaveSamples(std::vector<uint8_t> &f) {
+    constexpr uint32_t kLayer = 224, kKeys = 48;       // the key map: 88 words from byte 48
+    auto block = [&f](uint32_t field, uint32_t need) -> uint8_t * {
+        if (field + 4 > f.size()) return nullptr;
+        const uint32_t off = encoded24(f.data() + field);
+        return off && off + need <= f.size() ? f.data() + off : nullptr;
+    };
+    auto waveSample = [&](int i) { return i > 0 && i < 128 ? block(132 + 4 * uint32_t(i), 10) : nullptr; };
+    std::vector<bool> taken(128, false);
+    std::vector<uint8_t *> layers;
+    std::vector<std::vector<int>> keys;
+    for (uint32_t i = 0; i < 8; ++i) {
+        uint8_t *l = block(100 + 4 * i, kLayer);
+        if (!l) continue;
+        std::vector<int> used;
+        for (int k = 0; k < 88; ++k) {
+            const int w = l[kKeys + 2 * k];
+            if (waveSample(w) && std::find(used.begin(), used.end(), w) == used.end()) used.push_back(w);
+        }
+        std::vector<bool> seen = taken;
+        int before = 0, w = l[8];
+        bool whole = true;
+        while (w && whole) {
+            const uint8_t *p = waveSample(w);
+            whole = p && !seen[size_t(w)] && p[6] == before;
+            if (whole) { seen[size_t(w)] = true; before = w; w = p[8]; }
+        }
+        whole = whole && l[6] == before;
+        for (int u : used) whole = whole && seen[size_t(u)];
+        if (whole) taken = seen;
+        else { layers.push_back(l); keys.push_back(used); }
+    }
+    for (size_t i = 0; i < layers.size(); ++i) {
+        uint8_t *l = layers[i];
+        int before = 0;
+        l[6] = l[8] = 0;
+        for (int w : keys[i]) {
+            if (taken[size_t(w)]) continue;
+            taken[size_t(w)] = true;
+            uint8_t *p = waveSample(w);
+            p[6] = uint8_t(before); p[8] = 0;
+            (before ? waveSample(before) : l)[8] = uint8_t(w);
+            l[6] = uint8_t(w);
+            before = w;
+        }
+    }
+}
+
 bool encodeInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::string &err) {
     // another effect (its size differs): the file laid out anew, the rest copied from the old
     if (inst.effectSet || inst.pitchTablesSet) return buildInstrumentFile(inst, out, err);
@@ -521,6 +573,7 @@ bool encodeInstrument(const Instrument &inst, std::vector<uint8_t> &out, std::st
         Codec c(out.data() + w.fileOffset + 4, len - 4);
         if (len < 4 || !codeWaveSample(c, w)) { err = "wavesample " + std::to_string(kv.first); return false; }
     }
+    linkWaveSamples(out);
     return true;
 }
 
@@ -1156,6 +1209,7 @@ bool buildInstrumentFile(const Instrument &inst, std::vector<uint8_t> &out, std:
     }
     out.resize((out.size() + kBlock - 1) / kBlock * kBlock, 0);
     putEpsLong(out.data(), uint32_t(out.size()));
+    linkWaveSamples(out);
     return true;
 }
 
