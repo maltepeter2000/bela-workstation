@@ -32,6 +32,10 @@ PLUGINS = {
     "juno": ("juno~", ("raw", 2), []),
     "tx81z": ("tx81zn~ tx81z-v1.6.bin tx81z.nvram", ("raw", 0), []),
     "poly800": ("poly800~", ("notes",), ["ch1 0", "@ubang bang"]),
+    # the two drums of the ESP programs (Peter 2026-12-29): native plugins (instruments/syncussion,
+    # instruments/sophie), MIDI as raw bytes
+    "syncussion": ("syncussion~", ("raw", 0), []),
+    "sophie": ("sophie~", ("raw", 0), []),
 }
 BS = chr(92)
 SEMI = " " + BS + "; "
@@ -359,7 +363,26 @@ def plugin_rows():
     have = {n for _, ns in J.CC_ROWS for n in ns}
     mine = [n for _, ns in juno for n in ns]
     assert set(mine) == have and len(mine) == len(set(mine)), (have ^ set(mine))
-    return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "poly800": P8.CC_ROWS}
+    # syncussion, sophie: the names are those of kParams in their core headers (core_params)
+    sync = [("CHANNEL 1", ["mode1", "tune1", "decay1", "width1", "sweep1", "speed1", "lfodepth1", "level1"]),
+            ("CHANNEL 2", ["mode2", "tune2", "decay2", "width2", "sweep2", "speed2", "lfodepth2", "level2"]),
+            ("COMMON", ["keys", "lfo", "lforate", "spread", "volume"])]
+    soph = [("SOUND", ["model", "metal", "color", "fbk", "fold", "sweep", "transpose", "level"]),
+            ("ENVELOPE", ["decay", "sustain", "release", "vellevel", "voices"])]
+    for nm, rows in (("syncussion", sync), ("sophie", soph)):
+        have = set(core_params(nm))
+        mine = [n for _, ns in rows for n in ns]
+        assert set(mine) == have and len(mine) == len(set(mine)), (nm, have ^ set(mine))
+    return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "poly800": P8.CC_ROWS,
+            "syncussion": sync, "sophie": soph}
+
+
+def core_params(plugin):
+    """name -> label of kParams in instruments/<plugin>/pd/<plugin>_core.h (syncussion, sophie)"""
+    import re
+    src = open(os.path.join(HERE, "..", "..", plugin, "pd", plugin + "_core.h")).read()
+    body = src.split("kParams[kParamCount]")[1].split("};")[0]
+    return dict(re.findall(r'\{"(\w+)", "([^"]+)", [^}]+\}', body))
 
 
 # Readable names of the plugins' parameters in epsp (encoder display and the row picture; at
@@ -424,6 +447,8 @@ def plug_label(plugin, name):
     if not name:
         return ""
     lab = PLUG_LABELS.get(plugin, {}).get(name)
+    if lab is None and plugin in ("syncussion", "sophie"):
+        lab = core_params(plugin).get(name)
     if lab is None and plugin == "tx81z" and name[-1] in "1234" and name[:-1] in TX_OP_LABELS:
         lab = TX_OP_LABELS[name[:-1]] + " " + name[-1]
     assert lab is not None, f"{plugin}: no label for {name}"
@@ -442,6 +467,8 @@ ROW_AREAS = {
               "DETUNE / AM": Y, "EG SHIFT / BIAS": M, "MOD / WHEEL": S},
     "poly800": {"PLAY": W, "FILTER": G, "OSC": Y, "WALSH-RING": Y, "SYNC-XMOD": Y, "MG": S, "DELAY-EQ": C,
                "PLAY MODE": T, "MORE": T},
+    "syncussion": {"CHANNEL 1": Y, "CHANNEL 2": Y, "COMMON": T},
+    "sophie": {"SOUND": Y, "ENVELOPE": M},
 }
 
 

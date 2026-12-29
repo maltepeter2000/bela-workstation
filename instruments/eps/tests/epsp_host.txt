@@ -756,6 +756,38 @@ lcx 191 81 65
 expect popname ENV 1
 wait 300
 picture ../build/epsp-p8env.pbm
+# the drums of the ESP programs (Peter 2026-12-29): syncussion (LASER) and sophie (BOOM), a hit
+# each; EDIT: their rows (CHANNEL 1, SOUND) and a parameter's readable name
+lcx 182 30 1
+plugin 9 syncussion 3
+lcx 176 45 127
+expect shown LASER
+peakreset
+midi 152 48 100
+wait 300
+midi 136 48 0
+wait 100
+expectpeak 0.01 1
+lcx 182 30 2
+lcx 176 37 127
+expect shown CHANNEL 1
+lcx 191 78 65
+expect popname TUNE 1
+lcx 182 30 1
+plugin 9 sophie 1
+lcx 176 45 127
+expect shown BOOM
+peakreset
+midi 152 60 100
+wait 300
+midi 136 60 0
+wait 100
+expectpeak 0.01 1
+lcx 182 30 2
+lcx 176 37 127
+expect shown SOUND
+lcx 191 79 65
+expect popname COLOR
 plugin 9 -
 # performances: the state saved as PERF01, INIT empties every track, PERF01 brings it back
 load 1 $LIB/test.efe 1

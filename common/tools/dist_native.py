@@ -52,7 +52,8 @@ def engine_sources():
 PLUG_INC = [os.path.join(EPS, "pd", "engine", "pdshim"), os.path.join(REPO, "instruments", "juno", "pd", "engine"),
             os.path.join(REPO, "instruments", "tx81z", "src", "native"),
             os.path.join(REPO, "instruments", "d50", "pd", "engine"),
-            os.path.join(REPO, "effects", "sverb", "third_party", "signalsmith")]
+            os.path.join(REPO, "effects", "sverb", "third_party", "signalsmith"),
+            os.path.join(REPO, "instruments", "sophie", "third_party", "digisophie")]
 
 
 def plug_copy(dst, src, done):
@@ -108,6 +109,7 @@ def plug_sources(dst):
     ss = os.path.join(REPO, "effects", "sverb", "third_party", "signalsmith")   # sverb~'s library (MIT)
     for d in ("signalsmith-basics", "signalsmith-dsp"):
         plug_copy(dst, os.path.join(ss, d, "LICENSE.txt"), done)
+    plug_copy(dst, os.path.join(REPO, "instruments", "sophie", "third_party", "digisophie", "LICENSE"), done)   # (MIT)
 
 
 def epsp_project(dst):
@@ -119,7 +121,7 @@ def epsp_project(dst):
     for f in engine_sources():
         shutil.copy2(f, dst)
     shutil.copy2(os.path.join(REPO, "common", "gfx", "lkgfx.h"), dst)   # the display pictures
-    plug_sources(dst)                                  # juno~ tx81zn~ poly800~ d50rev~ sverb~
+    plug_sources(dst)                                  # juno~ tx81zn~ poly800~ syncussion~ sophie~ d50rev~ sverb~
     mus = os.path.join(EPS, "third_party", "musashi")
     for f in ("m68k.h", "m68kconf.h", "m68kcpu.c", "m68kcpu.h", "m68kmmu.h", "m68kops.c", "m68kops.h", "readme.txt"):
         shutil.copy2(os.path.join(mus, f), dst)

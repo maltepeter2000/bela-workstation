@@ -1,0 +1,10 @@
+syncussion~ – Trommel-Synthesizer nach dem Pearl Syncussion SY-1 für Pure Data
+auf dem Mac (Apple Silicon und Intel)
+
+1. Einen Ordner "syncussion~" anlegen, z. B. in ~/Documents/Pd/externals, und
+   hineinkopieren: syncussion~.pd_darwin, syncussion~-help.pd.
+2. In Pd: Datei > Einstellungen > Pfad: diesen Ordner hinzufügen (oder den
+   Hilfe-Patch direkt aus dem Ordner öffnen).
+3. syncussion~-help.pd öffnen, DSP einschalten, Noten von [notein] oder die
+   Presets 0-3 anklicken (DISCO TOMS, KICK AND NOISE, THIN METAL, LASER).
+4. Regler: n <name> <0-127>, die Namen stehen im Hilfe-Patch.

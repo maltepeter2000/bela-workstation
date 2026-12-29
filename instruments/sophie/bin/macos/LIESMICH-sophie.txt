@@ -1,0 +1,12 @@
+sophie~ – metallische Perkussion nach digisophie für Pure Data auf dem Mac
+(Apple Silicon und Intel)
+
+1. Einen Ordner "sophie~" anlegen, z. B. in ~/Documents/Pd/externals, und
+   hineinkopieren: sophie~.pd_darwin, sophie~-help.pd.
+2. In Pd: Datei > Einstellungen > Pfad: diesen Ordner hinzufügen (oder den
+   Hilfe-Patch direkt aus dem Ordner öffnen).
+3. sophie~-help.pd öffnen, DSP einschalten, Noten von [notein] oder die
+   Presets 0-3 anklicken (FUSE, BOOM, PIPE, SHARD).
+4. Regler: n <name> <0-127>, die Namen stehen im Hilfe-Patch.
+
+Die Synthese ist digisophie (soejrd, MIT-Lizenz, Matt Estela und Mitwirkende).

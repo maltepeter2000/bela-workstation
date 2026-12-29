@@ -1,0 +1,7 @@
+# Build products
+*.o
+*.pd_linux
+*.pd_darwin
+!bin/macos/*.pd_darwin
+__pycache__/
+.DS_Store

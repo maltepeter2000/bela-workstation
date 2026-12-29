@@ -14,6 +14,10 @@ namespace juno {                                     // juno_core.h (linked in w
 int patch_count();
 const char *patch_name(int index);
 }  // namespace juno
+extern "C" int syncussion_preset_count(void);        // syncussion~.cpp, sophie~.cpp
+extern "C" const char *syncussion_preset_name(int i);
+extern "C" int sophie_preset_count(void);
+extern "C" const char *sophie_preset_name(int i);
 
 namespace eps {
 
@@ -40,7 +44,7 @@ std::string afterWords(const std::string &s, int k) {   // the text after the fi
 }  // namespace
 
 const std::vector<std::string> &Plugin::names() {
-    static const std::vector<std::string> v = {"juno", "tx81z", "poly800"};
+    static const std::vector<std::string> v = {"juno", "tx81z", "poly800", "syncussion", "sophie"};
     return v;
 }
 
@@ -56,6 +60,10 @@ std::vector<std::string> Plugin::presetList(const std::string &name) {
         }
     else if (name == "poly800")
         for (int i = 0; i < 64; ++i) v.push_back("PROG " + std::to_string((i / 8 + 1) * 10 + i % 8 + 1));
+    else if (name == "syncussion")
+        for (int i = 0; i < syncussion_preset_count(); ++i) v.push_back(syncussion_preset_name(i));
+    else if (name == "sophie")
+        for (int i = 0; i < sophie_preset_count(); ++i) v.push_back(sophie_preset_name(i));
     return v;
 }
 
@@ -66,6 +74,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
     if (name == "juno") cls = "juno~";
     else if (name == "tx81z") { cls = "tx81zn~"; args = {"tx81z-v1.6.bin", "tx81z.nvram"}; }
     else if (name == "poly800") cls = "poly800~";
+    else if (name == "syncussion" || name == "sophie") cls = name + "~";
     else { err = "no plugin " + name; return nullptr; }
     std::unique_ptr<Plugin> p(new Plugin());
     p->name_ = name;
@@ -99,7 +108,7 @@ void Plugin::midi(int status, int d1, int d2) {
 
 void Plugin::preset(int i) {
     char b[48];
-    if (name_ == "juno") { std::snprintf(b, sizeof b, "preset %d", i); obj_->send(b); }
+    if (name_ == "juno" || drum()) { std::snprintf(b, sizeof b, "preset %d", i); obj_->send(b); }
     else if (name_ == "tx81z") {
         std::snprintf(b, sizeof b, "bank %c %d", i < 128 ? "ABCD"[i / 32] : 'I', i % 32 + 1);
         obj_->send(b);
@@ -136,11 +145,11 @@ void Plugin::param(const std::string &nm, int v) {
 }
 
 void Plugin::ask(const std::string &nm) {
-    if (name_ == "poly800") obj_->send("ninfo " + nm);
+    if (name_ == "poly800" || drum()) obj_->send("ninfo " + nm);
 }
 
 void Plugin::askAll() {
-    if (name_ == "juno") obj_->send("dump");
+    if (name_ == "juno" || drum()) obj_->send("dump");
     else if (name_ == "tx81z") obj_->send("dumpreq");
     else if (def_)
         for (int r = 0; r < def_->rows; ++r)

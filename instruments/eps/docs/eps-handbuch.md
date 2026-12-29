@@ -226,7 +226,7 @@ Ein gedrehter Wert bleibt bis zum nächsten SMPL im Display stehen. Der Speicher
 
 ### epsp: die Performance-Version
 
-**epsp.i\~** ist eps.i\~ mit 16 Tracks und Plugins: `[epsp.i~ <Kanal> <Pad-Kanal> <Library>]`. Tracks 1–8 sind die EPS-Bank, Tracks 9–16 halten EPS-Instrumente oder Plugins (juno, tx81z, poly800). Ein Plugin wird erst erzeugt, wenn es geladen wird; nur was spielt, kostet CPU.
+**epsp.i\~** ist eps.i\~ mit 16 Tracks und Plugins: `[epsp.i~ <Kanal> <Pad-Kanal> <Library>]`. Tracks 1–8 sind die EPS-Bank, Tracks 9–16 halten EPS-Instrumente oder Plugins (juno, tx81z, poly800, syncussion, sophie). Ein Plugin wird erst erzeugt, wenn es geladen wird; nur was spielt, kostet CPU.
 
 **TRACK MODE** ist die PLAY-Ebene von epsp. TRK> und \<TRK (Pad 2 / Pad 10) wählen den Track 1–16, der lädt, auf den Tasten spielt und bearbeitet wird; die Tasten Track < / Track > des Launchkey tun dasselbe (CC 103 / 102 auf Kanal 16, am Mini Shift + Up / Down, noch nicht an der Hardware geprüft). Das Display zeigt TRK n und das Instrument.
 
@@ -243,13 +243,17 @@ Ein gedrehter Wert bleibt bis zum nächsten SMPL im Display stehen. Der Speicher
 
 ### Plugins
 
-Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein Ordner auf der Platte): JUNO, TX81Z, POLY800. OPEN auf einem Plugin setzt es auf den gewählten Track (nur 9–16) und zeigt seine Presets; > < spielen ein Preset sofort, EXIT geht zurück. Ein EPS-Instrument, das auf denselben Track geladen wird, ersetzt das Plugin.
+Plugins liegen im Browser im Ordner **PLUGINS** ganz oben in der Library (kein Ordner auf der Platte): JUNO, TX81Z, POLY800, SYNCUSSION, SOPHIE. OPEN auf einem Plugin setzt es auf den gewählten Track (nur 9–16) und zeigt seine Presets; > < spielen ein Preset sofort, EXIT geht zurück. Ein EPS-Instrument, das auf denselben Track geladen wird, ersetzt das Plugin.
 
 | Plugin | Presets | User-Plätze | User-Bank |
 | --- | --- | --- | --- |
 | juno | Werkspresets mit Namen | USER 11–78 | junouser-bank.syx |
 | tx81z | A01–D32 (ROM), I01–I32 (Battery-RAM) | USER 01–64 | txuser-bank.syx |
 | poly800 | Programme 11–88 | USER 01–64 | p8user-bank.txt |
+| syncussion | DISCO TOMS, KICK AND NOISE, THIN METAL, LASER | – | – |
+| sophie | FUSE, BOOM, PIPE, SHARD | – | – |
+
+syncussion und sophie sind die beiden Trommeln der ESP-Programme SYNCUSSION und SOPHIE, hier als Instrumente, die von den Tasten spielen (instruments/syncussion, instruments/sophie; auch als Pd-Objekte syncussion\~ und sophie\~). syncussion: zwei Kanäle nach dem Pearl Syncussion SY-1; KEYS teilt die Tasten (SPLIT AT C4: Kanal 1 unter C4, Kanal 2 ab C4; BOTH; TWO VOICES: abwechselnd). sophie: metallische Perkussion nach digisophie (MIT), bis zu 6 Stimmen, Note-Off für SUSTAIN / RELEASE. Ihr Klang wird mit der Session gespeichert (Preset und was gedreht wurde), eine User-Bank haben sie noch nicht.
 
 Die User-Bänke liegen im Projektordner, also im Ordner des Patches, der epsp.i\~ enthält – wie bei den Instrumenten für sich (juno.i\~, tx81zn.i\~, poly800.i\~), mit denselben Dateinamen. epsp liest die Datei, wenn das Plugin erzeugt wird; SAVE schreibt sie, das erste SAVE legt sie an.
 
@@ -264,6 +268,8 @@ Der Track zeigt Plugin und Preset (TRK 10 JUNO STRINGS 2). Ein Plugin-Track hat 
 | juno | PERFORM, DCO, ENV / VCA, LFO / VCF, SETUP, VOICES |
 | tx81z | PERFORM (Makros, mod A = Obertongehalt), LEVEL / WAVE, COARSE / FINE, LFO / ATTACK, DECAY 1 / D1 LEVEL, VOICE / VELOCITY, DECAY 2 / RELEASE, LFO+ / RATE SCALE, FIXED / LEVEL SCALE, DETUNE / AM, EG SHIFT / BIAS, MOD / WHEEL |
 | poly800 | PLAY, FILTER, OSC, WALSH-RING, SYNC-XMOD, MG, DELAY-EQ, PLAY MODE, MORE |
+| syncussion | CHANNEL 1, CHANNEL 2 (MODE, TUNE, DECAY, WIDTH, SWEEP, SPEED, LFO DEPTH, LEVEL), COMMON (KEYS, LFO WAVE, LFO RATE, SPREAD, VOLUME) |
+| sophie | SOUND (MODEL, METAL, COLOR, FEEDBACK, FOLD, SWEEP, TRANSPOSE, LEVEL), ENVELOPE (DECAY, SUSTAIN, RELEASE, VEL>LEVEL, VOICES) |
 
 Beim tx81z folgen die Pads 2–7 den drei Farbebenen des Stereoping Synth Controller 81Z und leuchten rot, rot, grün, grün, blau, blau.
 
