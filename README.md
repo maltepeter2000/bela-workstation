@@ -48,7 +48,7 @@ the keyboard, the Launch Control XL 3 (DAW port) as the surface, audio on output
 `/root/eps-native/epsp.conf` (made on the first run) names the ports; `auto` finds them by name
 (`amidi -l`; the program prints every port it sees), or give them: `keys hw:1,0,0`, `lcxl3 hw:2,0,1`.
 MIDI out of the tracks (MIDI OUT channel, MIDI SEND, LOCAL, MIDI PORT in the track settings) goes to
-`out usb <port>` (auto: a port named Cirklon), `out din1 <port>`, `out din2 <port>` (auto: the
+`out usb <port>` (auto: a port named Cirklon, else the first other MIDI device, e.g. a UM-ONE), `out din1 <port>`, `out din2 <port>` (auto: the
 LCXL3's DIN MIDI Out and Out 2, firmware 1.1 on; `none`: no port); MIDI PORT ALL sends to all of
 them. What arrives at the LCXL3's DIN MIDI In reaches the tracks by itself (its main port is one
 of the keys ports). Notes passed through never go back out of the device they came from (no MIDI

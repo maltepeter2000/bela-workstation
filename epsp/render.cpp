@@ -12,7 +12,9 @@
 // (else its second port); keys = every other port that is not a DAW port and can receive,
 // also the LCXL3's main port (it carries what arrives at the LCXL3's DIN MIDI In).
 //   gain <factor>         output gain                                     [1]
-//   out usb <port>        MIDI out of the tracks, port USB  [auto: a port named Cirklon]
+//   out usb <port>        MIDI out of the tracks, port USB
+//                         [auto: a port named Cirklon, else the first other MIDI port that is no
+//                         LCXL3 and no f_midi (the Bela's own USB device port), e.g. a UM-ONE]
 //   out din1 <port>       ... port DIN 1, out din2 <port> port DIN 2 (the track's MIDI PORT;
 //                         ALL: every one of them; none: no port)
 //                         [auto: the LCXL3's ports to its DIN MIDI Out / Out 2, firmware 1.1 on]
@@ -134,13 +136,17 @@ void autoPorts(Conf &c) {
     }
     for (int i = 1; i < 3; ++i)                      // DIN 1 / DIN 2: the LCXL3's DIN outs
         if (c.out[i] == "auto") c.out[i] = lcxPort(i + 1);
-    if (c.out[0] == "auto") {                         // USB: the Cirklon, if it is there
+    if (c.out[0] == "auto") {                         // USB: the Cirklon, else the first other device
         c.out[0].clear();
+        std::string other;
         for (const auto &p : ports) {
             std::string n = p.second;
             for (char &ch : n) ch = char(std::tolower(static_cast<unsigned char>(ch)));
             if (n.find("cirklon") != std::string::npos && c.out[0].empty()) c.out[0] = p.first;
+            if (other.empty() && !isLcx(p.second) && n.find("f_midi") == std::string::npos
+                && n.find("daw") == std::string::npos && p.dir.find('O') != std::string::npos) other = p.first;
         }
+        if (c.out[0].empty()) c.out[0] = other;
     }
     static const char *const kOut[3] = {"USB", "DIN 1", "DIN 2"};
     for (int i = 0; i < 3; ++i)
