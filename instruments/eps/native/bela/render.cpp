@@ -9,11 +9,13 @@
 //   keys <port>           the keyboard's MIDI port, several lines allowed [auto]
 //   lcxl3 <port>          the LCXL3's DAW port                            [auto]
 // auto (or no line): the ports from `amidi -l`, by name: the LCXL3's port with DAW in its name
-// (else its second port), the keyboard every other port that is not a DAW port.
+// (else its second port); keys = every other port that is not a DAW port and can receive,
+// also the LCXL3's main port (it carries what arrives at the LCXL3's DIN MIDI In).
 //   gain <factor>         output gain                                     [1]
 //   out usb <port>        MIDI out of the tracks, port USB  [auto: a port named Cirklon]
 //   out din1 <port>       ... port DIN 1, out din2 <port> port DIN 2 (the track's MIDI PORT;
-//                         ALL: every one of them)                          [none]
+//                         ALL: every one of them; none: no port)
+//                         [auto: the LCXL3's ports to its DIN MIDI Out / Out 2, firmware 1.1 on]
 // The session (instruments of the tracks, mixer) is kept in /root/eps-native/epsp-session.txt.
 //   debug 1               print the MIDI from and to the LCXL3 (first 200 messages each)
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
@@ -51,7 +53,7 @@ struct Conf {
     std::string lcxl3 = "auto";
     float gain = 1.f;
     bool debug = false;
-    std::string out[3] = {"auto", "", ""};        // MIDI out: USB, DIN 1, DIN 2
+    std::string out[3] = {"auto", "auto", "auto"};  // MIDI out: USB, DIN 1, DIN 2 ("" = none)
 };
 
 Conf readConf(const std::string &path) {
@@ -71,15 +73,16 @@ Conf readConf(const std::string &path) {
             std::string p;
             s >> p;
             const int i = v == "usb" ? 0 : v == "din1" ? 1 : v == "din2" ? 2 : -1;
-            if (i >= 0 && !p.empty()) c.out[i] = p;
+            if (i >= 0 && !p.empty()) c.out[i] = p == "none" ? "" : p;
         }
     }
     return c;
 }
 
-// The MIDI ports `amidi -l` lists: port and name ("hw:2,0,1", "LCXL3 1 DAW").
-std::vector<std::pair<std::string, std::string>> listPorts() {
-    std::vector<std::pair<std::string, std::string>> v;
+// The MIDI ports `amidi -l` lists: port, name ("hw:2,0,1", "LCXL3 1 DAW") and direction (IO, I, O).
+struct PortInfo { std::string first, second, dir; };
+std::vector<PortInfo> listPorts() {
+    std::vector<PortInfo> v;
     FILE *p = popen("amidi -l 2>/dev/null", "r");
     if (!p) return v;
     char line[256];
@@ -89,7 +92,7 @@ std::vector<std::pair<std::string, std::string>> listPorts() {
         if (!(s >> dir >> port) || port.compare(0, 3, "hw:") != 0) continue;
         while (s >> w) name += (name.empty() ? "" : " ") + w;
         if (std::count(port.begin(), port.end(), ',') == 1) port += ",0";   // hw:0,0 -> hw:0,0,0
-        v.push_back({port, name});
+        v.push_back({port, name, dir});
     }
     pclose(p);
     return v;
@@ -110,9 +113,23 @@ void autoPorts(Conf &c) {
             for (const auto &p : ports)
                 if (isLcx(p.second) && p.first.size() > 2 && p.first.compare(p.first.size() - 2, 2, ",1") == 0) c.lcxl3 = p.first;
     }
-    if (c.keys.empty())
+    // The LCXL3's ports by their subdevice (hw:X,0,<n>): 0 main, 1 DAW, 2 to DIN Out, 3 to DIN Out 2.
+    auto sub = [](const std::string &port) { return port.empty() ? -1 : port.back() - '0'; };
+    auto lcxPort = [&](int n) {
         for (const auto &p : ports)
-            if (!isLcx(p.second) && p.second.find("DAW") == std::string::npos) c.keys.push_back(p.first);
+            if (isLcx(p.second) && p.first != c.lcxl3 && p.first.size() > 2 && p.first[p.first.size() - 2] == ',' && sub(p.first) == n)
+                return p.first;
+        return std::string();
+    };
+    if (c.keys.empty()) {
+        for (const auto &p : ports)
+            if (!isLcx(p.second) && p.second.find("DAW") == std::string::npos && p.dir.find('I') != std::string::npos)
+                c.keys.push_back(p.first);
+        const std::string m = lcxPort(0);            // the LCXL3's main port: its DIN MIDI In
+        if (!m.empty()) c.keys.push_back(m);
+    }
+    for (int i = 1; i < 3; ++i)                      // DIN 1 / DIN 2: the LCXL3's DIN outs
+        if (c.out[i] == "auto") c.out[i] = lcxPort(i + 1);
     if (c.out[0] == "auto") {                         // USB: the Cirklon, if it is there
         c.out[0].clear();
         for (const auto &p : ports) {
