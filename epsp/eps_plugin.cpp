@@ -18,6 +18,10 @@ extern "C" int syncussion_preset_count(void);        // syncussion~.cpp, sophie~
 extern "C" const char *syncussion_preset_name(int i);
 extern "C" int sophie_preset_count(void);
 extern "C" const char *sophie_preset_name(int i);
+extern "C" int chords_preset_count(void);            // chords~.cpp, lofichords~.cpp
+extern "C" const char *chords_preset_name(int i);
+extern "C" int lofichords_preset_count(void);
+extern "C" const char *lofichords_preset_name(int i);
 
 namespace eps {
 
@@ -44,7 +48,7 @@ std::string afterWords(const std::string &s, int k) {   // the text after the fi
 }  // namespace
 
 const std::vector<std::string> &Plugin::names() {
-    static const std::vector<std::string> v = {"juno", "tx81z", "poly800", "syncussion", "sophie"};
+    static const std::vector<std::string> v = {"juno", "tx81z", "poly800", "syncussion", "sophie", "chords", "lofichords"};
     return v;
 }
 
@@ -64,6 +68,10 @@ std::vector<std::string> Plugin::presetList(const std::string &name) {
         for (int i = 0; i < syncussion_preset_count(); ++i) v.push_back(syncussion_preset_name(i));
     else if (name == "sophie")
         for (int i = 0; i < sophie_preset_count(); ++i) v.push_back(sophie_preset_name(i));
+    else if (name == "chords")
+        for (int i = 0; i < chords_preset_count(); ++i) v.push_back(chords_preset_name(i));
+    else if (name == "lofichords")
+        for (int i = 0; i < lofichords_preset_count(); ++i) v.push_back(lofichords_preset_name(i));
     return v;
 }
 
@@ -74,7 +82,7 @@ std::unique_ptr<Plugin> Plugin::make(const std::string &name, const std::string 
     if (name == "juno") cls = "juno~";
     else if (name == "tx81z") { cls = "tx81zn~"; args = {"tx81z-v1.6.bin", "tx81z.nvram"}; }
     else if (name == "poly800") cls = "poly800~";
-    else if (name == "syncussion" || name == "sophie") cls = name + "~";
+    else if (name == "syncussion" || name == "sophie" || name == "chords" || name == "lofichords") cls = name + "~";
     else { err = "no plugin " + name; return nullptr; }
     std::unique_ptr<Plugin> p(new Plugin());
     p->name_ = name;

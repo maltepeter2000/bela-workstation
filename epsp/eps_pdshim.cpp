@@ -443,6 +443,8 @@ extern "C" __attribute__((weak)) void tx81zn_tilde_setup(void);
 extern "C" __attribute__((weak)) void poly800_tilde_setup(void);
 extern "C" __attribute__((weak)) void syncussion_tilde_setup(void);
 extern "C" __attribute__((weak)) void sophie_tilde_setup(void);
+extern "C" __attribute__((weak)) void chords_tilde_setup(void);
+extern "C" __attribute__((weak)) void lofichords_tilde_setup(void);
 namespace eps {
 namespace {
 void setupAll() {
@@ -462,6 +464,8 @@ void setupAll() {
     if (poly800_tilde_setup) poly800_tilde_setup();
     if (syncussion_tilde_setup) syncussion_tilde_setup();
     if (sophie_tilde_setup) sophie_tilde_setup();
+    if (chords_tilde_setup) chords_tilde_setup();
+    if (lofichords_tilde_setup) lofichords_tilde_setup();
     if (d50rev_tilde_setup) d50rev_tilde_setup();
     if (sverb_tilde_setup) sverb_tilde_setup();
 }

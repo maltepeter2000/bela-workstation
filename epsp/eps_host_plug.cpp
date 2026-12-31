@@ -29,6 +29,7 @@ namespace eps {
 
 namespace {
 std::string upperOf(std::string s) {
+    if (s == "lofichords") return "LOFI CHORDS";    // the plugin's name as its ESP program has it
     for (char &c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
     return s;
 }
