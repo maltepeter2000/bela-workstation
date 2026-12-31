@@ -186,13 +186,14 @@ std::unique_ptr<eps::Host> gHost;
 struct RawPort {
     snd_rawmidi_t *in = nullptr, *out = nullptr;
     std::string name;
-    bool open(const std::string &port, bool output) {
+    bool open(const std::string &port, bool output, bool input = true) {   // (an out-only port: input false)
         name = port;
-        if (snd_rawmidi_open(&in, output ? &out : nullptr, port.c_str(), SND_RAWMIDI_NONBLOCK) < 0) return false;
+        if (snd_rawmidi_open(input ? &in : nullptr, output ? &out : nullptr, port.c_str(), SND_RAWMIDI_NONBLOCK) < 0) return false;
         return true;
     }
     // the next byte, -1 if none
     int getInput() {
+        if (!in) return -1;
         if (pos_ >= len_) {
             const ssize_t n = snd_rawmidi_read(in, buf_, sizeof buf_);
             if (n <= 0) return -1;
@@ -383,7 +384,7 @@ bool setup(BelaContext *context, void *) {
         for (int j = 0; j < i; ++j) if (gConf.out[j] == gConf.out[i]) gOut[i] = gOut[j];
         if (gOut[i]) continue;
         std::unique_ptr<RawPort> m(new RawPort());
-        if (m->open(gConf.out[i], true)) { gOut[i] = m.get(); gOuts.push_back(std::move(m)); }
+        if (m->open(gConf.out[i], true, false)) { gOut[i] = m.get(); gOuts.push_back(std::move(m)); }
         else std::printf("epsp: no MIDI out on %s\n", gConf.out[i].c_str());
     }
     for (int i = 0; i < 3; ++i) gOutCard[i] = cardOf(gConf.out[i]);
