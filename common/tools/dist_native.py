@@ -196,7 +196,8 @@ MIDI out of the tracks (MIDI OUT channel, MIDI SEND, LOCAL, MIDI PORT in the tra
 `out usb <port>` (auto: a port named Cirklon), `out din1 <port>`, `out din2 <port>` (auto: the
 LCXL3's DIN MIDI Out and Out 2, firmware 1.1 on; `none`: no port); MIDI PORT ALL sends to all of
 them. What arrives at the LCXL3's DIN MIDI In reaches the tracks by itself (its main port is one
-of the keys ports). What it can do so far: the project doc lcxl3-surface.md.
+of the keys ports). Notes passed through never go back out of the device they came from (no MIDI
+loop with a sequencer on the LCXL3's DIN In and Out); `echo on` in epsp.conf allows it. What it can do so far: the project doc lcxl3-surface.md.
 
 Plugin tracks (9-16): juno, tx81z and poly800 from the browser's folder PLUGINS. The TX81Z
 needs its ROM `tx81z-v1.6.bin` (and `tx81z.nvram`) in `/root/eps-lib/PLUGINS` or `/root/eps-lib`:
