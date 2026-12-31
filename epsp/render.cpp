@@ -17,6 +17,8 @@
 //                         ALL: every one of them; none: no port)
 //                         [auto: the LCXL3's ports to its DIN MIDI Out / Out 2, firmware 1.1 on]
 // The session (instruments of the tracks, mixer) is kept in /root/eps-native/epsp-session.txt.
+//   echo on               notes from a keys port may go back out of the same device (a MIDI
+//                         loop with a sequencer on its DIN In and Out)     [off]
 //   debug 1               print the MIDI from and to the LCXL3 (first 200 messages each)
 // Ports: `amidi -l` on the Bela lists them. Messages go to the console of the Bela IDE.
 
@@ -53,6 +55,7 @@ struct Conf {
     std::string lcxl3 = "auto";
     float gain = 1.f;
     bool debug = false;
+    bool echo = false;                            // passed-through notes back to their own device
     std::string out[3] = {"auto", "auto", "auto"};  // MIDI out: USB, DIN 1, DIN 2 ("" = none)
 };
 
@@ -69,6 +72,7 @@ Conf readConf(const std::string &path) {
         else if (k == "lcxl3") c.lcxl3 = v;
         else if (k == "gain") c.gain = std::stof(v);
         else if (k == "debug") c.debug = v != "0";
+        else if (k == "echo") c.echo = v == "on" || v == "1";
         else if (k == "out") {
             std::string p;
             s >> p;
@@ -222,6 +226,12 @@ private:
 std::vector<std::unique_ptr<RawPort>> gKeys;
 std::vector<std::unique_ptr<RawPort>> gOuts;     // MIDI out ports that are no keyboard port
 RawPort *gOut[3] = {nullptr, nullptr, nullptr};  // USB, DIN 1, DIN 2
+std::vector<std::string> gKeysCard;               // the card of each keys port ("hw:1")
+std::string gOutCard[3];                          // the card of each MIDI out port
+int gFromKeys = -1;                               // the keys port whose MIDI the host is taking now
+
+// "hw:1,0,2" -> "hw:1": ports of one card are one device (the LCXL3's DIN In and Outs).
+std::string cardOf(const std::string &port) { return port.substr(0, port.find(',')); }
 std::unique_ptr<RawPort> gLcx;
 
 // The LCXL3's output on a thread of its own: a write can wait while the device is busy (a
@@ -305,8 +315,11 @@ void control() {
     while (gRun.load()) {
       try {                                          // an error is reported, the program goes on
         for (size_t k = 0; k < gKeys.size(); ++k)
-            for (int b; (b = gKeys[k]->getInput()) >= 0;)
+            for (int b; (b = gKeys[k]->getInput()) >= 0;) {
+                gFromKeys = int(k);                  // (toMidiPort: not back to this device)
                 keyParsers[k].feed(b, [](int s, int a, int c) { gHost->midi(s, a, c); });
+                gFromKeys = -1;
+            }
         if (gLcx) {
             if (!started && nowMs() - t0 > 500) {
                 std::printf("epsp: LCXL3: DAW mode on, surface start\n");
@@ -362,6 +375,7 @@ bool setup(BelaContext *context, void *) {
             std::printf("epsp: keys on %s\n", p.c_str());
             for (int i = 0; i < 3; ++i) if (p == gConf.out[i]) gOut[i] = m.get();
             gKeys.push_back(std::move(m));
+            gKeysCard.push_back(cardOf(p));
         } else std::printf("epsp: no MIDI on %s\n", p.c_str());
     }
     for (int i = 0; i < 3; ++i) {                    // MIDI out ports of their own
@@ -372,9 +386,11 @@ bool setup(BelaContext *context, void *) {
         if (m->open(gConf.out[i], true)) { gOut[i] = m.get(); gOuts.push_back(std::move(m)); }
         else std::printf("epsp: no MIDI out on %s\n", gConf.out[i].c_str());
     }
+    for (int i = 0; i < 3; ++i) gOutCard[i] = cardOf(gConf.out[i]);
     gHost->toMidiPort = [](int port, const std::vector<uint8_t> &b) {   // 0 USB, 1 DIN 1, 2 DIN 2, 3 all
         for (int i = 0; i < 3; ++i) {
             if ((port != 3 && port != i) || !gOut[i]) continue;
+            if (!gConf.echo && gFromKeys >= 0 && gOutCard[i] == gKeysCard[size_t(gFromKeys)]) continue;   // no MIDI loop
             bool twice = false;                      // (the same port under two names: once)
             for (int j = 0; j < i; ++j) twice = twice || (port == 3 && gOut[j] == gOut[i]);
             if (!twice) gOut[i]->write(b);
