@@ -788,6 +788,38 @@ lcx 176 37 127
 expect shown SOUND
 lcx 191 79 65
 expect popname COLOR
+# CHORDS and LOFI CHORDS of the ESP programs (Peter 2026-12-31): a chord each, held and let go;
+# EDIT: the row CHORD and a parameter's readable name
+lcx 182 30 1
+plugin 9 chords 0
+lcx 176 45 127
+expect shown STRING MACHINE
+peakreset
+midi 152 57 100
+wait 300
+midi 136 57 0
+wait 100
+expectpeak 0.01 1
+lcx 182 30 2
+lcx 176 37 127
+expect shown CHORD
+lcx 191 78 65
+expect popname INVERSION
+lcx 182 30 1
+plugin 9 lofichords 3
+lcx 176 45 127
+expect shown BROKEN TAPE
+peakreset
+midi 152 57 100
+wait 300
+midi 136 57 0
+wait 100
+expectpeak 0.01 1
+lcx 182 30 2
+lcx 176 37 127
+expect shown CHORD
+lcx 191 83 65
+expect popname DETUNE
 plugin 9 -
 # performances: the state saved as PERF01, INIT empties every track, PERF01 brings it back
 load 1 $LIB/test.efe 1

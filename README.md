@@ -17,6 +17,8 @@ instruments/          one folder per instrument, each with its own history
   cz4/                cz4~     Casio CZ-1 as a full instrument; cz1~ the oscillator (from CZ4)
   syncussion/         syncussion~  drum synth after the Pearl Syncussion SY-1 (from Peter's ESP program)
   sophie/             sophie~  metallic percussion after digisophie (MIT), ESP program SOPHIE's controls
+  chords/             chords~ lofichords~  one key = a chord (Peter's ESP programs CHORDS and LOFI CHORDS,
+                               chord model of Plaits, MIT)
   eps/                eps~     Ensoniq EPS / EPS-16 PLUS / ASR-10 instruments from their own disk
                                images on an ES5505 model (instruments not included)
   m1/                 m1~      Korg M1, planned (no code yet)

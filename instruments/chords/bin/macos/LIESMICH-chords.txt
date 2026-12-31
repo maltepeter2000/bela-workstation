@@ -1,0 +1,13 @@
+chords~ und lofichords~ – eine Taste spielt einen Akkord aus vier Tönen, für Pure Data
+auf dem Mac (Apple Silicon und Intel)
+
+1. Einen Ordner "chords~" anlegen, z. B. in ~/Documents/Pd/externals, und
+   hineinkopieren: chords~.pd_darwin, lofichords~.pd_darwin, chords~-help.pd,
+   lofichords~-help.pd.
+2. In Pd: Datei > Einstellungen > Pfad: diesen Ordner hinzufügen (oder den
+   Hilfe-Patch direkt aus dem Ordner öffnen).
+3. chords~-help.pd oder lofichords~-help.pd öffnen, DSP einschalten, Noten von
+   [notein] oder die Presets 0-3 anklicken.
+4. Regler: n <name> <0-127>, die Namen stehen im Hilfe-Patch.
+Vorbild sind Peters ESP-Programme CHORDS und LOFI CHORDS (Akkordmodell von Plaits,
+Emilie Gillet, MIT-Lizenz).

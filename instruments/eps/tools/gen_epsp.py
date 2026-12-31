@@ -36,6 +36,9 @@ PLUGINS = {
     # instruments/sophie), MIDI as raw bytes
     "syncussion": ("syncussion~", ("raw", 0), []),
     "sophie": ("sophie~", ("raw", 0), []),
+    # CHORDS and LOFI CHORDS of the ESP programs (Peter 2026-12-31): instruments/chords
+    "chords": ("chords~", ("raw", 0), []),
+    "lofichords": ("lofichords~", ("raw", 0), []),
 }
 BS = chr(92)
 SEMI = " " + BS + "; "
@@ -369,19 +372,32 @@ def plugin_rows():
             ("COMMON", ["keys", "lfo", "lforate", "spread", "volume"])]
     soph = [("SOUND", ["model", "metal", "color", "fbk", "fold", "sweep", "transpose", "level"]),
             ("ENVELOPE", ["decay", "sustain", "release", "vellevel", "voices"])]
-    for nm, rows in (("syncussion", sync), ("sophie", soph)):
+    # chords, lofichords: kParamsChords / kParamsLofi in instruments/chords/pd/chords_core.h
+    chd = [("CHORD", ["chord", "inversion", "wave", "spread", "color", "level", "velocity", "transpose"]),
+           ("ENVELOPE", ["attack", "decay", "sustain", "release"]),
+           ("MOD", ["chordsrc", "chordmod", "invsrc", "invmod", "wavesrc", "wavemod"])]
+    lofi = [("CHORD", ["chord", "inversion", "wave", "spread", "color", "level", "detune", "wobble"]),
+            ("ENVELOPE", ["attack", "decay", "sustain", "release", "dust"]),
+            ("MOD", ["chordsrc", "chordmod", "invsrc", "invmod", "wavesrc", "wavemod"])]
+    for nm, rows in (("syncussion", sync), ("sophie", soph), ("chords", chd), ("lofichords", lofi)):
         have = set(core_params(nm))
         mine = [n for _, ns in rows for n in ns]
         assert set(mine) == have and len(mine) == len(set(mine)), (nm, have ^ set(mine))
     return {"juno": juno, "tx81z": [("PERFORM", perform)] + TX.CC_ROWS, "poly800": P8.CC_ROWS,
-            "syncussion": sync, "sophie": soph}
+            "syncussion": sync, "sophie": soph, "chords": chd, "lofichords": lofi}
 
 
 def core_params(plugin):
-    """name -> label of kParams in instruments/<plugin>/pd/<plugin>_core.h (syncussion, sophie)"""
+    """name -> label of kParams in instruments/<plugin>/pd/<plugin>_core.h (syncussion, sophie;
+    chords, lofichords: kParamsChords / kParamsLofi of instruments/chords/pd/chords_core.h)"""
     import re
-    src = open(os.path.join(HERE, "..", "..", plugin, "pd", plugin + "_core.h")).read()
-    body = src.split("kParams[kParamCount]")[1].split("};")[0]
+    if plugin in ("chords", "lofichords"):
+        src = open(os.path.join(HERE, "..", "..", "chords", "pd", "chords_core.h")).read()
+        arr = "kParamsChords" if plugin == "chords" else "kParamsLofi"
+    else:
+        src = open(os.path.join(HERE, "..", "..", plugin, "pd", plugin + "_core.h")).read()
+        arr = "kParams"
+    body = src.split(arr + "[kParamCount]")[1].split("};")[0]
     return dict(re.findall(r'\{"(\w+)", "([^"]+)", [^}]+\}', body))
 
 
@@ -447,7 +463,7 @@ def plug_label(plugin, name):
     if not name:
         return ""
     lab = PLUG_LABELS.get(plugin, {}).get(name)
-    if lab is None and plugin in ("syncussion", "sophie"):
+    if lab is None and plugin in ("syncussion", "sophie", "chords", "lofichords"):
         lab = core_params(plugin).get(name)
     if lab is None and plugin == "tx81z" and name[-1] in "1234" and name[:-1] in TX_OP_LABELS:
         lab = TX_OP_LABELS[name[:-1]] + " " + name[-1]
@@ -469,6 +485,8 @@ ROW_AREAS = {
                "PLAY MODE": T, "MORE": T},
     "syncussion": {"CHANNEL 1": Y, "CHANNEL 2": Y, "COMMON": T},
     "sophie": {"SOUND": Y, "ENVELOPE": M},
+    "chords": {"CHORD": Y, "ENVELOPE": M, "MOD": S},
+    "lofichords": {"CHORD": Y, "ENVELOPE": M, "MOD": S},
 }
 
 
