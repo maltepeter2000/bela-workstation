@@ -444,6 +444,7 @@ void cleanup(BelaContext *, void *) {
     gKeys.clear();
     gOuts.clear();
     gLcxOut.reset();                                 // (its queue written out first)
+    if (gLcx) gLcx->write({0x9F, 0x0C, 0x00});       // DAW mode off: the LCXL3 back in its Custom Mode
     gLcx.reset();
     gHost.reset();
 }
